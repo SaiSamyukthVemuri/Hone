@@ -6,7 +6,9 @@ import { notifySendingOpened, notifyTextingReady, notifyVerificationNews } from 
 import { isRefused, verificationChange, type HoneTask, type RecordedVerification, type RegistrationStatus } from "./toll-free-decision";
 import { tollFreeFormConfigured } from "./toll-free-verification";
 import { checkSenderAccount, senderAccountFor } from "./sender-account";
-import { honeRegistrationOpen, type TwilioAccount } from "./twilio-account";
+import { readUsTextingEntitlement } from "./us-texting-entitlement";
+import { fundedUsStudio } from "./us-texting-access";
+import { honeRegistrationOpen, sendingOpen, type TwilioAccount } from "./twilio-account";
 import { numberInScope } from "./studio-allowlist";
 import { PROVIDER_REQUEST_TIMEOUT_MS, TOLL_FREE_E164, type CampaignReading, type CampaignStatusReader } from "./provider/types";
 
@@ -109,7 +111,7 @@ export async function syncStudioCampaignBinding(args: {
   if (TOLL_FREE_E164.test(sender.phone_number)) {
     const refresh = binding !== undefined && (args.bindingRefreshFits?.() ?? true);
     const campaign = refresh ? await syncCampaign({ admin, provider, studioId, sender: live, binding }) : null;
-    const verification = await syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
+    const verification = await syncTollfreeVerification({ admin, provider, studioId, account: args.account, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
     const outcome = campaign && campaign.result !== "recorded" ? campaign : verification;
     return binding && !refresh ? { ...outcome, bindingRefreshDeferred: true } : outcome;
   }
@@ -155,7 +157,15 @@ async function syncCampaign(args: {
   }
   if (row.result !== "recorded") return { result: "refused", reason: row.result };
   const before = binding?.phone_number === sender.phone_number ? binding.campaign_status : undefined;
-  if (mapped.status === "verified" && before !== "verified") await notifyTextingReady({ admin, studioId, approvalId: sender.id });
+  // Constraint: only the current toll-free decision can announce a toll-free approval.
+  if (!TOLL_FREE_E164.test(sender.phone_number) && mapped.status === "verified") {
+    if (before !== "verified") {
+      const told = await notifyTextingReady({ admin, studioId, approvalId: sender.id });
+      if (told === "not_sending_yet") await notifyVerificationNews({ admin, studioId, decisionId: sender.id, news: { kind: "approved_not_sending" } });
+    } else {
+      await checkHeldNotice(admin, studioId, sender.id);
+    }
+  }
   const stopped = before === "verified" && mapped.status === "suspended";
   if (!TOLL_FREE_E164.test(sender.phone_number) && ((mapped.status === "failed" && before !== "failed") || stopped)) {
     const decisionId = decisionOf(sender.id, binding?.checked_at);
@@ -198,8 +208,14 @@ async function recordVerification(
   return row.result === "recorded" ? { ok: true } : { ok: false, outcome: { result: "refused", reason: row.result } };
 }
 
+async function checkHeldNotice(admin: SupabaseClient, studioId: string, senderId: string) {
+  const { readError } = await notifySendingOpened({ admin, studioId, senderId }).catch(() => ({ readError: "notice_read_failed" }));
+  if (readError) await alert(studioId, "sending_opened_notice", readError);
+}
+
 async function syncTollfreeVerification(args: {
   admin: SupabaseClient;
+  account: TwilioAccount;
   provider: CampaignStatusReader;
   studioId: string;
   sender: VerifiedSender & { status: string };
@@ -219,7 +235,12 @@ async function syncTollfreeVerification(args: {
     return { result: "failed", reason: "provider_read_failed" };
   }
   const formConfigured = tollFreeFormConfigured(process.env);
-  const formOpen = formConfigured && honeRegistrationOpen() && numberInScope(studioId);
+  const mayNeedCorrection = read.verification.status === "TWILIO_REJECTED" || read.verification.status === null || read.verification.status === "DRAFT";
+  let formOpen = false;
+  if (mayNeedCorrection && formConfigured && honeRegistrationOpen()) {
+    const gate = args.account.owner === "hone" ? await readUsTextingEntitlement(admin, studioId, "status", null) : "legacy";
+    formOpen = gate === "legacy" ? numberInScope(studioId) : fundedUsStudio(gate);
+  }
   const change = verificationChange(read.verification, existing, { now: new Date(), formOpen });
   if (change.kind === "none") {
     if (change.skipped === "unknown_status") await alert(studioId, "tollfree_unknown_status", null);
@@ -235,24 +256,42 @@ async function syncTollfreeVerification(args: {
   if (change.status !== "approved") return { result: "recorded", status: change.status };
 
   const waiting = sender.status === "awaiting_verification";
+  const firstApproval = existing?.status !== "approved";
+  const held = async (uncertain = false) => {
+    if (firstApproval) {
+      await notifyVerificationNews({ admin, studioId, decisionId, news: { kind: uncertain ? "approved_checking" : "approved_not_sending" } });
+    }
+    return { result: "recorded", status: "approved" } as const;
+  };
   if (waiting) {
-    // Constraint: owner decision (12 Dec), texting starts on its own once the toll-free number is approved.
-    const activation = await admin.rpc("activate_verified_studio_sms_sender", {
+    // Security: retain approvals during launch holds so the next sweep can resume without refiling.
+    if (args.account.owner === "hone") {
+      const gate = await readUsTextingEntitlement(admin, studioId, "send", null);
+      if (gate !== "legacy" && (!fundedUsStudio(gate) || !sendingOpen(args.account))) {
+        if (gate === "unreadable") await alert(studioId, "launch_read", null);
+        return held(gate === "unreadable");
+      }
+    }
+    // Constraint: this RPC rechecks the sender and launch permission under lock before applying saved choices.
+    const activate = async () => admin.rpc("activate_verified_studio_sms_sender", {
       p_studio_id: studioId,
       p_expected_sender_id: sender.id,
       p_expected_phone: sender.phone_number,
     });
-    if (activation.error || (activation.data !== "activated" && activation.data !== "already_active")) {
-      await alert(studioId, "tollfree_activate", activation.error?.code ?? (typeof activation.data === "string" ? activation.data : null));
+    const activation = await activate().catch(() => null);
+    if (!activation?.error && activation?.data === "launch_held") return held();
+    if (!activation || activation.error || (activation.data !== "activated" && activation.data !== "already_active")) {
+      // Constraint: the write may have succeeded. Record a pending notice until status is confirmed.
+      if (!activation || activation.error) await held(true);
+      await alert(studioId, "tollfree_activate", activation?.error?.code ?? (typeof activation?.data === "string" ? activation.data : null));
       return { result: "failed", reason: "activation_failed" };
     }
   }
-  if (waiting || existing?.status !== "approved") {
+  if (firstApproval) {
     const told = await notifyTextingReady({ admin, studioId, approvalId: decisionId });
-    if (told === "not_sending_yet") await notifyVerificationNews({ admin, studioId, decisionId, news: { kind: "approved_not_sending" } });
+    if (told === "not_sending_yet") await held();
   } else {
-    const { readError } = await notifySendingOpened({ admin, studioId, senderId: sender.id });
-    if (readError) await alert(studioId, "sending_opened_notice", readError);
+    await checkHeldNotice(admin, studioId, sender.id);
   }
   return { result: "recorded", status: change.status, ...(waiting ? { activated: true as const } : {}) };
 }

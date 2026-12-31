@@ -43,10 +43,17 @@ async function switchedOn(admin: SupabaseClient, studioId: string): Promise<Text
 
 const NOT_SENDING_YET = /^texting_update:(.+):not_sending_yet$/;
 
-export async function notifyTextingReady(input: { admin: SupabaseClient; studioId: string; approvalId: string }): Promise<"told" | "not_sending_yet"> {
+export async function notifyTextingReady(input: { admin: SupabaseClient; studioId: string; approvalId: string }): Promise<"told" | "not_sending_yet" | "checking"> {
   const sender = await resolveStudioSmsSender(input.admin, input.studioId).catch(() => null);
   // Constraint: an approval the send path refuses, such as a paused studio, is never announced as ready.
-  if (sender && !sender.ok && sender.reason === "no_active_sender") return "not_sending_yet";
+  if (!sender || (!sender.ok && sender.reason !== "no_active_sender")) {
+    // Constraint: keep the approval and recovery key without claiming an unreadable route is active.
+    await notifyVerificationNews({
+      admin: input.admin, studioId: input.studioId, decisionId: input.approvalId, news: { kind: "approved_checking" },
+    });
+    return "checking";
+  }
+  if (!sender.ok || sender.source !== "studio") return "not_sending_yet";
   await tellReady(input.admin, input.studioId, input.approvalId);
   return "told";
 }
@@ -65,8 +72,9 @@ export async function notifySendingOpened(input: { admin: SupabaseClient; studio
   if (error) return { readError: error.code ?? "unknown" };
   const [, approvalId] = NOT_SENDING_YET.exec((data as { dedupe_key: string } | null)?.dedupe_key ?? "") ?? [];
   if (!approvalId) return { readError: null };
-  const sender = await resolveStudioSmsSender(admin, studioId);
-  if (sender.ok) await tellReady(admin, studioId, approvalId);
+  const sender = await resolveStudioSmsSender(admin, studioId).catch(() => null);
+  if (!sender || (!sender.ok && sender.reason !== "no_active_sender")) return { readError: "sender_read_failed" };
+  if (sender.ok && sender.source === "studio") await tellReady(admin, studioId, approvalId);
   return { readError: null };
 }
 
@@ -74,6 +82,7 @@ export type VerificationNews =
   | { kind: "submitted" }
   | { kind: "sent_again" }
   | { kind: "approved_not_sending" }
+  | { kind: "approved_checking" }
   | { kind: "send_again" }
   | { kind: "refused"; correction: Correction; stopped: boolean }
   | { kind: "stopped"; next: "under_review" | "send_again" }
@@ -102,6 +111,8 @@ export function verificationNotice(news: VerificationNews, timeZone: string | nu
       return { eventType: "texting_update", title: "Texting request sent", body: `Twilio, our messaging provider, is reviewing it. ${REVIEW_TIME}` };
     case "sent_again":
       return { eventType: "texting_update", title: "Corrected request sent", body: `Twilio is reviewing your corrected details. ${REVIEW_TIME}` };
+    case "approved_checking":
+      return { eventType: "texting_update", title: "Your number is approved", body: "Hone could not confirm whether texts are on. Check Text messages in Settings." };
     case "approved_not_sending":
       return { eventType: "texting_update", title: "Your number is approved", body: "Texts are not on for your studio yet. Email reminders still go out." };
     case "send_again":
@@ -136,6 +147,6 @@ async function studioTimeZone(admin: SupabaseClient, studioId: string): Promise<
 export async function notifyVerificationNews(input: { admin: SupabaseClient; studioId: string; decisionId: string; news: VerificationNews }): Promise<void> {
   const { admin, studioId, decisionId, news } = input;
   const dated = news.kind === "refused" && news.correction.kind === "open" && news.correction.by !== null;
-  const noticeId = news.kind === "approved_not_sending" ? `${decisionId}:not_sending_yet` : decisionId;
+  const noticeId = news.kind === "approved_not_sending" || news.kind === "approved_checking" ? `${decisionId}:not_sending_yet` : decisionId;
   await tellOwner({ studioId, decisionId: noticeId, ...verificationNotice(news, dated ? await studioTimeZone(admin, studioId) : null) });
 }

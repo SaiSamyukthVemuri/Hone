@@ -72,7 +72,14 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
   it("the setup page reads the held attempt, and resumes it only when setup can be finished", () => {
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
-    expect(page).toContain("const ownNumberOpen = ownNumberPath(facts.country) !== null && ownNumberSetupOpen(setupStudio);");
+    expect(page).toMatch(/const us = ownNumberPath\(facts\.country\) !== null\s+\? await readUsTextingEntitlement\(admin, studio\.id, entitlementStage\(facts\), practitioner\.user_id\) : null;/);
+    expect(page).toContain('const funded = us === "paid" || us === "sponsored";');
+    expect(page).toContain('const ownNumberOpen = us === "legacy" ? ownNumberSetupOpen(setupStudio) : funded && ownNumberServiceOpen();');
+    expect(page.indexOf("const us = ownNumberPath")).toBeLessThan(page.indexOf("const ownNumberOpen ="));
+    expect(page.indexOf("const ownNumberOpen =")).toBeLessThan(page.indexOf("const resumable ="));
+    expect(page).toContain('if (view.kind !== "setup" || view.step !== 1 || us !== "legacy") return view;');
+    expect(page).toContain("const plan = await planForNewNumber(admin, studio.id);");
+    expect(page).toContain('if (plan === "unreadable") return { kind: "stopped", reason: "unreadable", phone: null };');
     expect(page).toContain("const resumable = recovery !== null && ownNumberOpen;");
     expect(page).toContain("resume: resumable ? recovery.attempt : null,");
   });

@@ -6,6 +6,7 @@ import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
+import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG } from "@/lib/clients/identity";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -423,6 +424,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     };
   }
 
+  scheduleAppointmentChangeSms(admin, studio.id, appointmentId);
   await recordAppointmentCancelNotifications(admin, {
     appointmentId,
     studioId: studio.id,

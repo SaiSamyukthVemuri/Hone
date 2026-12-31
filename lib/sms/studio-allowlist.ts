@@ -1,3 +1,4 @@
+import { matchesUsSetup, type UsSetupAccess } from "./us-texting-access";
 import { TEXTS_WAIT_FROM } from "./new-studio-texts";
 import { honeRegistrationRequested } from "./twilio-account";
 
@@ -35,7 +36,13 @@ export function studioMaySendSms(
   return list.ok && list.studioIds.has(studioId.trim().toLowerCase());
 }
 
-export type SetupStudio = { studioId: string; studioCreatedAt: string };
+export type SetupStudio = {
+  studioId: string;
+  studioCreatedAt: string;
+  userId?: string;
+  actorUserId?: string;
+  usAccess?: UsSetupAccess;
+};
 
 export function ownNumberPilotRequired(env: Record<string, string | undefined>): boolean {
   return honeRegistrationRequested(env)
@@ -56,6 +63,8 @@ export function numberPlanException(studioId: string, env: Record<string, string
 
 // Constraint: the shared-number list never opens setup; unset, empty or malformed names no earlier studio.
 export function studioMaySetUpTexts(studio: SetupStudio, env: Record<string, string | undefined> = process.env): boolean {
+  // Security: a forged or mismatched handle can never fall back to the legacy list.
+  if (studio.usAccess !== undefined) return matchesUsSetup(studio.usAccess, studio.studioId, studio.actorUserId ?? studio.userId);
   if (!numberInScope(studio.studioId, env)) return false;
   return Date.parse(studio.studioCreatedAt) >= TEXTS_WAIT_FROM || studioNamedForOwnNumber(studio.studioId, env);
 }

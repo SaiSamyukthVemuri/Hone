@@ -5,6 +5,7 @@ import { closeRequest, syncStudioCampaignBinding } from "./campaign-binding-sync
 import { correctionFor, readCarrierAnswer } from "./carrier-answer";
 import { planForHeldNumber, planForNewNumber } from "./number-plan";
 import type { CampaignStatusReader, TollfreeInquiryStarter } from "./provider/types";
+import type { UsSetupAccess } from "./us-texting-access";
 import type { TwilioAccount } from "./twilio-account";
 import { verificationForSender } from "./sender-status";
 import { startTollFreeVerification, tollFreeFormConfigured, verifiableTollFreeNumber, type TollFreeVerificationRefusal } from "./toll-free-verification";
@@ -36,6 +37,7 @@ export async function openTollFreeForm(input: {
   admin: SupabaseClient;
   actor: { role: string; studioId: string };
   sender: { status: string; phone_number: string | null } | null;
+  access?: UsSetupAccess;
   starter: TollfreeInquiryStarter | null;
   reader: { provider: CampaignStatusReader; account: TwilioAccount } | null;
   env: Readonly<Record<string, string | undefined>>;
@@ -66,7 +68,9 @@ export async function openTollFreeForm(input: {
   if (access !== "first" && access !== "correction") return refuseFor(access);
   const correction = access === "correction";
   // Constraint: a first request needs a paid plan; a correction needs what the number's texts need.
-  const plan = await (correction ? planForHeldNumber : planForNewNumber)(admin, actor.studioId);
+  if (input.access && (input.access.studioId !== actor.studioId || input.access.operation !== "correction")) return refuse("not_owner");
+  const plan = input.access ? await input.access.recheck(correction ? "correction" : "filing")
+    : await (correction ? planForHeldNumber : planForNewNumber)(admin, actor.studioId);
   if (plan !== "ok") return refuse(plan === "no_plan" ? "no_paid_plan" : "plan_unreadable");
   const out = await startTollFreeVerification({
     actor,

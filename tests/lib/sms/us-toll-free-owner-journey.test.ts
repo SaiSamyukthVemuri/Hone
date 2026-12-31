@@ -64,6 +64,10 @@ let consents: InMemoryOwnerConsentRecorder;
 let registration: Registration | null;
 let clock: number;
 let activations: number;
+let launchDecision: "legacy" | "paid" | "sponsored" | "sponsor_revoked" | "paused" | "unreadable";
+let lockedLaunchHold: boolean;
+let lostActivation: boolean;
+let failedSenderRead: boolean;
 let noticesError: { code: string } | null = null;
 
 function liveState() {
@@ -80,6 +84,12 @@ function liveState() {
 // 0217's writer, 0458's resolver and 0463's activation, over the in-memory sender rows.
 const admin = {
   rpc(fn: string, args: Record<string, unknown> = {}) {
+    if (fn === "us_texting_entitlement") {
+      if (args.p_studio_id !== STUDIO || args.p_owner_user_id !== null || !["send", "status"].includes(String(args.p_stage))) {
+        throw new Error("unexpected studio or caller for a background check");
+      }
+      return Promise.resolve(launchDecision === "unreadable" ? { data: null, error: { code: "08006" } } : { data: launchDecision, error: null });
+    }
     if (fn === "get_live_studio_sms_sender_registration_state") return Promise.resolve({ data: liveState(), error: null });
     if (fn === "record_studio_sms_sender_registration") {
       const row = store.live(STUDIO);
@@ -102,11 +112,14 @@ const admin = {
       if (row.status === "active") return Promise.resolve({ data: "already_active", error: null });
       if (row.status !== "awaiting_verification") return Promise.resolve({ data: "sender_changed", error: null });
       if (registration?.sender_id !== row.id || registration.status !== "approved") return Promise.resolve({ data: "not_approved", error: null });
+      if (lockedLaunchHold) return Promise.resolve({ data: "launch_held", error: null });
       activations += 1;
       row.status = "active";
+      if (lostActivation) return Promise.reject(new Error("response lost after activation"));
       return Promise.resolve({ data: "activated", error: null });
     }
     if (fn === "resolve_approved_studio_sms_sender") {
+      if (failedSenderRead) return Promise.resolve({ data: null, error: { code: "08006" } });
       const row = store.live(STUDIO);
       const approved = row?.status === "active" && registration?.sender_id === row.id && registration.phone_number === row.phoneNumber && registration.status === "approved";
       return Promise.resolve({ data: approved ? [{ messaging_service_sid: row!.messagingServiceSid, phone_number: row!.phoneNumber }] : [], error: null });
@@ -195,6 +208,10 @@ beforeEach(() => {
   noticesError = null;
   clock = 0;
   activations = 0;
+  launchDecision = "legacy";
+  lockedLaunchHold = false;
+  lostActivation = false;
+  failedSenderRead = false;
   for (const k of PROCESS_ENV) saved[k] = process.env[k];
   Object.assign(process.env, HONE_OPEN_ENV);
   process.env.HONE_SMS_OWN_NUMBER_STUDIOS = STUDIO;
@@ -490,6 +507,65 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(notices.map((n) => n.title)).toEqual(["Your number is approved", "Texting is ready"]);
     // The key of any other "ready" notice for this approval, so the two can never both reach the owner.
     expect(notices[1]!.dedupeKey).toBe(notices[0]!.dedupeKey.replace("texting_update:", "texting_ready:").replace(":not_sending_yet", ""));
+  });
+
+  it.each(["paid", "sponsored"] as const)("keeps %s approval on file but applies no choices while launch is closed", async (plan) => {
+    const number = await provisionTollFree();
+    launchDecision = plan;
+    provider.script = { tollfreeVerifications: { [number]: reading("TWILIO_APPROVED") } };
+    process.env.TWILIO_HONE_SENDING_ENABLED = "";
+    for (let day = 0; day < 2; day++) expect(await sweep()).toEqual({ result: "recorded", status: "approved" });
+    expect(liveState().registrations[0]?.status).toBe("approved");
+    expect(store.live(STUDIO)?.status).toBe("awaiting_verification");
+    expect(activations).toBe(0);
+    expect(notices.map((n) => n.title)).toEqual(["Your number is approved"]);
+    process.env.TWILIO_HONE_SENDING_ENABLED = "true";
+    lockedLaunchHold = true;
+    expect(await sweep()).toEqual({ result: "recorded", status: "approved" });
+    expect(activations).toBe(0);
+    lockedLaunchHold = false;
+    expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
+    expect(await sweep()).toEqual({ result: "recorded", status: "approved" });
+    expect(activations).toBe(1);
+    expect(notices.map((n) => n.title)).toEqual(["Your number is approved", "Texting is ready"]);
+    expect(notices[1]!.dedupeKey).toBe(notices[0]!.dedupeKey.replace("texting_update:", "texting_ready:").replace(":not_sending_yet", ""));
+    expect(provider.calls.purchase).toBe(1);
+    expect(provider.calls.testSend).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["paused", "sponsor_revoked", "unreadable"] as const)("records decisions and suspension while launch is %s", async (decision) => {
+    const number = await provisionTollFree();
+    launchDecision = decision;
+    provider.script = { tollfreeVerifications: { [number]: reading("TWILIO_APPROVED") } };
+    expect(await sweep()).toEqual({ result: "recorded", status: "approved" });
+    expect(activations).toBe(0);
+    expect(notices.map((n) => n.title)).toEqual(["Your number is approved"]);
+    provider.script = { tollfreeVerifications: { [number]: { ...reading(null), numberOwned: false } } };
+    expect(await sweep()).toEqual({ result: "recorded", status: "suspended" });
+    expect(liveState().registrations[0]?.status).toBe("suspended");
+    expect(activations).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["lost activation", "unreadable sender"])("preserves the receipt on %s and confirms once without replay", async (point) => {
+    const number = await provisionTollFree();
+    launchDecision = "sponsored";
+    lostActivation = point === "lost activation";
+    failedSenderRead = !lostActivation;
+    provider.script = { tollfreeVerifications: { [number]: reading("TWILIO_APPROVED") } };
+    expect(await sweep()).toEqual(lostActivation
+      ? { result: "failed", reason: "activation_failed" }
+      : { result: "recorded", status: "approved", activated: true });
+    expect(activations).toBe(1);
+    expect(notices.map((n) => n.title)).toEqual(["Your number is approved"]);
+    failedSenderRead = false;
+    for (let attempt = 0; attempt < 2; attempt++) expect(await sweep()).toEqual({ result: "recorded", status: "approved" });
+    expect(notices.map((n) => n.title)).toEqual(["Your number is approved", "Texting is ready"]);
+    expect(activations).toBe(1);
+    expect(provider.calls.purchase).toBe(1);
+    expect(provider.calls.testSend).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("approved while US sending is open: one notice, and no second one on later days", async () => {

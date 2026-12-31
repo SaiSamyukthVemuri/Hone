@@ -13,6 +13,7 @@ import {
 import { utcInstantFromLocal, localTimeString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -386,6 +387,7 @@ export async function moveAppointmentAction(input: {
         ? "moved_and_reassigned"
         : "moved";
 
+  if (resultKind !== "reassigned") scheduleAppointmentChangeSms(admin, studio.id, appointmentId);
   const notificationStatus = await notifyAppointmentMoved(admin, {
     appointmentId,
     studioId: studio.id,

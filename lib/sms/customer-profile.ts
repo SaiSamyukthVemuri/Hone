@@ -5,6 +5,7 @@ import {
   type CustomerProfileProvider,
   type CustomerProfileStatus,
 } from "@/lib/sms/provider/types";
+import type { UsSetupAccess } from "./us-texting-access";
 import type { NumberPlan } from "@/lib/sms/number-plan";
 import { NEEDS_PAID_PLAN, PLAN_NOT_READ } from "@/lib/sms/sender-picker-copy";
 import { verifiableTollFreeNumber } from "@/lib/sms/toll-free-verification";
@@ -69,6 +70,7 @@ export async function startCustomerProfile(input: {
   store: CustomerProfileStore;
   provider: CustomerProfileProvider | null;
   env: Env;
+  access?: UsSetupAccess;
   plan: (step: "first" | "correction") => Promise<NumberPlan>;
 }): Promise<{ ok: true; sessionId: string; sessionToken: string } | { ok: false; reason: CustomerProfileRefusal }> {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
@@ -83,7 +85,10 @@ export async function startCustomerProfile(input: {
   if (existing?.customerProfileSid === primaryProfileSid) return { ok: false, reason: "not_configured" };
   if (existing?.status === "approved") return { ok: false, reason: "already_approved" };
   if (existing?.status === "pending_review" || existing?.status === "in_review") return { ok: false, reason: "in_review" };
-  const plan = await input.plan(existing ? "correction" : "first");
+  if (input.access && (input.access.studioId !== input.actor.studioId || input.access.operation !== "correction")) {
+    return { ok: false, reason: "not_owner" };
+  }
+  const plan = await input.plan(existing && (!input.access || existing.status === "rejected") ? "correction" : "first");
   if (plan !== "ok") return { ok: false, reason: plan === "no_plan" ? "no_paid_plan" : "plan_unreadable" };
   const out = await input.provider.startCustomerProfileInquiry({
     primaryProfileSid,

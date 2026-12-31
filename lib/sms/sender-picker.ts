@@ -12,6 +12,7 @@ import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
 import { pickerConsentFor } from "./sender-picker-copy";
 import { ownNumberPath } from "./own-number-countries";
+import type { UsSetupAccess } from "./us-texting-access";
 import type { NumberPlan } from "./number-plan";
 import type { OwnerConsentRecorder } from "./owner-consent";
 import { SEARCH_LIMITS, TOLL_FREE_E164, type AvailableNumberCandidate, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
@@ -27,7 +28,7 @@ export const INBOUND_SMS_PATH = "/api/twilio/inbound-sms";
 // Security: Twilio retries a 5xx only when asked; an unrecorded STOP answers 500.
 export const INBOUND_SMS_RETRY_OVERRIDE = "#rc=3&rp=ct,5xx";
 
-export type PickerActor = { role: string; userId: string; studioId: string; studioCreatedAt: string; studioName: string };
+export type PickerActor = { usAccess?: UsSetupAccess; role: string; userId: string; studioId: string; studioCreatedAt: string; studioName: string };
 
 export type PickerEnv = Record<string, string | undefined>;
 
@@ -156,7 +157,7 @@ async function preClaimGate(
 export const senderNumberTypeFor = (country: SenderPickerCountry): SenderNumberType => (ownNumberPath(country) === "toll_free" ? "toll_free" : "local");
 
 // Security: the country comes from the studio's confirmed jurisdiction; a posted one may only agree with it.
-function confirmedCountry(ctx: PickerContext, posted: string): SenderPickerCountry | "country_not_confirmed" | "invalid_input" {
+function confirmedCountry(ctx: Pick<PickerContext, "confirmedCountry">, posted: string): SenderPickerCountry | "country_not_confirmed" | "invalid_input" {
   if (!ctx.confirmedCountry) return "country_not_confirmed";
   const country = posted.trim().toUpperCase();
   return country === "" || country === ctx.confirmedCountry ? ctx.confirmedCountry : "invalid_input";
@@ -169,19 +170,30 @@ export function formatNanp(e164: string): string {
 
 const MAX_PAGES = Math.floor(SEARCH_LIMITS.max / PICKER_PAGE_SIZE);
 
+// Constraint: invalid queries must fail before any subaccount can be created.
+export function pickerSearchInputs(
+  confirmed: SenderPickerCountry | null,
+  input: { country: string; areaCode: string | null; page?: number },
+) {
+  const country = confirmedCountry({ confirmedCountry: confirmed }, input.country);
+  if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, reason: country } as const;
+  const numberType = senderNumberTypeFor(country);
+  const page = input.page ?? 0;
+  if (!Number.isInteger(page) || page < 0 || page >= MAX_PAGES) return { ok: false, reason: "invalid_input" } as const;
+  // Constraint: only the lowest-cost standard toll-free numbers; no area-code, vanity or premium search.
+  if (numberType === "toll_free" && input.areaCode) return { ok: false, reason: "invalid_input" } as const;
+  return { ok: true, country, numberType, page } as const;
+}
+
 export async function pickerSearch(
   ctx: PickerContext,
   input: { country: string; areaCode: string | null; page?: number },
 ): Promise<PickerSearchResult> {
   const refused = pickerRefusal(ctx);
   if (refused) return { ok: false, reason: refused };
-  const country = confirmedCountry(ctx, input.country);
-  if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, reason: country };
-  const numberType = senderNumberTypeFor(country);
-  const page = input.page ?? 0;
-  if (!Number.isInteger(page) || page < 0 || page >= MAX_PAGES) return { ok: false, reason: "invalid_input" };
-  // Constraint: only the lowest-cost standard toll-free numbers; no area-code, vanity or premium search.
-  if (numberType === "toll_free" && input.areaCode) return { ok: false, reason: "invalid_input" };
+  const valid = pickerSearchInputs(ctx.confirmedCountry, input);
+  if (!valid.ok) return valid;
+  const { country, numberType, page } = valid;
   if (!(await ctx.rateLimit("refresh")).allowed) return { ok: false, reason: "rate_limited" };
   const limit = PICKER_PAGE_SIZE * (page + 1);
   const found = await searchAvailableSenderNumbers({
@@ -216,6 +228,7 @@ export async function pickerSelect(
   const chosen = normalizePhoneForSms(input.phoneNumber);
   if (!chosen) return { ok: false, result: "refused", reason: "invalid_input" };
   const localRetry = wantsTollFree && !TOLL_FREE_E164.test(chosen);
+  if (ctx.actor.usAccess && (country !== "US" || localRetry)) return { ok: false, result: "refused", reason: "invalid_input" };
   const retry = localRetry ? await ctx.recoverLocal?.() : null;
   if (localRetry ? retry?.phoneNumber !== chosen : wantsTollFree !== TOLL_FREE_E164.test(chosen)) {
     return { ok: false, result: "refused", reason: "invalid_input" };
@@ -235,6 +248,7 @@ export async function pickerSelect(
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
   const outcome = await provisionStudioSmsSender({
+    ...(ctx.actor.usAccess ? { usAccess: ctx.actor.usAccess } : {}),
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
@@ -272,6 +286,9 @@ export async function pickerConnect(
   const service = input.messagingServiceSid.trim();
   // Security: Only server-loaded retries fenced by sender ID may retain a legacy number type.
   const retry = ctx.savedRetry;
+  if (ctx.actor.usAccess && (country !== "US" || !tollFree || !retry)) {
+    return { ok: false, result: "refused", reason: "invalid_input" };
+  }
   if (
     !isCountry(country) ||
     !phoneNumber ||
@@ -293,6 +310,7 @@ export async function pickerConnect(
   );
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return adoptExistingStudioSmsSender({
+    ...(ctx.actor.usAccess ? { usAccess: ctx.actor.usAccess } : {}),
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,

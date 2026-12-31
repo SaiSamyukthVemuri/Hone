@@ -141,6 +141,7 @@ function callSql(f: FnRow): string | null {
 }
 function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
   if (f.name === "owner_sms_renewals") return [studio.studioId, null, 5];
+  if (f.name === "owner_appointment_change_sms") return [studio.studioId, true, true];
   if (f.name === "edit_studio_portal_presentation") return [studio.studioId, 1, "publish", null];
   if (f.name === "receptionist_find_openings_v2") {
     const date = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);

@@ -10,7 +10,7 @@ import { notifyTextingReady, notifyVerificationNews, verificationNotice, type Ve
 const notify = () => notifyTextingReady({ admin: {} as never, studioId: "studio", approvalId: "sender-1" });
 beforeEach(() => {
   m.record.mockReset();
-  m.resolve.mockReset().mockResolvedValue({ ok: true });
+  m.resolve.mockReset().mockResolvedValue({ ok: true, source: "studio" });
 });
 
 it("tells the owner once, with a link to the texting page", async () => {
@@ -27,8 +27,23 @@ it("says nothing while the studio still has no number that may send", async () =
 });
 it("a failed check does not lose the notice", async () => {
   m.resolve.mockRejectedValue(new Error("down"));
-  await notify();
-  expect(m.record).toHaveBeenCalledTimes(1);
+  expect(await notify()).toBe("checking");
+  expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    eventType: "texting_update", title: "Your number is approved", body: expect.stringContaining("could not confirm"),
+    dedupeKey: "texting_update:sender-1:not_sending_yet", practitionerId: null,
+  }));
+});
+it.each(["read_failed", "ambiguous_active_sender"])("retains a pending notice on %s and never claims ready", async (reason) => {
+  m.resolve.mockResolvedValue({ ok: false, reason });
+  expect(await notify()).toBe("checking");
+  expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    eventType: "texting_update", dedupeKey: "texting_update:sender-1:not_sending_yet",
+  }));
+});
+it("never substitutes a shared route for the number being approved", async () => {
+  m.resolve.mockResolvedValue({ ok: true, source: "shared" });
+  expect(await notify()).toBe("not_sending_yet");
+  expect(m.record).not.toHaveBeenCalled();
 });
 
 const BY = "2026-12-29T03:30:00.000Z";

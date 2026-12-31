@@ -142,7 +142,7 @@ function parseCandidate(raw: unknown, country: string): AvailableNumberCandidate
   };
 }
 
-export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvisioningProvider => ({
+export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: () => Promise<boolean>): SmsProvisioningProvider => ({
   name: "twilio",
 
   async searchAvailableNumbers(
@@ -161,6 +161,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
       `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/${input.numberType === "toll_free" ? "TollFree" : "Local"}.json` +
       `?${params.toString()}`;
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, url, { method: "GET" });
     if (!res.ok) return res;
     if (res.status !== 200) return httpError(res.status);
@@ -198,6 +199,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
       `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/${TOLL_FREE_E164.test(input.phoneNumber) ? "TollFree" : "Local"}.json` +
       `?${params.toString()}`;
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, url, { method: "GET" });
     if (!res.ok) return res;
     if (res.status !== 200) return httpError(res.status);
@@ -461,6 +463,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     const form = new URLSearchParams();
     form.set("FriendlyName", claimFriendlyName(input.claimKey));
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, `${MESSAGING_BASE}/Services`, {
       method: "POST",
       form,
@@ -514,6 +517,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     const form = new URLSearchParams();
     form.set("PhoneNumberSid", input.phoneNumberSid);
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(
       creds,
       `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/PhoneNumbers`,
@@ -536,6 +540,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     form.set("InboundRequestUrl", input.inboundWebhookUrl);
     form.set("InboundMethod", "POST");
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(
       creds,
       `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}`,
@@ -556,6 +561,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     const form = new URLSearchParams();
     form.set("StatusCallback", input.statusCallbackUrl);
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(
       creds,
       `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}`,
@@ -674,7 +680,9 @@ export const twilioCampaignStatusReader = (account: TwilioAccount): CampaignStat
   },
 });
 
-export const twilioTollfreeInquiryStarter = (account: TwilioAccount): TollfreeInquiryStarter => ({
+export const twilioTollfreeInquiryStarter = (
+  account: TwilioAccount, authorize?: (stage: "filing" | "correction") => Promise<boolean>,
+): TollfreeInquiryStarter => ({
   async startTollfreeInquiry(input) {
     const creds = await registrationCredentials(account);
     if (!creds.ok) return credentialsError(creds);
@@ -683,6 +691,7 @@ export const twilioTollfreeInquiryStarter = (account: TwilioAccount): TollfreeIn
     form.set("NotificationEmail", input.notificationEmail);
     if (input.businessType === "sole_proprietor") form.set("BusinessType", "SOLE_PROPRIETOR");
     if (input.customerProfileSid && PROFILE_SID.test(input.customerProfileSid)) form.set("CustomerProfileSid", input.customerProfileSid);
+    if (authorize && !(await authorize(input.businessType === null ? "correction" : "filing"))) return providerError("provider_not_configured", false);
     const res = await request(creds, `${TRUSTHUB_BASE}/ComplianceInquiries/Tollfree/Initialize`, { method: "POST", form });
     if (!res.ok) return res;
     if (res.status === 409) return { ok: false, code: "tollfree_request_closed", retryable: false };
@@ -706,7 +715,7 @@ const CUSTOMER_PROFILE_STATUS: Record<string, CustomerProfileStatus> = {
   "twilio-rejected": "rejected",
 };
 
-export const twilioCustomerProfileProvider = (account: TwilioAccount): CustomerProfileProvider => ({
+export const twilioCustomerProfileProvider = (account: TwilioAccount, authorize?: () => Promise<boolean>): CustomerProfileProvider => ({
   async startCustomerProfileInquiry(input) {
     const creds = await registrationCredentials(account);
     if (!creds.ok) return credentialsError(creds);
@@ -717,6 +726,7 @@ export const twilioCustomerProfileProvider = (account: TwilioAccount): CustomerP
     const path = input.resumeCustomerId
       ? `/ComplianceInquiries/Customers/${encodeURIComponent(input.resumeCustomerId)}/Initialize`
       : "/ComplianceInquiries/Customers/Initialize";
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, `${TRUSTHUB_BASE}${path}`, { method: "POST", form });
     if (!res.ok) return res;
     const rec = asRecord(res.json);

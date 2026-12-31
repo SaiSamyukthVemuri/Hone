@@ -1,5 +1,6 @@
 // Security: only these named objects may read as not applied; any other error fails closed.
 export const SMS_STACK_FUNCTIONS = [
+  "appointment_change_sms_legacy_confirmation",
   "sms_send_permission_facts",
   "record_sms_keyword",
   "record_sms_consent",

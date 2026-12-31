@@ -20,7 +20,7 @@ async function tellOperator(studioId: string, why: "two_with_one_reference" | "b
 }
 
 // Constraint: look, make only when there is none, then save; the next press repairs a crash in between.
-export async function ensureStudioSubaccount(input: { admin: SupabaseClient; provider: SubaccountProvider; studioId: string }): Promise<StudioSubaccount> {
+export async function ensureStudioSubaccount(input: { admin: SupabaseClient; provider: SubaccountProvider; studioId: string; authorize?: () => Promise<boolean> }): Promise<StudioSubaccount> {
   const { admin, provider, studioId } = input;
   const lease = randomUUID();
   const { data, error } = await admin.rpc("begin_studio_twilio_account", { p_studio_id: studioId, p_lease_token: lease });
@@ -36,12 +36,15 @@ export async function ensureStudioSubaccount(input: { admin: SupabaseClient; pro
   if (begun.result === "no_country") return { ok: false, reason: "country_not_confirmed" };
   if (begun.result !== "make" || typeof begun.reference !== "string") return { ok: false, reason: "unavailable" };
 
+  if (input.authorize && !(await input.authorize())) return { ok: false, reason: "unavailable" };
   const found = await provider.findByReference(begun.reference);
   if (!found.ok) return { ok: false, reason: "unavailable" };
   if (found.accountSids.length > 1) {
     await tellOperator(studioId, "two_with_one_reference");
     return { ok: false, reason: "stopped" };
   }
+  // Security: recheck after lookup, then record any created account even if permission changes.
+  if (!found.accountSids.length && input.authorize && !(await input.authorize())) return { ok: false, reason: "unavailable" };
   const made = found.accountSids.length === 1 ? { ok: true as const, accountSid: found.accountSids[0]! } : await provider.create(begun.reference);
   if (!made.ok) return { ok: false, reason: "unavailable" };
   const saved = await admin.rpc("save_studio_twilio_account", { p_studio_id: studioId, p_lease_token: lease, p_account_sid: made.accountSid });

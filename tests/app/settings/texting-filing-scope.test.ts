@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
   country: vi.fn(), account: vi.fn(), actor: vi.fn(), tollFree: vi.fn(), profile: vi.fn(),
 }));
 vi.unmock("@/lib/sms/studio-allowlist");
+// Exercise the original allowlist and purchase flow only after an explicit legacy answer.
+vi.mock("@/lib/sms/us-texting-entitlement", () => ({ readUsTextingEntitlement: async () => "legacy" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.actor }));
@@ -29,7 +31,7 @@ vi.mock("@/lib/sms/customer-profile", () => ({
 const { startCustomerProfileAction, startTollFreeVerificationAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");
 const studio = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
-const owner = (id: string, role = "owner") => mocks.actor.mockResolvedValue({ practitioner: { role }, studio: { id } });
+const owner = (id: string, role = "owner") => mocks.actor.mockResolvedValue({ practitioner: { role, user_id: "44444444-4444-4444-8444-444444444444" }, studio: { id } });
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();

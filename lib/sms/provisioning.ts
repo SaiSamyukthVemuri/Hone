@@ -1,4 +1,5 @@
 import "server-only";
+import type { UsSetupAccess } from "./us-texting-access";
 import { fenceProviderMutations } from "./provider/fenced";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpTexts } from "./studio-allowlist";
 import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
@@ -223,6 +224,7 @@ export type ProvisionOutcome =
     };
 
 export type ProvisionInput = {
+  usAccess?: UsSetupAccess;
   recoverySenderId?: string;
   store: ProvisioningStore;
   provider: SmsProvisioningProvider;
@@ -250,6 +252,10 @@ export async function provisionStudioSmsSender(
   }
 
   if (!studioMaySetUpTexts(input)) {
+    return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
+  }
+  if (input.usAccess && (input.country !== "US" || !TOLL_FREE_E164.test(chosenNumber)
+      || (await input.usAccess.recheck("setup")) !== "ok")) {
     return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
   }
   if (await studioSmsPaused(input.studioId)) {

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+const mayEnable = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(app)/settings/integrations/text-messaging/text-setting-permission", () => ({ canEnableTextSetting: mayEnable }));
 const st = vi.hoisted(() => ({
   role: "owner" as string,
   studioId: "studio-A",
@@ -9,7 +11,7 @@ const st = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: st.role }, studio: { id: st.studioId } }),
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: st.role, active: true, user_id: "owner", studio_id: st.studioId }, studio: { id: st.studioId } }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -32,6 +34,7 @@ function form(v: string | null): FormData {
   return f;
 }
 beforeEach(() => {
+  mayEnable.mockReset().mockResolvedValue(true);
   st.role = "owner";
   st.studioId = "studio-A";
   st.updates.length = 0;
@@ -85,4 +88,14 @@ describe("page wiring and independence", () => {
       expect(code).not.toContain(c);
     }
   });
+});
+
+it("a late loss of eligibility blocks a new waitlist choice and preserves withdrawal", async () => {
+  const { setWaitlistTextsAction } = await import("@/app/(app)/settings/waitlist/texts-actions");
+  mayEnable.mockResolvedValue(false);
+  expect((await setWaitlistTextsAction(form("true"))).ok).toBe(false);
+  expect(st.updates).toEqual([]);
+  expect(await setWaitlistTextsAction(form("false"))).toEqual({ ok: true });
+  expect(mayEnable).toHaveBeenCalledTimes(1);
+  expect(st.updates).toEqual([{ id: "studio-A", patch: { send_waitlist_invitation_sms: false } }]);
 });

@@ -6,14 +6,16 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
 import { Card } from "@/components/ui/card";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { readCanadianEnrollment } from "@/lib/sms/canadian-enrollment";
+import { readUsTextingEntitlement, type UsTextingStage } from "@/lib/sms/us-texting-entitlement";
 import { createCustomerProfileStore } from "@/lib/sms/customer-profile";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
-import { numberInScope } from "@/lib/sms/studio-allowlist";
+import { numberInScope, studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
-import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
+import { businessFormOpen, ownNumberServiceOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
 import { correctByLabel } from "@/lib/sms/carrier-answer";
 import { readOpenTextChoice } from "@/lib/sms/text-choice";
@@ -21,6 +23,8 @@ import { startedSender, type TextingFacts } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import { studioStatusReader } from "@/lib/sms/studio-twilio";
 import { pathForNumber, textingSetupView, type Refusal, type TextingSetupView } from "@/lib/sms/texting-setup-view";
+import { AppointmentChangeSettings } from "./AppointmentChangeSettings";
+import { canadianOffer } from "./canadian-offer";
 import { CheckForAnswer } from "./CheckForAnswer";
 import { OwnerSmsRenewals } from "./OwnerSmsRenewals";
 import { ReminderEmails } from "./ReminderEmails";
@@ -44,27 +48,44 @@ function waitsForAnswer(facts: TextingFacts): boolean {
   return own !== null && CHECKED_STATUSES.has(own.status) && facts.approval !== "approved";
 }
 
+function entitlementStage(facts: TextingFacts): UsTextingStage {
+  if (!startedSender(facts)) return "setup";
+  if (facts.approval === "needs_changes" || facts.approval === "rejected") return "correction";
+  if (facts.approval === "not_filed") return "filing";
+  if (facts.approval === "approved") return "launch";
+  return "setup";
+}
+
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  if (practitioner.role !== "owner") {
+  if (practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id || practitioner.studio_id !== studio.id) {
     return <OwnerOnlyNotice>Only studio owners can change text messages.</OwnerOnlyNotice>;
   }
 
   const session = await createClient();
   const smsRead = await readOwnStudioSmsSender(session, studio.id);
   const admin = createAdminClient();
-  const [facts, recovery, identity, reminders, openTexts] = await Promise.all([
+  const [facts, recovery, identity, reminders, openTexts, changes] = await Promise.all([
     readTextingFacts({ session, admin, studio }),
     pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
     readStudioSmsIdentity(admin, studio.id),
     admin.rpc("studio_texting_reminders_state", { p_studio: studio.id }),
     readOpenTextChoice(admin, studio.id),
+    AppointmentChangeSettings({ studioId: studio.id }),
   ]);
   const texts = openTexts?.choice ?? null;
   const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
-  const ownNumberOpen = ownNumberPath(facts.country) !== null && ownNumberSetupOpen(setupStudio);
+  const sharedRoute = facts.country === "CA" && !studioMaySendSms(studio.id);
+  const policy = sharedRoute ? await readCanadianEnrollment(admin, studio.id) : null;
+  const offer = policy?.state === "off" ? canadianOffer(studio, practitioner.user_id, policy) : null;
+  const us = ownNumberPath(facts.country) !== null
+    ? await readUsTextingEntitlement(admin, studio.id, entitlementStage(facts), practitioner.user_id) : null;
+  const funded = us === "paid" || us === "sponsored";
+  const ownNumberOpen = us === "legacy" ? ownNumberSetupOpen(setupStudio) : funded && ownNumberServiceOpen();
   // Constraint: a held number can need a correction after initial setup is closed.
-  const mayFile = ownNumberPath(facts.country) !== null && numberInScope(studio.id);
+  const mayFile = us === "legacy" ? numberInScope(studio.id) : funded;
+  const shared = facts.country === "CA" && facts.route.kind !== "own";
+  const held = (us !== null && us !== "legacy" && !funded) || (sharedRoute && shared && policy?.state !== "on");
   const resumable = recovery !== null && ownNumberOpen;
   const askTwilioAgain = waitsForAnswer(facts) && (await studioStatusReader(admin, studio.id)) !== null;
   async function checkedView(): Promise<TextingSetupView> {
@@ -73,7 +94,14 @@ export default async function TextMessagingSetupPage() {
       carrierFormOpen: mayFile && tollFreeFormOpen(),
       resume: resumable ? recovery.attempt : null,
     });
-    if (view.kind !== "setup" || view.step !== 1) return view;
+    if ((view.kind === "turn_on" && !offer) || (view.kind === "ready" && held)) {
+      return { kind: "stopped", reason: us === "paused" ? "paused" : "unreadable", phone: view.kind === "ready" && !shared ? view.number?.phone ?? null : null };
+    }
+    if (view.kind === "closed" && us !== null) {
+      if (us === "no_plan" || us === "sponsor_revoked" || us === "sponsor_expired") return { kind: "closed", reason: "no_plan" };
+      if (us === "unreadable" || us === "billing_review") return { kind: "stopped", reason: "unreadable", phone: null };
+    }
+    if (view.kind !== "setup" || view.step !== 1 || us !== "legacy") return view;
     const plan = await planForNewNumber(admin, studio.id);
     if (plan === "no_plan") return { kind: "closed", reason: "no_plan" };
     if (plan === "unreadable") return { kind: "stopped", reason: "unreadable", phone: null };
@@ -97,6 +125,12 @@ export default async function TextMessagingSetupPage() {
     send_waitlist_invitation_sms: studio.send_waitlist_invitation_sms === true,
   };
 
+  const offOnly = held || (facts.route.kind !== "shared" && facts.route.kind !== "own");
+  const managed = (sharedRoute && policy?.mode !== "legacy") || (us !== null && us !== "legacy");
+  const hasSavedChoices = Object.values(switches).includes(true);
+  const showOffControls = managed && hasSavedChoices && view.kind !== "ready"
+    && (view.kind !== "stopped" || view.reason === "setup_failed" || view.reason === "setting_up");
+
   function content(): ReactNode {
     switch (view.kind) {
       case "closed":
@@ -106,16 +140,16 @@ export default async function TextMessagingSetupPage() {
               <p>Hone doesn&apos;t have your studio&apos;s country yet. Contact Hone support to add it.</p>
             ) : view.reason === "no_plan" ? (
               <p>
-                Texts come with a Hone plan. Email reminders still go out.{" "}
+                {managed ? "Texting requires an eligible plan. Your email settings stay the same." : "Texts come with a Hone plan. Email reminders still go out."}{" "}
                 <Link href="/settings/subscription" className={cx("inline-flex min-h-11 items-center rounded-md underline underline-offset-4", FOCUS_RING)}>See your plan</Link>
               </p>
             ) : (
-              <p>Text setup isn&apos;t open for your studio yet. Email reminders still go out.</p>
+              <p>Text setup isn&apos;t open for your studio yet. {managed ? "Your email settings stay the same." : "Email reminders still go out."}</p>
             )}
           </Card>
         );
       case "turn_on":
-        return <TurnOnTexts />;
+        return offer ? <TurnOnTexts key={offer.proof} offer={offer} /> : null;
       case "setup":
         if (view.step === 3) return <ApprovalForm business={business} />;
         return view.step === 1
@@ -135,7 +169,7 @@ export default async function TextMessagingSetupPage() {
       case "ready":
         return (
           <>
-            <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} emails={studio} ownNumber={view.ownNumber} />
+            <TextingSettingsCard key={studio.id} status={view.texting} offOnly={offOnly} shared={shared} number={view.number} initial={switches} emails={studio} ownNumber={view.ownNumber} />
             {view.unfinished ? (
               <SetupFlow path={pathForNumber(view.unfinished.phoneNumber)} step={2} country={country} prefill={prefill} resume={view.unfinished} />
             ) : null}
@@ -146,7 +180,7 @@ export default async function TextMessagingSetupPage() {
           return <Card data-testid="setup-stopped" className="text-sm"><p role="status">{SETUP_NOTICE[view.reason]}</p></Card>;
         }
         return (
-          <TextingSettingsCard key={studio.id} status={view.reason} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} emails={studio} />
+          <TextingSettingsCard key={studio.id} status={view.reason} offOnly shared={shared} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} emails={studio} />
         );
     }
   }
@@ -154,7 +188,16 @@ export default async function TextMessagingSetupPage() {
   return (
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
-      <div className="flex flex-col gap-5">{content()}</div>
+      <div className="flex flex-col gap-5">
+        {funded && view.kind === "setup" ? (
+          <p className="text-sm text-fg-muted" data-testid="texting-funding">
+            {us === "sponsored" ? "Hone is sponsoring your studio’s text setup." : "Your paid Hone plan includes text setup."}
+          </p>
+        ) : null}
+        {content()}
+        {showOffControls && <TextingSettingsCard key={studio.id} status="closed" offOnly shared={shared} number={null} initial={switches} emails={studio} />}
+      </div>
+      {changes}
       {texts && ownNumberOpen && showsChoice(view) ? <TextKindsCard choice={texts} /> : null}
       {reminders.data === "on" && ownNumberOpen && (view.kind === "setup" || (view.kind === "changes_needed" && view.refusal.correction.kind !== "with_hone")) ? <ReminderEmails /> : null}
       {askTwilioAgain ? <CheckForAnswer /> : null}

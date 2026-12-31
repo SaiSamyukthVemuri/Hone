@@ -17,11 +17,13 @@ import {
   pickerVerificationProvider,
   startOwnerTestVerification,
 } from "@/lib/sms/test-phone-verification";
+import { ownNumberServiceOpen } from "@/lib/sms/setup-availability";
+import { usOwnerAccess, type UsSetupAccess } from "@/lib/sms/us-texting-access";
 import { planForHeldNumber, planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { readStudioSmsCountry } from "@/lib/sms/studio-country";
 import { accountForSetup, studioStatusReader, studioTwilioAccount } from "@/lib/sms/studio-twilio";
-import { statusReadsOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
+import { honeRegistrationOpen, sameAccount, sendingOpen, statusReadsOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
 import { numberInScope, studioMaySetUpTexts } from "@/lib/sms/studio-allowlist";
 import { studioSmsPaused } from "@/lib/sms/studio-pause";
 import {
@@ -35,6 +37,7 @@ import {
   pickerProviderKind,
   pickerRefusal,
   pickerSearch,
+  pickerSearchInputs,
   pickerSelect,
   type PickerContext,
 } from "@/lib/sms/sender-picker";
@@ -64,7 +67,9 @@ type ActionContext = PickerContext & { admin: ReturnType<typeof createAdminClien
 
 const ACCOUNT_REFUSAL = { busy: "account_busy", stopped: "account_stopped", unavailable: "account_unavailable", country_not_confirmed: "country_not_confirmed", no_paid_plan: "no_paid_plan", plan_unreadable: "plan_unreadable" } as const;
 
-async function context(): Promise<ActionContext | PickerActionState> {
+type SetupRequest = "select" | "connect" | "retry" | "verify" | Parameters<typeof pickerSearchInputs>[1];
+
+async function context(request: SetupRequest): Promise<ActionContext | PickerActionState> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" || !practitioner.user_id) {
     return { ok: false, message: pickerMessage({ ok: false, reason: "not_owner" }) };
@@ -81,11 +86,39 @@ async function context(): Promise<ActionContext | PickerActionState> {
     return { ok: false, message: pickerMessage({ ok: false, reason: confirmedCountry ? "own_number_not_offered" : "country_not_confirmed" }) };
   }
   const kind = pickerProviderKind(process.env);
-  const actor = { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioCreatedAt: studio.created_at, studioName: studio.name };
+  if (!kind) return { ok: false, message: pickerMessage({ ok: false, reason: "not_available" }) };
+  const eligibility = await usOwnerAccess(admin, studio.id, practitioner.user_id, "setup");
+  if (eligibility.kind === "denied") {
+    const reason = eligibility.reason === "unreadable" ? "plan_unreadable" : eligibility.reason === "no_plan" ? "no_paid_plan" : "not_available";
+    return { ok: false, message: pickerMessage({ ok: false, reason }) };
+  }
+  const access = eligibility.kind === "managed" ? eligibility.access : undefined;
+  if (access && (!sender.ok || request === "verify" || request === "connect" || !ownNumberServiceOpen())) {
+    return { ok: false, message: pickerMessage({ ok: false, reason: "not_available" }) };
+  }
+  const actor = {
+    role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioCreatedAt: studio.created_at, studioName: studio.name,
+    ...(access ? { usAccess: access } : {}),
+  };
   const refused = pickerRefusal({ actor, provider: kind });
-  if (refused || !kind) return { ok: false, message: pickerMessage({ ok: false, reason: refused ?? "not_available" }) };
-  // Constraint: a studio's subaccount is made at its owner's first step here, never at sign-up.
-  const made = await accountForSetup({ admin, studioId: studio.id, kind, holdsNumber: !sender.ok || (sender.sender?.status !== "released" && Boolean(sender.sender?.phone_number)) });
+  if (refused) return { ok: false, message: pickerMessage({ ok: false, reason: refused }) };
+  const limit: PickerContext["rateLimit"] = (action) =>
+    limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders });
+  // Constraint: a search consumes its one rate-limit slot before preparing any account.
+  const search = typeof request !== "string";
+  if (search) {
+    const valid = pickerSearchInputs(confirmedCountry, request);
+    if (!valid.ok) return { ok: false, message: pickerMessage(valid) };
+  }
+  const searchLimit = search ? await limit("refresh") : null;
+  if (searchLimit && !searchLimit.allowed) return { ok: false, message: pickerMessage({ ok: false, reason: "rate_limited" }) };
+  const authorize = async () => !!access && ownNumberServiceOpen() && pickerProviderKind(process.env) === kind
+    && (await access.recheck("setup")) === "ok";
+  const made = await accountForSetup({
+    admin, studioId: studio.id, kind,
+    holdsNumber: !sender.ok || (sender.sender?.status !== "released" && Boolean(sender.sender?.phone_number)),
+    ...(access ? { managed: { access, ownerUserId: practitioner.user_id, search, authorize } } : {}),
+  });
   if (!made.ok) {
     if (made.reason === "stopped") await tellHone(studio.id, { why: "account_stopped", codes: [] });
     return { ok: false, message: pickerMessage({ ok: false, reason: ACCOUNT_REFUSAL[made.reason] }) };
@@ -96,13 +129,12 @@ async function context(): Promise<ActionContext | PickerActionState> {
     confirmedCountry,
     // Security: an unreadable sender counts as a held claim, so the claim's write-once rule decides.
     holdsClaim: !sender.ok || (sender.sender !== null && CLAIM_BOUND.has(sender.sender.status)),
-    rateLimit: (action) =>
-      limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders }),
-    planForPurchase: () => planForNewNumber(admin, studio.id),
+    rateLimit: (action) => action === "refresh" && searchLimit ? Promise.resolve(searchLimit) : limit(action),
+    planForPurchase: () => access ? access.recheck("purchase") : planForNewNumber(admin, studio.id),
     actor,
     env: process.env,
-    provider: kind === "live" ? twilioProvisioningProvider(account) : fakeSmsProvisioningProvider(),
-    store: createProvisioningStore(admin, account),
+    provider: kind === "live" ? twilioProvisioningProvider(account, access ? authorize : undefined) : fakeSmsProvisioningProvider(),
+    store: createProvisioningStore(admin, account, access),
     consents: createOwnerConsentRecorder(admin),
     testVerifications: createTestVerificationStore(admin),
   };
@@ -143,6 +175,8 @@ async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shar
 
 // Constraint: the studio's own account is asked; null means that account is closed or disagrees with the sender.
 async function answerCheck(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<(() => Promise<boolean>) | null> {
+  // Security: a local fake registration never consults live carrier state.
+  if (pickerProviderKind(process.env) === "fake") return null;
   const reader = await studioStatusReader(admin, studioId);
   return reader && (async () => {
     const recorded = (await syncStudioCampaignBinding({ admin, ...reader, studioId })).result === "recorded";
@@ -161,6 +195,7 @@ async function choiceRefused(admin: ReturnType<typeof createAdminClient>, studio
 
 export async function saveTextChoiceAction(_prev: { ok: boolean; message: string | null }, form: FormData): Promise<{ ok: boolean; message: string | null }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  // Constraint: saved choices cannot replace the independent launch decision.
   const choice = textChoiceFrom(form);
   if (practitioner.role !== "owner") return { ok: false, message: "Only the studio owner can choose the texts." };
   if (!choice) return { ok: false, message: CHOICE_NOT_SAVED };
@@ -186,10 +221,11 @@ async function checkCampaignAfterSetup(studioId: string): Promise<void> {
 }
 
 export async function searchSenderNumbersAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
-  const ctx = await context();
-  if (!("actor" in ctx)) return ctx;
   const page = Number(text(form, "page") || "0");
-  const out = await pickerSearch(ctx, { country: text(form, "country"), areaCode: text(form, "areaCode").trim() || null, page });
+  const input = { country: text(form, "country"), areaCode: text(form, "areaCode").trim() || null, page };
+  const ctx = await context(input);
+  if (!("actor" in ctx)) return ctx;
+  const out = await pickerSearch(ctx, input);
   if (!out.ok) return { ok: false, message: pickerMessage(out) };
   const typedAreaCode = text(form, "areaCode").trim();
   const noneFound = typedAreaCode
@@ -207,7 +243,7 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
 }
 
 export async function selectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
-  const ctx = await context();
+  const ctx = await context("select");
   if (!("actor" in ctx)) return ctx;
   const refused = await choiceRefused(ctx.admin, ctx.actor.studioId, form);
   if (refused) return refused;
@@ -240,7 +276,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
 }
 
 export async function connectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
-  const ctx = await context();
+  const ctx = await context("connect");
   if (!("actor" in ctx)) return ctx;
   return connectNumber(ctx, form, {
     country: text(form, "country"),
@@ -250,7 +286,7 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
 }
 
 export async function retrySavedSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
-  const ctx = await context();
+  const ctx = await context("retry");
   if (!("actor" in ctx)) return ctx;
   if (!ctx.provider) return { ok: false, message: pickerMessage({ ok: false, reason: "not_available" }) };
   const { studioId, userId } = ctx.actor;
@@ -293,7 +329,7 @@ async function connectNumber(
 const ownerCodeProvider = (ctx: ActionContext) => pickerVerificationProvider(pickerProviderKind(ctx.env));
 
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
-  const ctx = await context();
+  const ctx = await context("verify");
   if (!("actor" in ctx)) return { ok: false, message: ctx.message };
   const provider = ctx.provider ? ownerCodeProvider(ctx) : null;
   if (!provider) return refusedCode("sender_not_ready");
@@ -312,7 +348,7 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
 }
 
 export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
-  const ctx = await context();
+  const ctx = await context("verify");
   if (!("actor" in ctx)) return { ok: false, message: ctx.message };
   const provider = ctx.provider ? ownerCodeProvider(ctx) : null;
   if (!provider) return refusedCode("sender_not_ready");
@@ -332,11 +368,26 @@ export async function checkTestNumberCodeAction(input: { verificationId: string;
 }
 
 // Security: toll-free forms and business profiles are filed in the studio's own subaccount only.
-async function formAccount(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<{ kind: "live" | "fake"; account: TwilioAccount } | null> {
-  if (!numberInScope(studioId) || !ownNumberPath(await readStudioSmsCountry(admin, studioId))) return null;
-  const account = await studioTwilioAccount(admin, studioId);
+async function formAccount(
+  admin: ReturnType<typeof createAdminClient>, studioId: string, ownerUserId: string | null,
+): Promise<{ kind: "live" | "fake"; account: TwilioAccount; access?: UsSetupAccess } | null> {
   const kind = pickerProviderKind(process.env);
-  return account?.owner === "hone" && kind ? { kind, account } : null;
+  if (!kind || !ownerUserId) return null;
+  // Security: permission to correct a filing never authorizes a first submission.
+  const gate = await usOwnerAccess(admin, studioId, ownerUserId, "correction");
+  if (gate.kind === "denied" || (gate.kind === "legacy" && !numberInScope(studioId))) return null;
+  if (!ownNumberPath(await readStudioSmsCountry(admin, studioId))) return null;
+  const account = await studioTwilioAccount(admin, studioId);
+  return account?.owner === "hone" ? { kind, account, ...(gate.kind === "managed" ? { access: gate.access } : {}) } : null;
+}
+
+// Security: recheck the account and owner at handoff even if the request began with permission.
+async function canFileNow(
+  admin: ReturnType<typeof createAdminClient>, account: TwilioAccount, access: UsSetupAccess, stage: "filing" | "correction",
+): Promise<boolean> {
+  const current = await studioTwilioAccount(admin, access.studioId);
+  return !!current && sameAccount(current, account) && pickerProviderKind(process.env) === "live"
+    && (await access.recheck(stage)) === "ok";
 }
 
 export type TollFreeVerificationStart = { ok: true; sessionId: string; sessionToken: string } | { ok: false; message: string; changed?: boolean };
@@ -346,13 +397,21 @@ export async function startTollFreeVerificationAction(businessType: string): Pro
   if (practitioner.role !== "owner") return { ok: false, message: verificationStartMessage("not_owner") };
   const [smsRead, requestHeaders] = await Promise.all([createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id)), headers()]);
   const admin = createAdminClient();
-  const form = await formAccount(admin, studio.id);
+  const form = await formAccount(admin, studio.id, practitioner.user_id);
+  const reader = form?.kind === "live" ? await studioStatusReader(admin, studio.id) : null;
+  const access = form?.access;
+  if (access && form?.kind === "live" && (!reader || !sameAccount(reader.account, form.account))) {
+    return { ok: false, message: verificationStartMessage("unavailable") };
+  }
   const out = await openTollFreeForm({
     admin,
     actor: { role: practitioner.role, studioId: studio.id },
     sender: smsRead.ok ? smsRead.sender : null,
-    starter: !form ? null : form.kind === "live" ? twilioTollfreeInquiryStarter(form.account) : fakeSmsProvisioningProvider(),
-    reader: form?.kind === "live" ? await studioStatusReader(admin, studio.id) : null,
+    access,
+    starter: !form ? null : form.kind === "live" ? twilioTollfreeInquiryStarter(form.account,
+      access ? (stage) => canFileNow(admin, form.account, access, stage) : undefined,
+    ) : fakeSmsProvisioningProvider(),
+    reader,
     env: process.env,
     businessType,
     approvedCustomerProfileSid: async () => approvedProfileSid(await createCustomerProfileStore(admin).read(studio.id)),
@@ -380,7 +439,11 @@ export async function checkCarrierAnswerAction(): Promise<{ ok: boolean; message
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, message: verificationStartMessage("not_owner") };
   try {
-    const check = await answerCheck(createAdminClient(), studio.id);
+    const admin = createAdminClient();
+    const account = await studioTwilioAccount(admin, studio.id);
+    // Security: opening Settings cannot contact a switched-off account. Status callbacks stay open.
+    if (!account || (account.owner === "hone" && !honeRegistrationOpen() && !sendingOpen(account))) return { ok: false };
+    const check = await answerCheck(admin, studio.id);
     if (!check) return { ok: false };
     const allowed = await limitTokenRoute({ routeClass: "sms_answer_check", token: studio.id, headers: await headers() });
     return { ok: allowed.allowed && (await check()) };
@@ -394,14 +457,24 @@ export async function startCustomerProfileAction(): Promise<TollFreeVerification
   if (practitioner.role !== "owner") return { ok: false, message: customerProfileMessage("not_owner") };
   const smsRead = await createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id));
   const admin = createAdminClient();
-  const form = await formAccount(admin, studio.id);
+  const form = await formAccount(admin, studio.id, practitioner.user_id);
+  // Security: an unsubmitted draft still needs first-filing permission.
+  const access = form?.access;
+  let filing: "filing" | "correction" | undefined;
   const out = await startCustomerProfile({
     actor: { role: practitioner.role, studioId: studio.id },
     sender: smsRead.ok ? smsRead.sender : null,
     store: createCustomerProfileStore(admin),
-    provider: form?.kind === "live" ? twilioCustomerProfileProvider(form.account) : null,
+    provider: form?.kind === "live" ? twilioCustomerProfileProvider(form.account,
+      access ? async () => !!filing && canFileNow(admin, form.account, access, filing) : undefined,
+    ) : null,
     env: process.env,
-    plan: (step) => (step === "first" ? planForNewNumber : planForHeldNumber)(admin, studio.id),
+    access,
+    plan: (step) => {
+      if (!access) return (step === "first" ? planForNewNumber : planForHeldNumber)(admin, studio.id);
+      filing = step === "correction" ? "correction" : "filing";
+      return access.recheck(filing);
+    },
   });
   revalidatePath("/settings/integrations/text-messaging");
   if (!out.ok) return { ok: false, message: customerProfileMessage(out.reason) };

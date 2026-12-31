@@ -1803,6 +1803,42 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The outbound SMS delivery ledger, live since migration 0206 (SMS-00): one row per appointment or waitlist-invitation text attempt, with its purpose, status, skip reason and timestamps. It holds no message body and no phone number. Studio-scoped operational history, so PENDING rather than EXCLUDED, and field-review-required for the same reason as studio_sms_senders: provider_message_sid is Hone's provider identifier for one message and carries no customer meaning, while the status history is what a studio would recognise (whether a reminder reached a client). No export surface ships in SMS-00.",
   },
+  us_texting_decisions: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "0732 records Hone's launch scope and time-limited funding decisions. These operator records hold no client agreements. They never authorize a payment or replace a studio owner's consent.",
+  },
+  canadian_texting_cohort: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "0733 records the controlled rollout and whether shared texting existed before owner enrollment. The studio agreement remains separately classified.",
+  },
+  appointment_change_sms_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0734 records the studio's cancellation and rescheduling choices and their revisions. Review individual configuration fields before including any in an export.",
+  },
+  appointment_change_sms_choices: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0734 records a separate client agreement or withdrawal for change notices. Agreement wording and contact evidence require field review.",
+  },
+  appointment_change_sms_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0734 holds delivery work tied to a specific appointment change and personal choice. Review operational and client fields separately from outbound delivery history.",
+  },
   sms_renewal_revisions: {
     kind: "excluded",
     category: "security",
@@ -2436,7 +2472,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     kind: "excluded",
     category: "platform",
     reason:
-      "Hone's one row that opens the shared number for Canadian studios, live once migration 0663 is applied. It belongs to no studio. Written only by set_shared_texting_open.",
+      "0663 and 0733 store the opening decision and enrollment revision for the Canadian shared number. This platform setting belongs to no studio.",
   },
   studio_twilio_accounts: {
     kind: "excluded",

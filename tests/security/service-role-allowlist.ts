@@ -169,8 +169,14 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
+    path: "app/(app)/settings/integrations/text-messaging/text-setting-permission.ts",
+    purpose: "Check whether the current studio has an eligible sender before enabling a new text choice.",
+    why: "Only an active owner of this studio can reach the private routing and plan reads. They neither change consent nor write preferences. Turning a setting off needs no route.",
+    scopeGuard: "practitioner.studio_id !== studioId",
+  },
+  {
     path: "app/(app)/settings/integrations/text-messaging/turn-on-actions.ts",
-    purpose: "HON-93: the owner of an existing Canadian studio turns its texts on, through 0663's turn_on_shared_texting.",
+    purpose: "Enroll a Canadian studio using its current owner, agreement and admission policy. Legacy studios use 0663, managed studios use 0733.",
     why: "0663 grants its commands to service_role only. The action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The studio and owner come from the session, never the form. The command re-derives the active owner and asks the rule of 0663 again. This file performs no table DML.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
@@ -641,8 +647,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/settings/integrations/text-messaging/TextsToTurnOn.tsx",
     purpose: "Show an existing Canadian studio's owner the button that turns its texts on, on the settings and getting-started pages.",
-    why: "0663's shared_texting_state is service_role-only. Both pages render it for the owner of the session's studio only; it reads one word for that studio, no client data, and writes nothing.",
-    scopeGuard: "ownerCanTurnOnTexts(createAdminClient(), studioId)",
+    why: "The active owner and session studio are checked before reading the private Canadian offer and its current revision. The offer is bound to the owner and selected studio.",
+    scopeGuard: "ownerCanTurnOnTexts(admin, studioId)",
   },
   {
     path: "lib/rollouts/admin-commands.ts",
@@ -968,6 +974,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Public booking / portal / token-scoped read.",
     why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). Service-role reads the tenant-scoped rows.",
     scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "app/portal/appointment-change-actions.ts",
+    purpose: "Read a signed-in client’s own appointment change agreement or record their choice to receive or stop those messages.",
+    why: "The portal has no staff database session. Its server session binds studio, client and portal session. The consent command checks the current agreement revision and never authorizes other clients.",
+    scopeGuard: "requirePortalSessionForAction",
   },
   {
     path: "app/portal/sms-renewal-actions.ts",

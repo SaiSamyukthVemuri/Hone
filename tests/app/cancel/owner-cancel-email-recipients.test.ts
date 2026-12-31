@@ -25,6 +25,8 @@ type Insert = Record<string, unknown>;
 const inserts: Insert[] = [];
 const rpcCalls: string[] = [];
 const alerts: unknown[] = [];
+const scheduleChange = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sms/appointment-change-jobs", () => ({ scheduleAppointmentChangeSms: scheduleChange }));
 
 const scenario = {
   cancelResult: "cancelled" as string,
@@ -151,6 +153,7 @@ function cancelForm(): FormData {
 }
 
 beforeEach(() => {
+  scheduleChange.mockReset();
   inserts.length = 0;
   rpcCalls.length = 0;
   alerts.length = 0;
@@ -162,11 +165,18 @@ beforeEach(() => {
 // HON-13: a client's cancel through the link emails the studio owner. The in-app bell already notifies EVERY
 // active owner; the schema does not guarantee a single owner (the invite form can add a second one).
 describe("owner cancellation email: who receives it", () => {
+  it("does not schedule either notification for a repeated or refused cancellation", async () => {
+    scenario.cancelResult = "already_cancelled";
+    expect((await publicCancelAppointmentAction(cancelForm())).ok).toBe(false);
+    expect(scheduleChange).not.toHaveBeenCalled();
+    expect(emails).toEqual([]);
+  });
   it("control: one active owner is emailed once", async () => {
     const r = await publicCancelAppointmentAction(cancelForm());
     await flush();
     expect(r.ok).toBe(true);
     expect(emails.map((e) => e.to)).toEqual(["owner-a@example.invalid"]);
+    expect(scheduleChange).toHaveBeenCalledExactlyOnceWith(expect.anything(), STUDIO, APPT);
   });
 
   it("two active owners: the email is not silently dropped (the bell reaches both)", async () => {
@@ -185,6 +195,7 @@ describe("owner cancellation email: who receives it", () => {
     await flush();
     expect(r).toEqual({ ok: true, notification: "unconfirmed" });
     expect(emails).toEqual([]);
+    expect(scheduleChange).toHaveBeenCalledExactlyOnceWith(expect.anything(), STUDIO, APPT);
     expect(JSON.stringify(alerts)).not.toMatch(/PRIVATE|@example/);
   });
 

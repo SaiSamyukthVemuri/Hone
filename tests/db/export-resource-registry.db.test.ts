@@ -642,10 +642,28 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 9,
-      platform: 39,
+      platform: 41,
       derived: 13,
       deliberate_privacy: 3,
     });
+    for (const resource of ["canadian_texting_cohort", "us_texting_decisions"]) {
+      expect(EXPORT_RESOURCE_REGISTRY[resource]).toMatchObject({
+        kind: "excluded",
+        category: "platform",
+      });
+    }
+    for (const resource of [
+      "appointment_change_sms_choices",
+      "appointment_change_sms_events",
+      "appointment_change_sms_settings",
+    ]) {
+      expect(EXPORT_RESOURCE_REGISTRY[resource]).toMatchObject({
+        kind: "pending",
+        ticket: "TRUTH-01B",
+        tier: 2,
+        fieldReviewRequired: true,
+      });
+    }
     const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)
       .filter(([, d]) => d.kind === "excluded" && d.category === "security")
       .map(([resource]) => resource)

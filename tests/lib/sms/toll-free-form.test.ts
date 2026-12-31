@@ -32,6 +32,7 @@ function world(recorded: Recorded, twilio: TollfreeVerificationReading | null, p
   const provider = new FakeSmsProvisioningProvider({ tollfreeVerifications: twilio ? { [PHONE]: twilio } : {} });
   const admin = {
     rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === "us_texting_entitlement") return Promise.resolve({ data: "legacy", error: null });
       if (fn === "get_live_studio_sms_sender_registration_state") {
         return Promise.resolve({
           data: {

@@ -47,6 +47,7 @@ function db(init: { senders?: Sender[]; registration?: Registration | null; writ
   let clock = 0;
   const admin = {
     rpc(fn: string, args: Record<string, unknown> = {}) {
+      if (fn === "us_texting_entitlement") return Promise.resolve({ data: "legacy", error: null });
       if (fn === "get_live_studio_sms_sender_registration_state") {
         return Promise.resolve({
           data: {

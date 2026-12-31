@@ -4,6 +4,7 @@ import { sendingCredentials } from "./account-credentials";
 import { forgetSubaccountKey } from "./subaccount-key";
 import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
 import { reserveText } from "./texting-limits";
+import type { AppointmentChangePurpose } from "./delivery-ledger";
 import { LEGACY_ACCOUNT, sendingOpen, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
@@ -39,6 +40,8 @@ type SendSmsParams = {
   from: string | null;
   destinations: SmsDestinationScope;
   statusCallbackUrl?: string | null;
+  purpose?: AppointmentChangePurpose;
+  beforeDispatch?: () => Promise<boolean>;
 };
 
 const TWILIO_API_BASE = "https://api.twilio.com/2010-04-01";
@@ -99,6 +102,9 @@ async function heldByLimit({ account, body }: Pick<SendSmsParams, "account" | "b
 export async function sendSmsSafely(
   params: SendSmsParams,
 ): Promise<SendSmsResult> {
+  const denied = { ok: false, error: "sms_authorization_expired", retryable: false, attempt: "none" } as const;
+  const authorize = params.beforeDispatch;
+  if ((params.purpose !== undefined || authorize !== undefined) && typeof authorize !== "function") return denied;
   // Security: the sender's destination scope; checked before the fence so a fenced Twin still records it.
   const supportedDestination = isSupportedSmsDestination(params.to);
   if (
@@ -181,6 +187,15 @@ export async function sendSmsSafely(
   const basicAuth = Buffer.from(`${accountSid}:${authToken}`).toString(
     "base64",
   );
+
+  // Security: hold the irreversible handoff until after credentials and the last quota check.
+  if (authorize) {
+    try {
+      if ((await authorize()) !== true) return denied;
+    } catch {
+      return denied;
+    }
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(

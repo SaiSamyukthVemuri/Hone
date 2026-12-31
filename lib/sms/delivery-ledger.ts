@@ -4,7 +4,10 @@ import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
 import type { SendSmsResult } from "./twilio";
 
 
+export type AppointmentChangePurpose = "appointment_cancellation" | "appointment_reschedule";
+
 export type SmsPurpose =
+  | AppointmentChangePurpose
   | "appointment_confirmation"
   | "appointment_reminder_24h"
   | "appointment_reminder_2h"
@@ -13,7 +16,7 @@ export type SmsPurpose =
 
 export type AppointmentSmsPurpose = Exclude<
   SmsPurpose,
-  "waitlist_invitation" | "waitlist_join_acknowledgement"
+  "waitlist_invitation" | "waitlist_join_acknowledgement" | AppointmentChangePurpose
 >;
 
 export const SMS_SKIP_REASONS = [
@@ -374,6 +377,8 @@ const STATUS_RESULTS = new Set<string>([
   "invalid_input",
 ]);
 const PURPOSES = new Set<string>([
+  "appointment_cancellation",
+  "appointment_reschedule",
   "appointment_confirmation",
   "appointment_reminder_24h",
   "appointment_reminder_2h",

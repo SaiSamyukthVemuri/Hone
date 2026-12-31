@@ -17,6 +17,8 @@ const m = vi.hoisted(() => {
     } });
   return { reached, recorder, country: vi.fn(), recovery: vi.fn(), sender: vi.fn(), setup: vi.fn(), told: vi.fn() };
 });
+// Exercise the original allowlist and purchase flow only after an explicit legacy answer.
+vi.mock("@/lib/sms/us-texting-entitlement", () => ({ readUsTextingEntitlement: async () => "legacy" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: m.country }));

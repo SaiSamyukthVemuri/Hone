@@ -103,3 +103,22 @@ describe("the texting settings card", () => {
     expect(host.querySelector('[role="alert"]')!.textContent).toBe(message);
   });
 });
+
+describe("withdrawal during a texting hold", () => {
+  it("an owner can always switch an existing choice off and cannot reactivate one", async () => {
+    await act(async () => root.render(createElement(TextingSettingsCard, {
+      status: "closed", number: null, initial: { ...SOME, send_waitlist_invitation_sms: true }, emails: EMAILS, offOnly: true, shared: true,
+    })));
+    expect(toggle("24-hour reminders").disabled).toBe(true);
+    await press("24-hour reminders");
+    expect(calls.studio).not.toHaveBeenCalled();
+    await press("Booking confirmations");
+    expect(toggle("Booking confirmations").disabled).toBe(true);
+    expect(Object.fromEntries(calls.studio.mock.calls[0][0])).toEqual({ send_confirmation_sms: "false" });
+    await press("Booking confirmations");
+    expect(calls.studio).toHaveBeenCalledTimes(1);
+    await press("Waitlist notifications");
+    expect(toggle("Waitlist notifications").disabled).toBe(true);
+    expect(Object.fromEntries(calls.waitlist.mock.calls[0][0])).toEqual({ send_waitlist_invitation_sms: "false" });
+  });
+});

@@ -4,15 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SharedTextingState } from "@/lib/sms/shared-texting";
 
 const m = vi.hoisted(() => ({
+  us: vi.fn(), canada: vi.fn(), appointmentChanges: vi.fn(),
   country: vi.fn(), smsCountry: vi.fn(), sender: vi.fn(), resolved: vi.fn(), pause: vi.fn(), listed: vi.fn(), own: vi.fn(), reading: vi.fn(),
   recovery: vi.fn(), identity: vi.fn(), subscription: vi.fn(), shared: vi.fn(), profile: vi.fn(), reminders: vi.fn(), createdAt: vi.fn(),
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
-    practitioner: { role: "owner", user_id: "owner", email: "private@owner.example", phone: "+16045550999" },
+    practitioner: { role: "owner", active: true, studio_id: "11111111-1111-4111-8111-111111111111", user_id: "22222222-2222-4222-8222-222222222222", email: "private@owner.example", phone: "+16045550999" },
     studio: { id: "11111111-1111-4111-8111-111111111111", name: "Maple Studio", timezone: "America/Toronto", created_at: m.createdAt(), postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
   }),
 }));
+vi.mock("@/lib/sms/canadian-enrollment", () => ({ readCanadianEnrollment: m.canada }));
+vi.mock("@/lib/sms/us-texting-entitlement", () => ({ readUsTextingEntitlement: m.us }));
+vi.mock("@/app/(app)/settings/integrations/text-messaging/AppointmentChangeSettings", () => ({ AppointmentChangeSettings: m.appointmentChanges }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
   rpc: (fn: string, args: unknown) => fn === "hone_admin_subscriptions" ? m.subscription(args) : m.reminders(fn, args),
@@ -60,6 +64,9 @@ const ownNumber = (status: string, approval: string, phone_number = "+1604555010
 beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
   inCountry("CA");
+  m.us.mockResolvedValue("legacy");
+  m.canada.mockImplementation(async () => ({ revision: "33333333-3333-4333-8333-333333333333", state: m.shared(), mode: "legacy" }));
+  m.appointmentChanges.mockResolvedValue(null);
   m.sender.mockResolvedValue({ ok: true, sender: null });
   m.resolved.mockResolvedValue({ ok: false, reason: "no_active_sender" });
   m.pause.mockResolvedValue("not_paused");
@@ -294,5 +301,94 @@ describe("the owner's choice of texts before the approval", () => {
     arrange();
     ownNumber("awaiting_verification", "pending", "+18445550123");
     expect(await render()).not.toContain("text-kinds");
+  });
+});
+
+describe("managed texting access", () => {
+  const studio = "11111111-1111-4111-8111-111111111111";
+  const owner = "22222222-2222-4222-8222-222222222222";
+  const revision = "33333333-3333-4333-8333-333333333333";
+  it.each(["controlled", "general"])("shows the current Canadian %s terms and selected settings without a purchase", async (mode) => {
+    m.shared.mockReturnValue("off");
+    m.canada.mockResolvedValue({ revision, state: "off", mode });
+    const html = await render();
+    expect(view(html)).toBe("turn_on");
+    expect(html).toContain("Your current choices are Booking confirmations.");
+    expect(html).toContain("Your current text and email settings stay the same");
+    expect(html).toContain("STOP to this number stops texts from every studio");
+    expect(html).toContain("Waitlist texts require a separate personal choice");
+    expect(html).not.toContain("Choose your number");
+    expect(html).not.toContain(owner);
+    expect(html).not.toContain(revision);
+    expect(m.us).not.toHaveBeenCalled();
+    expect(m.subscription).not.toHaveBeenCalled();
+  });
+
+  it("keeps the existing listed number and never offers another agreement", async () => {
+    m.listed.mockReturnValue(true);
+    sharedApproved();
+    const html = await render();
+    expect(card(html)).toBe("on");
+    expect(html).not.toContain("turn-on-texts");
+    expect(m.canada).not.toHaveBeenCalled();
+    expect(m.us).not.toHaveBeenCalled();
+  });
+
+  it("a mismatched second read never offers the old button", async () => {
+    m.shared.mockReturnValue("off");
+    for (const policy of [null, { revision, state: "not_open", mode: "controlled" }]) {
+      m.canada.mockResolvedValue(policy);
+      const html = await render();
+      expect(card(html)).toBe("unreadable");
+      expect(html).not.toContain("turn-on-texts");
+    }
+  });
+
+  it.each(["not_open", "no_plan"])("keeps saved choices available to turn off when Canadian access is %s", async (state) => {
+    m.shared.mockReturnValue(state);
+    m.canada.mockResolvedValue({ revision, state, mode: "general" });
+    const html = await render();
+    expect(view(html)).toBe("closed");
+    expect(html).toContain("You can turn off saved text settings");
+    expect(html).not.toMatch(/turn-on-texts|Texting enabled|Choose your number/);
+    expect(m.appointmentChanges).toHaveBeenCalledWith({ studioId: studio });
+  });
+
+  it.each(["paid", "sponsored"])("only the current %s US owner is offered setup without a legacy invitation", async (status) => {
+    inCountry("US");
+    m.own.mockReturnValue(false);
+    m.us.mockResolvedValue(status);
+    const html = await render();
+    expect(html).toContain("Choose your number");
+    expect(html).toContain(status === "paid" ? "paid Hone plan" : "sponsoring");
+    expect(m.us).toHaveBeenCalledWith(expect.anything(), studio, "setup", owner);
+    expect(m.canada).not.toHaveBeenCalled();
+    expect(m.subscription).not.toHaveBeenCalled();
+  });
+
+  it.each(["out_of_scope", "no_plan", "sponsor_revoked", "sponsor_expired", "billing_review", "unreadable"])(
+    "a managed US refusal (%s) cannot fall through to a legacy invitation", async (status) => {
+      inCountry("US");
+      m.own.mockReturnValue(true);
+      m.us.mockResolvedValue(status);
+      const html = await render();
+      expect(html).not.toMatch(/Choose your number|Review and resubmit|turn-on-texts|Texting enabled/);
+      expect(html).toContain("You can turn off saved text settings");
+      expect(m.subscription).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rechecks the filing and correction stages independently, preserving the status when access is held", async () => {
+    inCountry("US");
+    m.us.mockResolvedValue("out_of_scope");
+    ownNumber("awaiting_verification", "not_filed", "+18445550123");
+    expect(await render()).not.toContain('data-testid="toll-free-verification"');
+    expect(m.us).toHaveBeenLastCalledWith(expect.anything(), studio, "filing", owner);
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    expect(view(await render())).toBe("waiting");
+    ownNumber("awaiting_verification", "needs_changes", "+18445550123");
+    expect(await render()).not.toContain("Review and resubmit");
+    expect(m.us).toHaveBeenLastCalledWith(expect.anything(), studio, "correction", owner);
+    expect(m.profile).not.toHaveBeenCalled();
   });
 });

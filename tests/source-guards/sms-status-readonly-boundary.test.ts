@@ -42,7 +42,7 @@ describe("no provider, no orchestration, no claim", () => {
     "sendProvisioningTest",
     "renewLease",
   ] as const;
-  for (const { name, rel } of SURFACES) {
+  for (const { name, rel } of [...SURFACES, { name: "setup status page", rel: PAGE }]) {
     const code = codeOnly(read(rel));
     for (const symbol of FORBIDDEN) {
       it(`${name} never references ${symbol}`, () => {
@@ -81,11 +81,31 @@ describe("authority is the database's, not this module's", () => {
     expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
     expect(page).toMatch(/const admin = createAdminClient\(\)/);
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
-    expect(page).toContain("const mayFile = ownNumberPath(facts.country) !== null && numberInScope(studio.id);");
+    expect(page).toMatch(/const us = ownNumberPath\(facts\.country\) !== null\s+\? await readUsTextingEntitlement\(admin, studio\.id, entitlementStage\(facts\), practitioner\.user_id\) : null;/);
+    expect(page).toContain('const funded = us === "paid" || us === "sponsored";');
+    expect(page).toContain('const mayFile = us === "legacy" ? numberInScope(studio.id) : funded;');
     expect(page).toContain("carrierFormOpen: mayFile && tollFreeFormOpen()");
     expect(page).toContain('view.kind === "setup" && view.step === 3 && mayFile && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id)');
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
+  });
+  it("stays read-only and refuses a missing or stale decision before showing an enrollment or carrier form", () => {
+    const page = codeOnly(read(PAGE));
+    const owner = 'practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id || practitioner.studio_id !== studio.id';
+    expect(page).toContain(owner);
+    expect(page.indexOf(owner)).toBeLessThan(page.indexOf("await createClient()"));
+    expect(page.indexOf("readTextingFacts({ session, admin, studio })")).toBeLessThan(page.indexOf("await readUsTextingEntitlement("));
+    expect(page).toContain('const sharedRoute = facts.country === "CA" && !studioMaySendSms(studio.id);');
+    expect(page).toContain("const policy = sharedRoute ? await readCanadianEnrollment(admin, studio.id) : null;");
+    expect(page).toContain('const offer = policy?.state === "off" ? canadianOffer(studio, practitioner.user_id, policy) : null;');
+    expect(page).toContain('view.kind === "turn_on" && !offer');
+    expect(page).toContain('if (!startedSender(facts)) return "setup";');
+    expect(page).toContain('if (facts.approval === "needs_changes" || facts.approval === "rejected") return "correction";');
+    expect(page).toContain('if (facts.approval === "not_filed") return "filing";');
+    expect(page).toContain('if (facts.approval === "approved") return "launch";');
+    expect(page).toContain('if (us === "unreadable" || us === "billing_review") return { kind: "stopped", reason: "unreadable", phone: null };');
+    expect(page).not.toMatch(/\.(insert|update|upsert|delete)\(|enrollCanadianTexting|turnOnSharedTexting|searchSenderNumbersAction|accountForSetup/);
+    expect([...page.matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1])).toEqual(["studio_texting_reminders_state"]);
   });
   it("the overview reader builds no client, and reads the owner's row through the session client", () => {
     const reader = codeOnly(read(OVERVIEW_READER));

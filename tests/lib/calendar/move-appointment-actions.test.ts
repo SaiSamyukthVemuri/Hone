@@ -28,7 +28,8 @@ const state: St = {
   rpcError: null,
   rpcCalls: [],
 };
-const h = vi.hoisted(() => ({ getAvailableSlots: vi.fn(), notify: vi.fn() }));
+const h = vi.hoisted(() => ({ getAvailableSlots: vi.fn(), notify: vi.fn(), schedule: vi.fn() }));
+vi.mock("@/lib/sms/appointment-change-jobs", () => ({ scheduleAppointmentChangeSms: h.schedule }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(async () => ({
     practitioner: state.practitioner,
@@ -89,6 +90,23 @@ beforeEach(() => {
   h.notify.mockImplementation(async () => "sent");
 });
 describe("custom_time — owner authorization", () => {
+  it.each(["moved", "moved_and_reassigned", "reassigned", "stale_appointment"])(
+    "queues only committed time changes and keeps the email result for %s", async (result) => {
+      state.rpcResult = [{ result, new_starts_at: localISO("03:00"), new_ends_at: localISO("04:00") }];
+      if (result !== "stale_appointment") h.notify.mockResolvedValueOnce("degraded");
+      const response = await moveAppointmentAction(baseMove());
+      const changed = result === "moved" || result === "moved_and_reassigned";
+      expect(h.schedule).toHaveBeenCalledTimes(changed ? 1 : 0);
+      if (changed) expect(h.schedule).toHaveBeenCalledWith(expect.anything(), state.studio.id, APPT_ID);
+      if (result === "stale_appointment") {
+        expect(response).toMatchObject({ ok: false, code: "stale" });
+        expect(h.notify).not.toHaveBeenCalled();
+      } else {
+        expect(response).toMatchObject({ ok: true, notificationStatus: "degraded" });
+        expect(h.notify).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
   it("owner can move to a future outside-hours custom time (RPC called, ID preserved)", async () => {
     const res = await moveAppointmentAction(baseMove());
     expect(res.ok).toBe(true);

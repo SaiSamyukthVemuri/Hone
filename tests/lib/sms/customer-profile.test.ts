@@ -217,8 +217,13 @@ describe("the business profile writes only with the live provider (previews shar
   it("both profile actions return before any provider or write unless provisioning is live", () => {
     const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
     const start = src.slice(src.indexOf("export async function startCustomerProfileAction"), src.indexOf("export async function refreshCustomerProfileAction"));
-    expect(start).toContain("const form = await formAccount(admin, studio.id);");
-    expect(start).toContain('provider: form?.kind === "live" ? twilioCustomerProfileProvider(form.account) : null,');
+    expect(start).toContain("const form = await formAccount(admin, studio.id, practitioner.user_id);");
+    expect(start).toContain('provider: form?.kind === "live" ? twilioCustomerProfileProvider(form.account,');
+    expect(start).toContain('access ? async () => !!filing && canFileNow(admin, form.account, access, filing) : undefined,');
+    expect(src).toContain('sameAccount(current, account) && pickerProviderKind(process.env) === "live"');
+    expect(src).toContain('(await access.recheck(stage)) === "ok"');
+    expect(start).toContain(') : null,');
+    expect(start).toContain('filing = step === "correction" ? "correction" : "filing";');
     expect(start).not.toContain("fakeSmsProvisioningProvider");
     const refresh = src.slice(src.indexOf("export async function refreshCustomerProfileAction"));
     expect(refresh.indexOf("studioTwilioAccount(admin, studio.id)")).toBeLessThan(refresh.indexOf("refreshCustomerProfile("));

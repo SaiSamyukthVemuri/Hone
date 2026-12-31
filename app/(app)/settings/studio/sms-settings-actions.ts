@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { canEnableTextSetting } from "../integrations/text-messaging/text-setting-permission";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { TEXTING_HREF } from "@/lib/sms/texting-overview";
 
@@ -18,7 +19,7 @@ export async function setStudioSmsSettingsAction(
   formData: FormData,
 ): Promise<SmsSettingsResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  if (practitioner.role !== "owner") {
+  if (practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id || practitioner.studio_id !== studio.id) {
     return { ok: false, error: "Only studio owners can change text message settings." };
   }
 
@@ -36,6 +37,10 @@ export async function setStudioSmsSettingsAction(
     return { ok: false, error: "Could not save settings. Please try again." };
   }
 
+  if (Object.values(next).includes(true) && !await canEnableTextSetting(practitioner, studio.id)) {
+    return { ok: false, error: "We couldn’t confirm that texting is available. Reload to check your settings." };
+  }
+
   const supabase = await createClient();
   const { error } = await supabase.from("studios").update(next).eq("id", studio.id);
   if (error) {
@@ -43,7 +48,6 @@ export async function setStudioSmsSettingsAction(
       JSON.stringify({
         event: "studio_sms_settings_update_failed",
         code: dbErrorCode(error),
-        studioId: studio.id,
         timestamp: new Date().toISOString(),
       }),
     );

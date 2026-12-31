@@ -1,11 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { enrollCanadianTexting, readCanadianEnrollment } from "@/lib/sms/canadian-enrollment";
+import { CANADIAN_ENROLLMENT } from "@/lib/sms/canadian-enrollment-copy";
 import { turnOnSharedTexting, type TurnOnResult } from "@/lib/sms/shared-texting";
 import { ownerCanTurnOnTexts } from "@/lib/sms/texting-overview-read";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
+import { canadianOffer } from "./canadian-offer";
 
+const CHANGED = "This offer has changed. Reload to review your studio and its text settings.";
 const NOT_OPEN = "Texts aren't open for your studio right now. Nothing changed, and emails still go out.";
 
 const REFUSED: Record<Exclude<TurnOnResult, "turned_on" | "on">, string> = {
@@ -18,15 +23,38 @@ const REFUSED: Record<Exclude<TurnOnResult, "turned_on" | "on">, string> = {
   not_open: NOT_OPEN,
   off: NOT_OPEN,
   invalid_input: NOT_OPEN,
-  failed: "Texts could not be turned on. Try again.",
+  failed: "We couldn’t confirm the change. Reload to check your settings. Try again if texts are still off.",
 };
 
-export async function turnOnTextsAction(): Promise<{ message: string | null }> {
-  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  if (practitioner.role !== "owner" || !practitioner.user_id) return { message: REFUSED.not_owner };
-  const admin = createAdminClient();
-  const offered = await ownerCanTurnOnTexts(admin, studio.id);
-  const result = offered ? await turnOnSharedTexting(admin, { studioId: studio.id, ownerUserId: practitioner.user_id }) : "not_open";
-  revalidatePath("/settings", "layout");
-  return { message: result === "turned_on" || result === "on" ? null : REFUSED[result] };
+export async function turnOnTextsAction(proof: string): Promise<{ message: string | null }> {
+  const identity = await getCurrentPractitionerWithStudio().catch((error: unknown) => {
+    if (error instanceof IdentityRefusalError) return null;
+    throw error;
+  });
+  if (!identity) return { message: CHANGED };
+  const { practitioner, studio } = identity;
+  if (practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id ||
+      practitioner.studio_id !== studio.id) return { message: REFUSED.not_owner };
+  if (typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(proof)) return { message: CHANGED };
+  try {
+    const admin = createAdminClient();
+    const policy = await readCanadianEnrollment(admin, studio.id);
+    if (!policy) return { message: REFUSED.failed };
+    if (canadianOffer(studio, practitioner.user_id, policy).proof !== proof) return { message: CHANGED };
+    if (policy.state !== "on") {
+      if (policy.state !== "off") return { message: policy.state === "unreadable" || policy.state === "not_available" ? REFUSED.failed : REFUSED[policy.state] };
+      if (!await ownerCanTurnOnTexts(admin, studio.id)) return { message: NOT_OPEN };
+      const owner = { studioId: studio.id, ownerUserId: practitioner.user_id };
+      const result = policy.mode === "legacy"
+        ? await turnOnSharedTexting(admin, owner)
+        : await enrollCanadianTexting(admin, { ...owner, revision: policy.revision, version: CANADIAN_ENROLLMENT.version });
+      if (result === "changed") return { message: CHANGED };
+      if (result !== "turned_on" && result !== "on") return { message: REFUSED[result] };
+    }
+    revalidatePath("/settings", "layout");
+    revalidatePath("/getting-started");
+    return { message: null };
+  } catch {
+    return { message: REFUSED.failed };
+  }
 }

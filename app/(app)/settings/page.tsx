@@ -95,7 +95,7 @@ export default async function SettingsIndexPage() {
         <h1 data-settings-heading tabIndex={-1} className="text-3xl font-semibold tracking-tight text-fg outline-none">Studio settings</h1>
         <p className="mt-1 text-sm text-neutral-600">{studio.name}</p>
       </header>
-      {role === "owner" && <TextsToTurnOn studioId={studio.id} />}
+      {role === "owner" && <TextsToTurnOn studioId={studio.id} session={{ practitioner, studio }} />}
       {role === "owner" && <BookingSummary studio={studio} />}
       <section aria-labelledby="settings-directory-title">
         <h2 id="settings-directory-title" className="mb-3 text-lg font-semibold tracking-tight">Settings directory</h2>

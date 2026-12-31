@@ -146,6 +146,7 @@ describe("Twilio refused a US number and the owner corrects it", () => {
     const recorded = { sender_id: "sender", phone_number: TOLL_FREE, kind: "toll_free_verification", status: "pending", missing_information: null as string | null, provider_reference: HH, updated_at: "v1" };
     const admin = {
       rpc: async (fn: string, args: Record<string, unknown>) => {
+        if (fn === "us_texting_entitlement") return Promise.resolve({ data: "legacy", error: null });
         if (fn === "get_live_studio_sms_sender_registration_state") return { error: null, data: { senders: [{ id: "sender", status: "awaiting_verification", phone_number: TOLL_FREE, messaging_service_sid: MG }], campaign_bindings: [], registrations: [{ ...recorded }] } };
         if (fn === "record_studio_sms_sender_registration") {
           Object.assign(recorded, { status: args.p_status, missing_information: args.p_missing, updated_at: "v2" });

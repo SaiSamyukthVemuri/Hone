@@ -4,9 +4,12 @@ import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitio
 const { PHONE, EMAIL } = vi.hoisted(() => ({ PHONE: "+1 555 010 0199", EMAIL: "leak.probe@example.test" }));
 const state = vi.hoisted(() => ({
   sendCancellationEmail: vi.fn<(params: Record<string, unknown>) => Promise<unknown>>(),
+  schedule: vi.fn(),
+  cancelResult: "cancelled",
   practitioner: { id: "p-1", display_name: "Synthetic Ana" as string | null, email: "ana@example.test", role: "owner" },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/sms/appointment-change-jobs", () => ({ scheduleAppointmentChangeSms: state.schedule }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -15,7 +18,7 @@ vi.mock("@/lib/supabase/queries", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: async () => ({ data: "cancelled", error: null }) }),
+  createAdminClient: () => ({ rpc: async () => ({ data: state.cancelResult, error: null }) }),
 }));
 vi.mock("@/lib/supabase/server", () => {
   const rows: Record<string, unknown> = {
@@ -63,6 +66,8 @@ function logged(spy: { mock: { calls: unknown[][] } }): string {
 }
 let errorSpy: { mock: { calls: unknown[][] }; mockClear: () => void; mockRestore: () => void };
 beforeEach(() => {
+  state.cancelResult = "cancelled";
+  state.schedule.mockReset();
   state.sendCancellationEmail.mockReset();
   state.practitioner.display_name = "Synthetic Ana";
   state.practitioner.email = "ana@example.test";
@@ -70,10 +75,19 @@ beforeEach(() => {
 });
 afterEach(() => errorSpy.mockRestore());
 describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
+  it.each(["already_cancelled", "not_authorized", "appointment_not_found"])(
+    "schedules no repeat change or second email for %s", async (outcome) => {
+      state.cancelResult = outcome;
+      await cancelAppointmentAction(form());
+      expect(state.schedule).not.toHaveBeenCalled();
+      expect(state.sendCancellationEmail).not.toHaveBeenCalled();
+    },
+  );
   it("a thrown error quoting a phone and email never reaches the log; the cancel still succeeds", async () => {
     state.sendCancellationEmail.mockRejectedValue(new Error(`Invalid recipient: ${PHONE} / ${EMAIL}`));
     await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true });
     expect(state.sendCancellationEmail).toHaveBeenCalledTimes(1);
+    expect(state.schedule).toHaveBeenCalledExactlyOnceWith(expect.anything(), "s-1", "a-1");
     const out = logged(errorSpy);
     expect(out).not.toContain(PHONE);
     expect(out).not.toMatch(/555\D{0,3}010|010\D?0199|5550100199/);

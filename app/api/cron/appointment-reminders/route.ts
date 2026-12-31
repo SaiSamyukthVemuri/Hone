@@ -37,6 +37,7 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
+import { scheduleAppointmentChangeRecovery } from "@/lib/sms/appointment-change-jobs";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
@@ -764,6 +765,7 @@ export async function GET(req: Request) {
 
     const lead_alerts = await runLeadAlertRecovery(startedAt);
 
+    scheduleAppointmentChangeRecovery(admin, startedAt);
     return NextResponse.json({
       ok: true,
       reminder_24h,

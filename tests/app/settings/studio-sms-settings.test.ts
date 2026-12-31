@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+const mayEnable = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(app)/settings/integrations/text-messaging/text-setting-permission", () => ({ canEnableTextSetting: mayEnable }));
 const state = vi.hoisted(() => ({
   role: "owner" as string,
   error: null as { code?: string; message: string } | null,
@@ -8,7 +10,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => state.revalidated.push(p) }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: state.role }, studio: { id: "studio-a" } }),
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: state.role, active: true, user_id: "owner", studio_id: "studio-a" }, studio: { id: "studio-a" } }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -30,6 +32,7 @@ function form(v: Record<string, string>): FormData {
 }
 const ALL = { send_confirmation_sms: "true", send_24h_sms_reminders: "false", send_2h_sms_reminders: "true" };
 beforeEach(() => {
+  mayEnable.mockReset().mockResolvedValue(true);
   state.role = "owner";
   state.error = null;
   state.updates.length = 0;
@@ -87,4 +90,13 @@ describe("cross-studio isolation (action level)", () => {
       "send_confirmation_sms",
     ]);
   });
+});
+
+it("a late loss of eligibility blocks activation but never a withdrawal", async () => {
+  mayEnable.mockResolvedValue(false);
+  expect((await setStudioSmsSettingsAction(form(ALL))).ok).toBe(false);
+  expect(state.updates).toEqual([]);
+  expect(await setStudioSmsSettingsAction(form({ send_confirmation_sms: "false" }))).toEqual({ ok: true });
+  expect(mayEnable).toHaveBeenCalledTimes(1);
+  expect(state.updates).toEqual([{ id: "studio-a", patch: { send_confirmation_sms: false } }]);
 });

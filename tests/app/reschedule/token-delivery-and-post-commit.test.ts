@@ -30,6 +30,8 @@ const practitionerRow: { display_name: string | null; email: string } = { displa
 const notifications: Array<Record<string, unknown>> = [];
 const emailAttempts: Array<{ appointmentId: string; ok: boolean }> = [];
 const smsCalls: Array<Record<string, unknown>> = [];
+const routeReads: Array<Record<string, unknown>> = [];
+const changeSchedules: Array<{ studioId: string; appointmentId: string }> = [];
 
 // Behaviour switches the individual tests flip.
 const scenario = {
@@ -49,6 +51,7 @@ const scenario = {
   emailFailsNormally: false,
   emailAttemptThrows: false,
   smsThrows: false,
+  smsRoute: "legacy" as "legacy" | "change" | "unavailable",
   sendConfirmationEmails: true,
 };
 
@@ -138,6 +141,11 @@ const admin = {
     return makeQuery(table);
   },
   async rpc(fn: string, args: Record<string, unknown>) {
+    if (fn === "appointment_change_sms_legacy_confirmation") {
+      routeReads.push(args);
+      if (scenario.smsRoute === "unavailable") throw new Error("offline");
+      return { data: scenario.smsRoute === "legacy", error: null };
+    }
     rpcCalls.push({ fn, args });
     if (scenario.rpcError) return { data: null, error: scenario.rpcError };
     return { data: [scenario.rpcResult ?? successRow()], error: null };
@@ -216,6 +224,11 @@ vi.mock("@/lib/sms/send-appointment", () => ({
     smsCalls.push(p);
   },
 }));
+vi.mock("@/lib/sms/appointment-change-jobs", () => ({
+  scheduleAppointmentChangeSms: (_admin: unknown, studioId: string, appointmentId: string) => {
+    changeSchedules.push({ studioId, appointmentId });
+  },
+}));
 
 const { rescheduleAppointmentViaTokenAction } = await import(
   "@/app/reschedule/[token]/actions"
@@ -237,6 +250,8 @@ beforeEach(() => {
   notifications.length = 0;
   emailAttempts.length = 0;
   smsCalls.length = 0;
+  routeReads.length = 0;
+  changeSchedules.length = 0;
   Object.assign(scenario, {
     clientLookupError: null,
     clientRow: {
@@ -266,6 +281,7 @@ beforeEach(() => {
     emailFailsNormally: false,
     emailAttemptThrows: false,
     smsThrows: false,
+    smsRoute: "legacy",
     sendConfirmationEmails: true,
   });
 });
@@ -518,6 +534,27 @@ describe("0171 — optional failures cannot suppress the confirmation", () => {
 });
 
 describe("0171 — SMS is independent of the email toggle", () => {
+  it.each(["legacy", "change", "unavailable"] as const)("keeps email independent on %s and never duplicates a routed change", async (route) => {
+    scenario.smsRoute = route;
+    const result = await rescheduleAppointmentViaTokenAction(form());
+    expect(result).toMatchObject({ ok: true, confirmationEmailStatus: "sent" });
+    expect(sentEmails).toHaveLength(1);
+    expect(notifications).toHaveLength(1);
+    expect(rpcCalls.map(({ fn }) => fn)).toEqual(["reschedule_appointment_v2"]);
+    expect(changeSchedules).toEqual([{ studioId: ORIGINAL.studio_id, appointmentId: SUCCESSOR_ID }]);
+    expect(routeReads).toEqual([{ p_studio_id: ORIGINAL.studio_id, p_appointment_id: SUCCESSOR_ID }]);
+    expect(smsCalls).toHaveLength(route === "legacy" ? 1 : 0);
+  });
+
+  it("never schedules or chooses a text route after a refused command", async () => {
+    scenario.rpcResult = { result: "same_time" };
+    expect((await rescheduleAppointmentViaTokenAction(form())).ok).toBe(false);
+    expect(changeSchedules).toEqual([]);
+    expect(routeReads).toEqual([]);
+    expect(sentEmails).toEqual([]);
+    expect(smsCalls).toEqual([]);
+  });
+
   it("SMS is still attempted when confirmation emails are DISABLED", async () => {
     scenario.studioRow = { ...scenario.studioRow, send_confirmation_emails: false };
     await rescheduleAppointmentViaTokenAction(form());

@@ -21,7 +21,7 @@ const TOGGLES = [...STUDIO_TEXTS, WAITLIST_TEXTS] as const;
 type Key = (typeof TOGGLES)[number]["key"];
 export type TextSwitches = Record<Key, boolean>;
 export type EmailSwitches = Record<(typeof STUDIO_TEXTS)[number]["email"], boolean>;
-export type CardStatus = "on" | "not_live" | "limit_day" | "limit_month" | "paused" | "suspended" | "unreadable";
+export type CardStatus = "on" | "not_live" | "limit_day" | "limit_month" | "paused" | "suspended" | "unreadable" | "closed";
 
 const NOT_SENDING: Record<Exclude<CardStatus, "on">, string> = {
   not_live: "Texting isn't live yet",
@@ -29,6 +29,7 @@ const NOT_SENDING: Record<Exclude<CardStatus, "on">, string> = {
   limit_month: "This month's limit of texts is reached",
   paused: "Texting is paused. Contact Hone support.",
   suspended: "Your number can't send texts right now. Hone is looking into it.",
+  closed: "Saved text settings",
   unreadable: "Texting couldn't be checked. Reload to try again.",
 };
 const LIMIT_END = { limit_day: "Texts start again by tomorrow.", limit_month: "Contact Hone support to raise the limit." } as const;
@@ -62,7 +63,7 @@ function save(key: Key, on: boolean): Promise<{ ok: true } | { ok: false; error:
   return key === WAITLIST_TEXTS.key ? setWaitlistTextsAction(form) : setStudioSmsSettingsAction(form);
 }
 
-export function TextingSettingsCard({ status, number, initial, emails, ownNumber = null }: { status: CardStatus; number: TextNumber | null; initial: TextSwitches; emails: EmailSwitches; ownNumber?: OwnNumberProgress | null }) {
+export function TextingSettingsCard({ status, number, initial, emails, ownNumber = null, offOnly = false, shared = false }: { offOnly?: boolean; shared?: boolean; status: CardStatus; number: TextNumber | null; initial: TextSwitches; emails: EmailSwitches; ownNumber?: OwnNumberProgress | null }) {
   const titleId = useId();
   const [switches, setSwitches] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export function TextingSettingsCard({ status, number, initial, emails, ownNumber
   const enabled = sends && TOGGLES.some(({ key }) => switches[key]);
 
   function toggle(key: Key) {
+    if (offOnly && !switches[key]) return;
     const previous = switches;
     const next = { ...switches, [key]: !switches[key] };
     setSwitches(next);
@@ -95,6 +97,7 @@ export function TextingSettingsCard({ status, number, initial, emails, ownNumber
         {enabled ? <StepCheck /> : null}
         <h3 id={titleId} className="text-base font-semibold">{enabled ? "Texting enabled" : sends ? "All texts are off" : NOT_SENDING[status]}</h3>
       </div>
+      {offOnly && <p className="text-sm">You can turn off saved text settings here. Turning them on requires an active number and texting access.</p>}
       {note ? <p data-testid="texting-limit-note" className="text-sm">{note}</p> : null}
       {ownNumber ? (
         <p data-testid="own-number-status" className="text-sm">
@@ -114,7 +117,7 @@ export function TextingSettingsCard({ status, number, initial, emails, ownNumber
             <button
               type="button"
               onClick={() => toggle(key)}
-              disabled={saving}
+              disabled={saving || (offOnly && !switches[key])}
               aria-pressed={switches[key]}
               aria-label={label}
               className={cx("inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end rounded-md disabled:opacity-50", FOCUS_RING)}
@@ -128,7 +131,7 @@ export function TextingSettingsCard({ status, number, initial, emails, ownNumber
       </ul>
       <p role="status" className="min-h-5 text-sm">{saved}</p>
       {error ? <p role="alert" className="text-sm text-danger-fg">{error}</p> : null}
-      <LearnMore items={learnMore(number?.kind === "shared")} />
+      <LearnMore items={learnMore(shared || number?.kind === "shared")} />
     </Card>
   );
 }

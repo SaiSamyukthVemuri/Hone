@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
 
 const m = vi.hoisted(() => ({ kind: vi.fn(), start: vi.fn(), select: vi.fn() }));
+// Exercise the original allowlist and purchase flow only after an explicit legacy answer.
+vi.mock("@/lib/sms/us-texting-entitlement", () => ({ readUsTextingEntitlement: async () => "legacy" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { country: "US" } }) }));

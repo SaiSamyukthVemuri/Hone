@@ -64,6 +64,8 @@ const PAYMENT_STATE_ERROR =
 const PRACTITIONER_UNAVAILABLE_ERROR =
   "This appointment can't be changed online right now. Please contact the studio and they'll help you reschedule.";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { shouldSendRescheduleConfirmation } from "@/lib/sms/appointment-change";
+import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
@@ -854,8 +856,10 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     }
   }
 
-  await attempt("public_reschedule_sms_failed", undefined, () =>
-    sendBookingConfirmationSmsToClient({
+  await attempt("public_reschedule_sms_failed", undefined, async () => {
+    scheduleAppointmentChangeSms(admin, studioId, created.id);
+    if (!await shouldSendRescheduleConfirmation(admin, studioId, created.id)) return;
+    await sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: created.id,
       startsAt: new Date(created.starts_at),
@@ -869,8 +873,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,
-    }),
-  );
+    });
+  });
 
   const notificationName = notificationClientName(clientRow);
   await attempt("public_reschedule_notification_failed", undefined, () => {

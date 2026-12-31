@@ -8,6 +8,7 @@ import { hashAppointmentToken } from "@/lib/booking/appointment-token";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { sendCancellationEmail } from "@/lib/email/send-appointment";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
+import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { limitTokenRoute, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
 import {
   CANCELLATION_NOTE_MAX_LENGTH,
@@ -191,6 +192,7 @@ export async function publicCancelAppointmentAction(
     return { ok: false, error: PUBLIC_CANCEL_GENERIC_ERROR };
   }
 
+  scheduleAppointmentChangeSms(admin, outcome.studio_id, resolved.appointment_id);
   await recordAppointmentCancelNotifications(admin, {
     appointmentId: resolved.appointment_id,
     studioId: outcome.studio_id ?? null,

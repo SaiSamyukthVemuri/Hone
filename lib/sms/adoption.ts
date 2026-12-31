@@ -1,4 +1,5 @@
 import "server-only";
+import type { UsSetupAccess } from "./us-texting-access";
 import { fenceProviderMutations } from "./provider/fenced";
 import { TOLL_FREE_E164, type SmsProvisioningProvider } from "./provider/types";
 import { canonicalClaimPhoneNumber } from "./claim-phone-number";
@@ -45,6 +46,7 @@ export type AdoptionRefusal =
   | "provider_test_sender_mismatch";
 
 export type AdoptionInput = {
+  usAccess?: UsSetupAccess;
   recoverySenderId?: string;
   store: ProvisioningStore;
   provider: SmsProvisioningProvider;
@@ -69,6 +71,10 @@ export async function adoptExistingStudioSmsSender(
   }
 
   if (!studioMaySetUpTexts(input)) {
+    return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
+  }
+  if (input.usAccess && (input.country !== "US" || !TOLL_FREE_E164.test(phoneNumber) || !input.recoverySenderId
+      || (await input.usAccess.recheck("setup")) !== "ok")) {
     return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
   }
   if (await studioSmsPaused(input.studioId)) {
