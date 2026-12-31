@@ -47,7 +47,7 @@ describe("asking the carrier to approve a toll-free number", () => {
     expect(h).not.toContain("Open the business form");
   });
   it("uses the earlier identity for corrections without asking for an EIN or offering a new filing route", () => {
-    const h = html({ status: "approved" }, { refusal: refusal([30498]) });
+    const h = html({ status: "approved" }, { refusal: refusal([30498]), sendBy: null });
     expect(h).toContain("Review and resubmit");
     expect(h).not.toMatch(/<input\b|<fieldset\b|\bEIN\b|IRS letter|Open the (approval|business) form/);
   });
