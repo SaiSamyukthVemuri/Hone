@@ -68,6 +68,7 @@ describe("portal reminder preferences", () => {
     expect(fake.upsert).not.toHaveBeenCalled();
     expect(fake.scope).toHaveBeenLastCalledWith(expect.anything(), "s");
     fake.scope.mockResolvedValue({ ...grant, reminder_24h: true });
+    fake.rpc.mockResolvedValue({ data: "appointment_sms_pilot_v1_2", error: null });
     expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(true);
     fake.scope.mockResolvedValue("closed");
     expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(false);
@@ -77,6 +78,27 @@ describe("portal reminder preferences", () => {
       ["sms_24h", true], ["email_24h", true], ["sms_24h", false],
     ]);
   });
+
+  it.each([[1, false, false], [2, true, false], [3, true, false], [4, false, true], [5, false, true], [6, true, true], [7, true, true]] as const)(
+    "reopening both owner switches cannot broaden a personal agreement with mask %i", async (mask, day, soon) => {
+      fake.scope.mockResolvedValue({ confirmations: true, reminder_24h: true, reminder_2h: true });
+      fake.studio.send_2h_sms_reminders = true;
+      try {
+        fake.rpc.mockResolvedValue({ data: `appointment_sms_pilot_v1_${mask}`, error: null });
+        expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(day);
+        expect((await saveReminderChoice("c", "sms_2h", true)).ok).toBe(soon);
+        expect(fake.upsert).toHaveBeenCalledTimes(Number(day) + Number(soon));
+        fake.suppression.mockResolvedValue({ ok: true, suppressed: true });
+        expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(false);
+        expect((await saveReminderChoice("c", "sms_2h", true)).ok).toBe(false);
+        expect((await saveReminderChoice("c", "email_24h", true)).ok).toBe(true);
+        expect((await saveReminderChoice("c", "sms_2h", false)).ok).toBe(true);
+        expect(fake.upsert).toHaveBeenCalledTimes(Number(day) + Number(soon) + 2);
+      } finally {
+        fake.studio.send_2h_sms_reminders = false;
+      }
+    },
+  );
 
   it.each([
     { reason: "a stamp without a matching agreement", data: "", error: null },

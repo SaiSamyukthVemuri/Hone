@@ -109,8 +109,8 @@ export async function sendSmsSafely(
   const authorize = params.beforeDispatch;
   if (params.appointmentPurpose !== undefined && params.purpose !== undefined) return denied;
   const scopedPurpose = params.account.owner === "hone" ? params.appointmentPurpose : undefined;
-  if (scopedPurpose !== undefined && (typeof authorize !== "function" ||
-    !["appointment_confirmation", "appointment_reminder_24h", "appointment_reminder_2h"].includes(scopedPurpose))) return denied;
+  if (params.appointmentPurpose !== undefined && (typeof authorize !== "function" ||
+    !["appointment_confirmation", "appointment_reminder_24h", "appointment_reminder_2h"].includes(params.appointmentPurpose))) return denied;
   if ((params.purpose !== undefined || authorize !== undefined) && typeof authorize !== "function") return denied;
   // Security: the sender's destination scope; checked before the fence so a fenced Twin still records it.
   const supportedDestination = isSupportedSmsDestination(params.to);

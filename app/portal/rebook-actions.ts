@@ -74,10 +74,9 @@ import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
-import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { smsConsentTextSeen } from "@/lib/sms/shared-number-hold";
-import { matchingScopedText, readClientAvailability, smsAvailabilityStillCurrent } from "@/lib/sms/client-sms-availability";
+import { confirmedPilotName, consentPurposes, matchingScopedText, readClientAvailability, smsAvailabilityStillCurrent } from "@/lib/sms/client-sms-availability";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
@@ -592,7 +591,7 @@ export async function bookAnotherAppointmentAction(
       if (availability === "ordinary") {
         smsTextSeen = smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
       } else if (availability !== "closed") {
-        smsTextSeen = matchingScopedText(availability, formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
+        smsTextSeen = matchingScopedText(availability, formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await confirmedPilotName(admin, studio.id));
       }
     }
     if (smsFingerprint !== null && !smsTextSeen) {
@@ -888,19 +887,21 @@ export async function bookAnotherAppointmentAction(
     const agreedText = smsTextSeen;
     await postCommit("portal_rebook_sms_consent_ledger_threw", undefined, async () => {
       if (!await smsAvailabilityStillCurrent(admin, studio.id, agreedText)) return;
+      const purposes = consentPurposes(agreedText.version);
+      if (!purposes.length) return;
       const recorded = await recordSmsConsent(admin, {
         studioId: studio.id,
         clientId,
         agreedPhone: normalizePhoneForSms(agreedPhone) ?? "",
-        purposes: SMS_CONSENT_PURPOSES,
+        purposes,
         wordingText: smsConsentWording(agreedText),
         wordingVersion: agreedText.version,
         source: "public_booking",
       });
       // Constraint: before 0409 is applied the stamped client row is the consent record, as on the booking page.
-      if (!recorded.ok && !recorded.notApplied) {
-        logRebookError("portal_rebook_sms_consent_ledger_failed", { studioId: studio.id, code: recorded.code });
-      }
+      if (recorded.ok && (!agreedText.availability || recorded.rows === purposes.length)) return;
+      if (!recorded.ok && recorded.notApplied && !agreedText.availability) return;
+      logRebookError("portal_rebook_sms_consent_ledger_failed", { studioId: studio.id, code: recorded.ok ? null : recorded.code });
     });
   }
 

@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SMS_HASH_TEST_ENV, SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
 import { confirmPersonalRenewal, readPersonalRenewal } from "@/lib/sms/personal-renewal";
-import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentText, appointmentSmsConsentWording, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { clientAppointmentText } from "@/lib/sms/client-sms-availability";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { CLIENT_ID, PHONE, REVISION, STUDIO } from "./consent-request-fixture";
 
@@ -27,6 +28,33 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("the personal appointment renewal adapter", () => {
+  it.each([[1, 1], [2, 1], [3, 2], [4, 1], [5, 2], [6, 1], [7, 2]])(
+    "requires the exact receipt and category count for mask %i", async (mask, count) => {
+      const pilot = clientAppointmentText(appointmentSmsConsentText(STUDIO.name), {
+        confirmations: Boolean(mask & 1), reminder_24h: Boolean(mask & 2), reminder_2h: Boolean(mask & 4),
+      }, STUDIO.name)!;
+      const limited = { ...input, wordingVersion: `appointment_sms_pilot_v1_${mask}`, wordingText: smsConsentWording(pilot) };
+      for (const request of [limited, { ...limited, sessionId, source: "client_portal" as const }]) {
+        const { db, rpc } = fixture(count);
+        expect(await confirmPersonalRenewal(db, request)).toBe(true);
+        expect(rpc).toHaveBeenCalledExactlyOnceWith("renew_appointment_sms_consent", expect.objectContaining({
+          p_source: request.source, p_wording_version: pilot.version, p_wording_text: limited.wordingText, p_session_id: request.sessionId,
+        }));
+        for (const mismatch of [0, 3 - count, 3, String(count), null]) {
+          expect(await confirmPersonalRenewal(fixture(mismatch).db, request)).toBe(false);
+        }
+        for (const change of [
+          { wordingText: input.wordingText }, { wordingText: limited.wordingText.slice(1) },
+          { wordingText: limited.wordingText.replace(STUDIO.name, "Studio\nNew line") },
+          { wordingVersion: "appointment_sms_pilot_v1_0" }, { wordingVersion: "appointment_sms_pilot_v1_8" },
+          { wordingVersion: `appointment_sms_pilot_v1_${mask === 7 ? 1 : mask + 1}` },
+        ]) {
+          expect(await confirmPersonalRenewal(db, { ...request, ...change })).toBe(false);
+        }
+        expect(rpc).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
   it("uses the same complete phone hash set and trimmed case-preserving contact in both RPCs", async () => {
     vi.stubEnv("SMS_PHONE_HASH_KEYS", JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }));
     const hashes = ledgerPhoneArgs(PHONE);

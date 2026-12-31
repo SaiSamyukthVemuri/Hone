@@ -74,7 +74,7 @@ it("shows only the current appointment offer and resets an earlier checkbox with
   const root = createRoot(host);
   const offer = (confirmations: boolean) => bookingSmsOffer({
     consent: appointmentSmsConsentText("Test Studio"), waitlistLines: WAITLIST_SMS_NOTICE_LINES, offered: true, held: false,
-  }, { confirmations, reminder_24h: false, reminder_2h: !confirmations });
+  }, { confirmations, reminder_24h: false, reminder_2h: !confirmations }, "Test Studio");
   const render = (confirmations: boolean) => act(async () => {
     const { consent, waitlistLines } = offer(confirmations);
     root.render(createElement(PublicBookForm, {
@@ -96,6 +96,8 @@ it("shows only the current appointment offer and resets an earlier checkbox with
     await render(false);
     expect(box().checked).toBe(false);
     expect(host.textContent).toContain("only 2-hour reminders by text.");
+    expect(host.textContent).toContain("I agree to receive only 2-hour reminders by text from Test Studio through Hone.");
+    expect(host.textContent).not.toContain("requested waitlist notifications");
     await act(async () => box().click());
     await submit(host);
     expect(calls.book).toHaveBeenCalledOnce();

@@ -438,6 +438,7 @@ describe("the slot is recorded before the ledger is settled", () => {
       "claim_sms_send",
       "begin_appointment_sms_message",
       "note_sms_send_destination",
+      "sms_destination_blocked",
       "record_sms_result",
       "settle_sms_message",
     ]);

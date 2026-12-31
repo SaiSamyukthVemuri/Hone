@@ -37,8 +37,9 @@ import {
 } from "./consent-gate";
 import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
 import { isSmsDestinationInScope } from "./phone";
-import { skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
 import { resolveSenderWithinLimits } from "./texting-limits";
+import { sameAccount } from "./twilio-account";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
@@ -465,6 +466,8 @@ async function sendReminder(
           if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, senderE164: sender.senderE164 })) {
             return "destination_blocked";
           }
+          const route = await recheckReservedSender(args.admin, args.studio.id, sender);
+          if (route) return route;
           return recheckBeforeSend(args.admin, args.studio.id, readPermission);
         },
       },
@@ -572,6 +575,30 @@ const LEDGER_SKIP_REASON: Record<PermissionSkip, SmsSkipReason> = {
 type UnansweredRead = "permission_read_failed" | "sender_read_failed";
 const databaseGaveNoAnswer = (reason: string): reason is UnansweredRead =>
   reason === "permission_read_failed" || reason === "sender_read_failed";
+
+// Security: resolve the original route again without pricing an already reserved text.
+async function recheckReservedSender(
+  admin: SupabaseClient, studioId: string, sender: ApprovedSender,
+): Promise<PermissionSkip | null> {
+  try {
+    const now = await resolveStudioSmsSender(admin, studioId);
+    if (!now.ok) return now.reason === "read_failed" ? "sender_read_failed" : "no_approved_sender";
+    if (now.source !== sender.source || now.senderE164 !== sender.senderE164 ||
+        now.messagingServiceSid !== sender.messagingServiceSid || !sameAccount(now.account, sender.account)) {
+      return "no_approved_sender";
+    }
+    if (sender.source === "shared") {
+      if (sender.account.owner !== "legacy" || now.account.owner !== "legacy" ||
+          sender.account.countedStudio !== now.account.countedStudio ||
+          (sender.account.countedStudio !== undefined && sender.account.countedStudio !== studioId)) {
+        return "no_approved_sender";
+      }
+    }
+    return null;
+  } catch {
+    return "sender_read_failed";
+  }
+}
 
 // Constraint: a paused studio is recorded as the sender lookup records it, no approved sender.
 async function recheckBeforeSend(
@@ -710,13 +737,15 @@ async function sendWithLedgerRow(args: {
     const authorized = await beginReminderHandoff(args.admin, reminder.claim, {
       studioId: args.studioId, clientId: reminder.clientId, destination: args.to,
       sender: args.sender.senderE164,
+      sharedRoute: args.sender.source === "shared" && args.sender.account.owner === "legacy"
+        ? (args.sender.account.countedStudio === undefined ? "listed" : "counted") : undefined,
       timezone: reminder.timezone, intakeOnly: false,
     });
     if (!current(authorized)) return false;
     skip.handoff = true;
     deferred = !allowedNow();
     return !deferred;
-  } : args.sender.account.owner === "hone" ? async () => {
+  } : args.recheckConfirmation ? async () => {
     if (!args.recheckConfirmation) return false;
     const denied = await args.recheckConfirmation();
     if (denied) skip.permissionSkip = denied;
@@ -897,6 +926,8 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
         if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, senderE164: sender.senderE164 })) {
           return "destination_blocked";
         }
+        const route = await recheckReservedSender(args.admin, args.studio.id, sender);
+        if (route) return route;
         return recheckBeforeSend(args.admin, args.studio.id, readPermission);
       },
     });

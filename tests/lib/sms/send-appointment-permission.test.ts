@@ -78,7 +78,7 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
     expect(rpcs.slice(0, 4)).toEqual(["sms_send_permission_facts", "sms_client_consent_version", "sms_destination_blocked", "claim_sms_send"]);
-    expect(rpcs.filter((fn) => fn === "sms_client_consent_version")).toHaveLength(2);
+    expect(rpcs.filter((fn) => fn === "sms_client_consent_version")).toHaveLength(3);
   });
   it.each([
     ["missing current proof", "", "needs_fresh_consent"],
@@ -103,6 +103,15 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     const result = await sendBookingConfirmationSmsToClient(input({ rpc } as unknown as SupabaseClient));
     expect(result).toMatchObject({ ok: false, skipped: true, reason: "stopped" });
     expect(rpcs).toContain("claim_sms_send");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("withholds even after routing if the appointment loses its own consent before dispatch", async () => {
+    const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, undefined,
+      ["appointment_sms_consent_v4", "appointment_sms_consent_v4", ""]);
+    expect((await sendBookingConfirmationSmsToClient(input(client))).ok).toBe(false);
+    expect(rpcs).toContain("claim_sms_send");
+    expect(rpcs.filter((fn) => fn === "sms_client_consent_version")).toHaveLength(3);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

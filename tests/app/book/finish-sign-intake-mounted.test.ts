@@ -247,7 +247,7 @@ it("first-visit review never carries a checked text choice to a new purpose or p
   const render = (reminder: boolean, smsFingerprint: string | null) => act(async () => {
     const smsText = clientAppointmentText(appointmentSmsConsentText("Test studio"), {
       confirmations: !reminder, reminder_24h: reminder, reminder_2h: false,
-    })!;
+    }, "Test studio")!;
     root.render(createElement(FinishSign, {
       holdId: "synthetic-hold", intake: null, consents: [], policy: null, clientName: "Test client",
       reminders: null, dueLine: "$0 due today", firstBooking: { smsText, smsFingerprint },
@@ -258,6 +258,8 @@ it("first-visit review never carries a checked text choice to a new purpose or p
     await render(false, "first");
     expect(box().checked).toBe(false);
     expect(host.textContent).toContain("only booking confirmations by text.");
+    expect(host.textContent).toContain("I agree to receive only booking confirmations by text from Test studio through Hone.");
+    expect(host.textContent).not.toContain("requested waitlist notifications");
     await click(box());
     await click(host.querySelector<HTMLInputElement>('input[name="accuracy"]')!);
     await render(true, "first");

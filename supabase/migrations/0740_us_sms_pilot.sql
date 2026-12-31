@@ -1,7 +1,7 @@
 -- 0740: one explicitly funded US texting pilot. No enrollment, purchase,
 -- switch, billing change, carrier request or send is made by this migration.
 -- ORDER: apply this BEFORE the application change ships
--- Requires 0409, 0507, 0730, 0732, 0734, 0738 and the existing 0660/0662 controls.
+-- Requires 0409, 0426, 0429, 0507, 0730, 0731, 0732, 0734, 0738 and the existing 0660/0662 controls.
 -- Cut directly to the sender-aware SMS worker. Never deploy a 0507-only worker.
 begin;
 set local lock_timeout = '5s';
@@ -40,6 +40,27 @@ begin
   if to_regprocedure('public.client_sms_scope(uuid)') is not null then
     raise exception '0740: client SMS scope already present';
   end if;
+end;
+$$;
+
+do $$
+begin
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.sms_client_consent_version(uuid,text,public.sms_consent_purpose,uuid,uuid)'))
+     is distinct from '43b67cf3993992cc63234c282b1bfc2b' then raise exception '0740: unexpected sms_client_consent_version definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.sms_renewal_agreement(uuid,uuid,text)'))
+     is distinct from 'f0ec470d307eaaab38356f22add66257' then raise exception '0740: unexpected sms_renewal_agreement definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.record_sms_consent(uuid,uuid,text,public.sms_consent_purpose[],text,text,text)'))
+     is distinct from 'be828bc31dfe4634ee8c0ac5dbb6d18e' then raise exception '0740: unexpected record_sms_consent definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.renew_appointment_sms_consent(uuid,uuid,text,text,jsonb,text[],uuid,text,text,text,uuid)'))
+     is distinct from '2357954826553e7cd615bab260ba938e' then raise exception '0740: unexpected renew_appointment_sms_consent definition'; end if;
+end;
+$$;
+
+do $$
+begin
+  if to_regprocedure('public.us_sms_pilot_client_limit(uuid)') is not null then raise exception '0740: unexpected pilot receipt helper'; end if;
+  if to_regprocedure('public.us_sms_pilot_client_proof(uuid,text,text)') is not null then raise exception '0740: unexpected pilot receipt helper'; end if;
+  if to_regprocedure('public.us_sms_pilot_client_receipt(uuid,uuid,text)') is not null then raise exception '0740: unexpected pilot receipt helper'; end if;
 end;
 $$;
 
@@ -745,6 +766,353 @@ begin
 end;
 $$;
 
+-- The personal choice is independent of the studio's funding and switches.
+-- Zero keeps the existing workflow. A negative result forbids a new receipt.
+create function public.us_sms_pilot_client_limit(p_studio_id uuid)
+returns integer language sql stable set search_path = pg_catalog, pg_temp as $$
+  with scope as materialized (select public.client_sms_scope(p_studio_id) as offer)
+  select case when offer = '"ordinary"'::jsonb then 0
+    when jsonb_typeof(offer) = 'object' then coalesce(nullif(
+      (case when offer->'confirmations' = 'true'::jsonb then 1 else 0 end) +
+      (case when offer->'reminder_24h' = 'true'::jsonb then 2 else 0 end) +
+      (case when offer->'reminder_2h' = 'true'::jsonb then 4 else 0 end), 0), -1)
+    else -1 end from scope;
+$$;
+revoke all on function public.us_sms_pilot_client_limit(uuid) from public, anon, authenticated, service_role;
+
+-- Verify exactly the approval shown. Do not infer either reminder from the other.
+create function public.us_sms_pilot_client_proof(p_studio_id uuid, p_version text, p_words text)
+returns integer language plpgsql stable set search_path = pg_catalog, pg_temp as $$
+declare
+  v_limit integer;
+  v_name text;
+  v_list text;
+  v_words text;
+begin
+  if p_version is null or p_words is null then return -1; end if;
+  v_limit := public.us_sms_pilot_client_limit(p_studio_id);
+  if v_limit = 0 and not starts_with(p_version, 'appointment_sms_pilot') then return 0; end if;
+  if v_limit is null or v_limit not between 1 and 7 or
+     p_version is distinct from 'appointment_sms_pilot_v1_' || v_limit::text then return -1; end if;
+  select i.sms_display_name into v_name from public.studio_sms_identities i where i.studio_id=p_studio_id;
+  if not found or v_name is null or length(v_name) not between 1 and 30 or v_name ~ '[[:cntrl:]]'
+     or position(chr(8232) in v_name) > 0 or position(chr(8233) in v_name) > 0
+  then return -1; end if;
+  v_list := case v_limit
+    when 1 then 'booking confirmations'
+    when 2 then '24-hour reminders'
+    when 3 then 'booking confirmations and 24-hour reminders'
+    when 4 then '2-hour reminders'
+    when 5 then 'booking confirmations and 2-hour reminders'
+    when 6 then '24-hour reminders and 2-hour reminders'
+    when 7 then 'booking confirmations, 24-hour reminders, and 2-hour reminders'
+  end;
+  v_words := 'This studio currently offers only ' || v_list ||
+    ' by text. Changes, cancellations and waitlist texts aren’t included.' || chr(10) ||
+    'I agree to receive only ' || v_list || ' by text from ' || v_name || ' through Hone.' || chr(10) ||
+    'Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help.' || chr(10) ||
+    'Consent is optional and is not required to book.';
+  if v_words is null or p_words is distinct from v_words then return -1; end if;
+  return v_limit;
+end;
+$$;
+revoke all on function public.us_sms_pilot_client_proof(uuid,text,text) from public, anon, authenticated, service_role;
+
+-- Only the newest complete decision applies, across both purposes. A narrower
+-- answer cannot leave an older broad answer in force. Removal of a 0409
+-- binding or a tie between distinct decisions leaves no permission to send.
+create function public.us_sms_pilot_client_receipt(p_studio_id uuid, p_client_id uuid, p_phone text)
+returns table (choices integer, origin text)
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  with bound as materialized (
+    select e.source, e.created_at, e.wording_version, e.wording_text, e.purpose
+    from public.sms_client_consent_bindings b
+    join public.sms_consent_events e on e.id=b.event_id and e.client_id=b.client_id
+    join public.clients c on c.id=b.client_id and c.studio_id=e.studio_id
+    join public.us_sms_pilot_events g on g.studio_id=e.studio_id and g.action='accept'
+    where e.studio_id=p_studio_id and b.client_id=p_client_id and c.archived_at is null
+      and e.phone_e164=p_phone and c.sms_phone=p_phone and e.created_at>=g.recorded_at
+      and e.source<>'legacy_client_row'
+  ), latest as (
+    select * from bound where created_at=(select max(created_at) from bound)
+  ), decision as (
+    select case when min(wording_version) ~ '^appointment_sms_pilot_v1_[1-7]$'
+                then right(min(wording_version),1)::integer end as mask,
+      min(source) as source, count(*) as n,
+      count(*) filter (where purpose='appointment_confirmations') as confirmations,
+      count(*) filter (where purpose='appointment_reminders') as reminders
+    from latest
+    having min(wording_version)=max(wording_version) and min(source)=max(source)
+      and min(wording_text)=max(wording_text)
+  )
+  select mask, source from decision
+  where mask is not null and source in ('public_booking','practitioner_requested','client_portal')
+    and n=confirmations+reminders
+    and confirmations=(case when (mask & 1)<>0 then 1 else 0 end)
+    and reminders=(case when (mask & 6)<>0 then 1 else 0 end);
+$$;
+revoke all on function public.us_sms_pilot_client_receipt(uuid,uuid,text) from public, anon, authenticated, service_role;
+
+create or replace function public.sms_client_consent_version(
+  p_studio_id uuid, p_phone text, p_purpose public.sms_consent_purpose,
+  p_client_id uuid default null, p_appointment_id uuid default null
+) returns text language sql stable security definer
+set search_path = pg_catalog, pg_temp as $$
+  select case when exists (
+    select 1 from public.us_sms_pilot_events g where g.studio_id=p_studio_id and g.action='accept'
+  ) then coalesce((
+    select 'appointment_sms_pilot_v1_' || r.choices::text
+    from public.us_sms_pilot_client_receipt(p_studio_id,
+      case when p_appointment_id is null then p_client_id
+           when p_client_id is null then (select a.client_id from public.appointments a
+             where a.id=p_appointment_id and a.studio_id=p_studio_id) end,
+      public.sms_normalized_phone(p_phone)) r
+    where (p_purpose='appointment_confirmations' and (r.choices & 1)<>0)
+       or (p_purpose='appointment_reminders' and (r.choices & 6)<>0)
+  ), '') else coalesce((
+    select e.wording_version
+      from public.sms_client_consent_bindings b
+      join public.sms_consent_events e on e.id = b.event_id and e.client_id = b.client_id
+      join public.clients c on c.id = b.client_id and c.studio_id = e.studio_id
+     where c.studio_id = p_studio_id and c.archived_at is null
+       and b.client_id = case when p_appointment_id is null then p_client_id
+         when p_client_id is null then (select a.client_id from public.appointments a
+           where a.id = p_appointment_id and a.studio_id = p_studio_id) end
+       and e.purpose = p_purpose and e.phone_e164 = public.sms_normalized_phone(p_phone)
+       and e.phone_e164 = public.sms_normalized_phone(c.phone)
+       and e.source <> 'legacy_client_row'
+     order by e.created_at desc, e.id desc limit 1
+  ), '') end;
+$$;
+
+create or replace function public.sms_renewal_agreement(p_studio_id uuid, p_client_id uuid, p_phone text)
+returns text language sql stable set search_path = pg_catalog, pg_temp as $$
+  with latest as (
+    select distinct on (e.purpose) e.purpose, e.source, e.wording_version
+      from public.sms_client_consent_bindings b
+      join public.sms_consent_events e on e.id = b.event_id and e.client_id = b.client_id
+     where b.client_id = p_client_id and e.studio_id = p_studio_id and e.phone_e164 = p_phone
+       and e.purpose in ('appointment_confirmations', 'appointment_reminders')
+       and e.source <> 'legacy_client_row'
+     order by e.purpose, e.created_at desc, e.id desc
+  )
+  select case
+    when exists (select 1 from public.us_sms_pilot_events g where g.studio_id=p_studio_id and g.action='accept')
+    then coalesce((
+      select case
+        when l.choices > 0 and (r.choices & l.choices)<>l.choices then 'needed'
+        when r.origin in ('practitioner_requested','client_portal') then 'renewed'
+        else 'current' end
+      from public.us_sms_pilot_client_receipt(p_studio_id,p_client_id,p_phone) r
+      cross join (select public.us_sms_pilot_client_limit(p_studio_id) as choices) l
+    ),'needed')
+    when count(*) <> 2 or not bool_and(wording_version in (
+      'appointment_sms_consent_v1', 'appointment_sms_consent_v2',
+      'appointment_sms_consent_v3', 'appointment_sms_consent_v4'
+    )) then 'needed'
+    when bool_and(source in ('practitioner_requested', 'client_portal')) then 'renewed'
+    else 'current'
+  end from latest;
+$$;
+
+create or replace function public.record_sms_consent(
+  p_studio_id       uuid,
+  p_client_id       uuid,
+  p_agreed_phone    text,
+  p_purposes        public.sms_consent_purpose[],
+  p_wording_text    text,
+  p_wording_version text,
+  p_source          text
+) returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_phone text;
+  v_rows  integer;
+  v_mask integer;
+  v_time timestamptz;
+begin
+  if p_studio_id is null or p_client_id is null then
+    raise exception 'record_sms_consent: studio and client are required' using errcode = '22023';
+  end if;
+  if p_purposes is null or pg_catalog.cardinality(p_purposes) = 0 or pg_catalog.array_position(p_purposes, null) is not null then
+    raise exception 'record_sms_consent: at least one purpose, none null' using errcode = '22023';
+  end if;
+  if p_wording_text is null or length(p_wording_text) not between 1 and 4000
+     or p_wording_version is null or p_wording_version !~ '^[a-z0-9_]{1,64}$' then
+    raise exception 'record_sms_consent: the exact wording and its version are required' using errcode = '22023';
+  end if;
+  -- HON-93 0426: where the agreement was given. 'practitioner_requested' is the client's OWN submit on a signed link the practitioner sent;
+  -- nothing here lets a practitioner mark consent for a client.
+  if p_source is null or p_source not in ('public_booking', 'practitioner_requested') then
+    raise exception 'record_sms_consent: the source must be public_booking or practitioner_requested' using errcode = '22023';
+  end if;
+
+  if starts_with(p_wording_version,'appointment_sms_pilot') or
+     exists (select 1 from public.us_sms_pilot_events g where g.studio_id=p_studio_id and g.action='accept') then
+    if current_setting('transaction_isolation') <> 'read committed' then return 0; end if;
+    perform pg_advisory_xact_lock_shared(hashtextextended('us_texting_decisions', 0));
+    perform public.hone_lock_studio_plan(p_studio_id);
+    perform pg_advisory_xact_lock_shared(hashtextextended('studio_sms_pause:' || p_studio_id::text,0));
+  end if;
+  if starts_with(p_wording_version,'appointment_sms_pilot') then
+    if p_source <> 'public_booking' or public.sms_normalized_phone(p_agreed_phone) is null then return 0; end if;
+    perform pg_advisory_xact_lock(hashtextextended('sms_keyword:' || public.sms_normalized_phone(p_agreed_phone),0));
+  end if;
+  select public.sms_normalized_phone(c.phone) into v_phone
+    from public.clients c
+   where c.id = p_client_id and c.studio_id = p_studio_id
+   for share;
+  if not found then
+    raise exception 'record_sms_consent: no such client at this studio' using errcode = 'P0002';
+  end if;
+  if v_phone is null then
+    raise exception 'record_sms_consent: the client has no sendable number' using errcode = '22023';
+  end if;
+  -- The number agreed with must still be the number on file; otherwise the agreement is not for this number.
+  if public.sms_normalized_phone(coalesce(p_agreed_phone, '')) is distinct from v_phone then
+    return 0;
+  end if;
+
+  if starts_with(p_wording_version,'appointment_sms_pilot') then
+    perform 1 from public.studios s where s.id=p_studio_id for share;
+    perform 1 from public.studio_sms_identities i where i.studio_id=p_studio_id for share;
+    if not found then return 0; end if;
+  end if;
+  v_mask := public.us_sms_pilot_client_proof(p_studio_id,p_wording_version,p_wording_text);
+  if v_mask is null or v_mask < 0 then return 0; end if;
+  if v_mask > 0 then
+    if p_purposes is distinct from array_remove(array[
+        case when (v_mask & 1)<>0 then 'appointment_confirmations'::public.sms_consent_purpose end,
+        case when (v_mask & 6)<>0 then 'appointment_reminders'::public.sms_consent_purpose end
+      ],null) then return 0; end if;
+    v_time := clock_timestamp();
+    insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version, created_at)
+      select p_studio_id,p_client_id,v_phone,k.purpose,p_source,p_wording_text,p_wording_version,v_time
+        from unnest(p_purposes) k(purpose);
+    get diagnostics v_rows = row_count;
+    if v_rows <> cardinality(p_purposes) or not exists (
+      select 1 from public.us_sms_pilot_client_receipt(p_studio_id,p_client_id,v_phone) r
+        where r.choices=v_mask and r.origin=p_source
+    ) then raise exception 'missing pilot consent bindings' using errcode = 'check_violation'; end if;
+    return v_rows;
+  end if;
+
+  insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version)
+  select p_studio_id, p_client_id, v_phone, p.purpose, p_source, p_wording_text, p_wording_version
+    from (select distinct unnest(p_purposes) as purpose) p;
+  get diagnostics v_rows = row_count;
+  return v_rows;
+end;
+$$;
+
+create or replace function public.renew_appointment_sms_consent(
+  p_studio_id uuid, p_client_id uuid, p_phone text, p_email text, p_phone_hashes jsonb, p_key_ids text[],
+  p_revision uuid, p_wording_text text, p_wording_version text, p_source text, p_session_id uuid
+) returns integer language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  v_context jsonb;
+  v_time timestamptz;
+  v_mask integer;
+  v_rows integer;
+begin
+  if p_revision is null or p_phone is null or p_phone is distinct from public.sms_normalized_phone(p_phone)
+     or p_wording_version is null or (p_wording_version not in ('appointment_sms_consent_v2', 'appointment_sms_consent_v4')
+       and p_wording_version !~ '^appointment_sms_pilot_v1_[1-7]$')
+     or p_wording_text is null or length(p_wording_text) > 4000
+     or btrim(p_wording_text, public.sms_trimmable_whitespace()) = ''
+     or p_source is null or p_source not in ('practitioner_requested', 'client_portal')
+     or (p_source = 'client_portal') <> (p_session_id is not null)
+     or (p_source = 'practitioner_requested' and coalesce(p_email, '') = '') then
+    return 0;
+  end if;
+
+  if starts_with(p_wording_version,'appointment_sms_pilot') or
+     exists (select 1 from public.us_sms_pilot_events g where g.studio_id=p_studio_id and g.action='accept') then
+    if current_setting('transaction_isolation') <> 'read committed' then return 0; end if;
+    perform pg_advisory_xact_lock_shared(hashtextextended('us_texting_decisions', 0));
+    perform public.hone_lock_studio_plan(p_studio_id);
+    perform pg_advisory_xact_lock_shared(hashtextextended('studio_sms_pause:' || p_studio_id::text,0));
+  end if;
+  -- Same ordering key as record_sms_keyword and record_sms_provider_stop. Serialize contact edits and competing redemptions.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || p_phone, 0));
+  perform 1 from public.clients c where c.id = p_client_id and c.studio_id = p_studio_id for update;
+  if not found then return 0; end if;
+  if p_source = 'client_portal' then
+    perform 1 from public.client_portal_sessions ps
+      join public.studios s on s.id = ps.studio_id
+     where ps.id = p_session_id and ps.studio_id = p_studio_id and ps.client_id = p_client_id
+       and ps.scope = 'full' and ps.revoked_at is null and ps.expires_at > clock_timestamp()
+       and coalesce(to_jsonb(s)->>'client_portal_enabled', 'true') = 'true'
+       and coalesce(to_jsonb(s)->>'studio_managed_appointments', 'false') = 'false'
+     for share of ps, s;
+    if not found then return 0; end if;
+  end if;
+  if starts_with(p_wording_version,'appointment_sms_pilot') then
+    perform 1 from public.studios s where s.id=p_studio_id for share;
+    perform 1 from public.studio_sms_identities i where i.studio_id=p_studio_id for share;
+    if not found then return 0; end if;
+  end if;
+  v_mask := public.us_sms_pilot_client_proof(p_studio_id,p_wording_version,p_wording_text);
+  if v_mask is null or v_mask < 0 then return 0; end if;
+  v_context := public.sms_renewal_context(p_studio_id, p_client_id, p_phone, p_email, p_phone_hashes, p_key_ids);
+  if v_context->>'revision' is distinct from p_revision::text then return 0; end if;
+
+  v_time := clock_timestamp();
+  insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version, created_at)
+    select p_studio_id,p_client_id,p_phone,k.purpose,p_source,p_wording_text,p_wording_version,v_time
+      from (values ('appointment_confirmations'::public.sms_consent_purpose,1),
+                   ('appointment_reminders'::public.sms_consent_purpose,6)) k(purpose,mask)
+      where v_mask=0 or (v_mask & k.mask)<>0;
+  get diagnostics v_rows = row_count;
+  if v_mask > 0 and not exists (
+    select 1 from public.us_sms_pilot_client_receipt(p_studio_id,p_client_id,p_phone) r
+      where r.choices=v_mask and r.origin=p_source
+  ) then raise exception 'missing pilot renewal bindings' using errcode = 'check_violation'; end if;
+  if public.sms_renewal_agreement(p_studio_id, p_client_id, p_phone) <> 'renewed' then
+    raise exception 'missing appointment consent bindings' using errcode = 'check_violation';
+  end if;
+  insert into public.sms_renewal_revisions (client_id, renewed_after_stop)
+    select c.id, c.sms_opted_out_at is not null and c.sms_opt_out_source = 'twilio_stop'
+      from public.clients c where c.id = p_client_id and c.studio_id = p_studio_id
+    on conflict (client_id) do update
+      set revision = excluded.revision, renewed_after_stop = excluded.renewed_after_stop;
+  return v_rows;
+end;
+$$;
+
+do $$
+begin
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.sms_client_consent_version(uuid,text,public.sms_consent_purpose,uuid,uuid)'))
+     is distinct from '5e1d115f361a31cdaa816014e4f67876' then raise exception '0740: unexpected sms_client_consent_version definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.sms_renewal_agreement(uuid,uuid,text)'))
+     is distinct from '49f482365b95e0372fc8bb9d5490ea90' then raise exception '0740: unexpected sms_renewal_agreement definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.record_sms_consent(uuid,uuid,text,public.sms_consent_purpose[],text,text,text)'))
+     is distinct from 'a251b6e83b4dcaf88d33716cd8df1251' then raise exception '0740: unexpected record_sms_consent definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.renew_appointment_sms_consent(uuid,uuid,text,text,jsonb,text[],uuid,text,text,text,uuid)'))
+     is distinct from '12ed621e278af9c274dd3477d2385249' then raise exception '0740: unexpected renew_appointment_sms_consent definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_sms_pilot_client_limit(uuid)'))
+     is distinct from '93e6c69df149ca61e1519c67c29b0f5d' then raise exception '0740: unexpected us_sms_pilot_client_limit definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_sms_pilot_client_proof(uuid,text,text)'))
+     is distinct from '4c94d91521dd9ace4a7807943e3db1c5' then raise exception '0740: unexpected us_sms_pilot_client_proof definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_sms_pilot_client_receipt(uuid,uuid,text)'))
+     is distinct from 'd2661c3de08a2e0d2feb1973479da804' then raise exception '0740: unexpected us_sms_pilot_client_receipt definition'; end if;
+end;
+$$;
+do $$
+declare
+  who text;
+begin
+  foreach who in array array['anon','authenticated','service_role'] loop
+    if has_function_privilege(who,'public.us_sms_pilot_client_limit(uuid)','execute') then raise exception '0740: pilot receipt helper must remain private'; end if;
+    if has_function_privilege(who,'public.us_sms_pilot_client_proof(uuid,text,text)','execute') then raise exception '0740: pilot receipt helper must remain private'; end if;
+    if has_function_privilege(who,'public.us_sms_pilot_client_receipt(uuid,uuid,text)','execute') then raise exception '0740: pilot receipt helper must remain private'; end if;
+  end loop;
+end;
+$$;
+
 -- A final veto after reservation and other dispatch work. It grants no
 -- reservation, never refunds one, and does not price the same parts twice.
 -- The reservation is already included if it exactly reached a daily,
@@ -809,6 +1177,8 @@ declare
   v_allowed boolean;
   v_pilot boolean := false;
   v_managed boolean := false;
+  v_canadian boolean := false;
+  v_shared_route text;
   v_version text;
   v_phone text;
   v_stamp timestamptz;
@@ -832,8 +1202,16 @@ begin
     -- worker can prove the scope of a STOP committed during a lock wait.
     if p_sender_digest is null or current_setting('transaction_isolation') <> 'read committed'
       then return false; end if;
-    if not exists (select 1 from public.studio_payment_jurisdictions j
-                    where j.studio_id=p_studio_id and j.payment_country='CA' and j.payment_currency='cad') then
+    -- The service resolves the list again after the reservation. A plain
+    -- digest cannot claim either shared route. STOPs use the number alone.
+    if p_sender_digest ~ '^(listed|counted):[0-9a-f]{64}$' then
+      v_shared_route := split_part(p_sender_digest, ':', 1);
+      p_sender_digest := split_part(p_sender_digest, ':', 2);
+    end if;
+    v_canadian := exists (select 1 from public.studio_payment_jurisdictions j
+                           where j.studio_id=p_studio_id and j.payment_country='CA' and j.payment_currency='cad');
+    if not v_canadian then
+      if v_shared_route is not null then return false; end if;
       perform pg_advisory_xact_lock_shared(hashtextextended('us_texting_decisions', 0));
       v_managed := exists (select 1 from public.us_texting_decisions);
       if v_managed then perform public.hone_lock_studio_plan(p_studio_id); end if;
@@ -863,6 +1241,10 @@ begin
       p_studio_id,v_phone,'appointment_reminders',null,p_appointment_id);
     if v_version is null or v_version !~ '^[a-z0-9_]{1,64}$' or v_version='legacy_client_row_v1'
       then return false; end if;
+    if v_pilot and (v_version !~ '^appointment_sms_pilot_v1_[1-7]$' or
+        p_kind not in ('reminder_24h','reminder_2h')) then return false; end if;
+    if v_pilot and ((p_kind='reminder_24h' and v_version !~ '^appointment_sms_pilot_v1_[2367]$') or
+        (p_kind='reminder_2h' and v_version !~ '^appointment_sms_pilot_v1_[4567]$')) then return false; end if;
   end if;
   select case when p_channel='email' then coalesce(c.email,c.pending_email) else c.sms_phone end,
          case when p_channel='sms' then not p_intake_only and c.sms_consent_at is not null
@@ -935,6 +1317,32 @@ begin
      where e.studio_id=p_studio_id and e.action='reserve' and e.purpose='appointment_' || p_kind
        and e.recorded_at>=p_claim_token
   ) then return false; end if;
+  if v_canadian then
+    if not exists (select 1 from public.studio_payment_jurisdictions j
+                    where j.studio_id=p_studio_id and j.payment_country='CA' and j.payment_currency='cad')
+      then return false; end if;
+    if v_shared_route is not null then
+      if p_shared_digest not in ('over',p_sender_digest)
+         or exists (select 1 from public.resolve_approved_studio_sms_sender(p_studio_id))
+         or public.studio_sms_shared_fallback_refused(p_studio_id) is not false
+         or exists (select 1 from public.sms_legacy_stop_attribution a
+                     where encode(sha256(convert_to(v_prefix || a.sender_e164,'UTF8')),'hex') <> p_sender_digest)
+        then return false; end if;
+      -- 0663 pricing has already included this text. Listed studios have
+      -- no 0663 agreement requirement. A counted route never becomes listed.
+      if v_shared_route = 'counted' and
+         (select r.state from public.shared_texting_state(p_studio_id) r) is distinct from 'on'
+        then return false; end if;
+    elsif not exists (
+      select 1 from public.studio_sms_senders sn
+        join public.resolve_approved_studio_sms_sender(p_studio_id) r
+          on r.phone_number=sn.phone_number and r.messaging_service_sid=sn.messaging_service_sid
+       where sn.studio_id=p_studio_id and sn.status='active'
+         and encode(sha256(convert_to(v_prefix || sn.phone_number,'UTF8')),'hex')=p_sender_digest
+         and (sn.account_owner='legacy' or (sn.account_owner='hone' and sn.account_country='CA'
+           and public.scoped_studio_text_still_permitted(sn.account_sid,'appointment_' || p_kind) is true))
+    ) then return false; end if;
+  end if;
   if v_managed and not exists (
     select 1 from public.studio_sms_senders sn
      where sn.studio_id=p_studio_id and sn.status='active'
@@ -1026,7 +1434,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean)'))
        is distinct from '2df3126c3e751d150f7e0291566c164c' then raise exception '0740: unexpected begin_appointment_reminder_handoff definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])'))
-       is distinct from '6bbe1246ecd67b2d3ecdf7f03eb80fff' then raise exception '0740: unexpected SMS handoff definition'; end if;
+       is distinct from '79a11c72e290d7ca71f0fa04c3734a0a' then raise exception '0740: unexpected SMS handoff definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.scoped_studio_text_still_permitted(text,text)'))
        is distinct from '16efdec593ed38c55b75395456403405' then raise exception '0740: unexpected scoped_studio_text_still_permitted definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_sms_pilot_immutable()'))

@@ -9,7 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { appointmentSmsConsentText, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
 
 const f = vi.hoisted(() => ({
-  scope: vi.fn(),
+  scope: vi.fn(), preferences: vi.fn(), identity: vi.fn(),
   session: vi.fn(), client: vi.fn(), read: vi.fn(), write: vi.fn(), sender: vi.fn(), wording: vi.fn(),
   suppression: vi.fn(), select: vi.fn(), filters: vi.fn(), preference: vi.fn(), after: vi.fn(), rpc: vi.fn(),
 }));
@@ -19,7 +19,7 @@ vi.mock("next/server", () => ({ after: f.after }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: f.session }));
 vi.mock("@/app/portal/notification-actions", () => ({ saveReminderChoice: f.preference }));
 vi.mock("@/lib/portal/reminder-preferences", () => ({
-  loadReminderChoiceState: async () => ({ kind: "ok", choices: { sms_24h: false, sms_2h: true }, savedSms: ["sms_2h"] }),
+  loadReminderChoiceState: f.preferences,
 }));
 vi.mock("@/lib/sms/personal-renewal", () => ({ readPersonalRenewal: f.read, confirmPersonalRenewal: f.write }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: f.suppression }));
@@ -38,7 +38,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         is: () => q,
         select: (columns: string) => { f.select(table, columns); return q; },
         maybeSingle: async () => ({
-          data: table === "clients" ? f.client() : { name: "Example Studio", send_24h_sms_reminders: true },
+          data: table === "clients" ? f.client() : table === "studio_sms_identities" ? f.identity()
+            : { name: "Example Studio", send_24h_sms_reminders: true },
           error: null,
         }),
       };
@@ -67,6 +68,8 @@ let root: Root;
 beforeEach(() => {
   vi.resetAllMocks();
   f.scope.mockResolvedValue("ordinary");
+  f.identity.mockReturnValue({ sms_display_name: "Example Studio", sms_help_contact: "help@example.test" });
+  f.preferences.mockResolvedValue({ kind: "ok", choices: { sms_24h: false, sms_2h: true }, savedSms: ["sms_2h"] });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   f.session.mockResolvedValue({ ok: true, session });
@@ -84,7 +87,7 @@ afterEach(() => {
 });
 
 describe("a signed-in client personally renews appointment texts", () => {
-  it("binds the current subset without changing the saved agreement or granting reminder choices", async () => {
+  it("binds the current subset to its own receipt without granting reminder choices", async () => {
     const grant = { confirmations: true, reminder_24h: false, reminder_2h: false };
     f.scope.mockResolvedValue(grant);
     const view = await options();
@@ -94,21 +97,50 @@ describe("a signed-in client personally renews appointment texts", () => {
     act(() => root.render(page));
     const panel = host.querySelector('[data-testid="portal-sms-renewal"]')!;
     expect(panel.textContent).toContain("This studio currently offers only booking confirmations by text.");
-    expect(panel.textContent).toContain(text.label);
+    expect(panel.textContent).toContain("I agree to receive only booking confirmations by text from Example Studio through Hone.");
+    expect(panel.textContent).not.toContain(text.label);
     expect(panel.querySelector<HTMLInputElement>("input")!.checked).toBe(false);
     expect(host.querySelector('[data-reminder="sms_24h"]')).toBeNull();
     f.scope.mockResolvedValue({ ...grant, confirmations: false, reminder_24h: true });
     expect((await renewAppointmentTexts(first, true)).ok).toBe(false);
     expect(f.write).not.toHaveBeenCalled();
-    const fresh = await proof();
+    const updated = (await options())!.renewal!;
+    const fresh = updated.proof;
     expect(fresh).not.toBe(first);
     expect(await renewAppointmentTexts(fresh, true)).toEqual({ ok: true });
     expect(f.write).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      wordingVersion: text.version, wordingText: smsConsentWording(text),
+      wordingVersion: "appointment_sms_pilot_v1_2", wordingText: smsConsentWording(updated.text),
     }));
+    expect(smsConsentWording(updated.text)).toContain("I agree to receive only 24-hour reminders by text from Example Studio through Hone.");
     expect(f.preference).not.toHaveBeenCalled();
   });
 
+  it("allows only withdrawal of an inherited preference backed by an older personal interval", async () => {
+    f.preferences.mockResolvedValue({ kind: "ok", choices: { sms_24h: true, sms_2h: true }, savedSms: [] });
+    f.scope.mockResolvedValue({ confirmations: true, reminder_24h: false, reminder_2h: false });
+    f.rpc.mockResolvedValue({ data: "appointment_sms_pilot_v1_4", error: null });
+    f.read.mockResolvedValue(null);
+    f.preference.mockResolvedValue({ ok: true });
+    const page = await PortalNotifications({ session });
+    await act(async () => root.render(page));
+    expect(host.querySelector('[data-reminder^="sms_"]')).toBeNull();
+    expect(host.textContent).not.toContain("Keep my 24-hour text reminder off");
+    const off = [...host.querySelectorAll("button")].find((item) => item.textContent?.includes("Keep my 2-hour text reminder off"));
+    expect(off).toBeDefined();
+    await act(async () => off!.click());
+    expect(f.preference).toHaveBeenCalledExactlyOnceWith(session.clientId, "sms_2h", false);
+    expect(f.write).not.toHaveBeenCalled();
+  });
+
+  it("refuses stale pilot proof if the confirmed name becomes unreadable, malformed or different", async () => {
+    f.scope.mockResolvedValue({ confirmations: true, reminder_24h: false, reminder_2h: false });
+    const valid = await proof();
+    for (const changed of [null, "Example\nStudio", "Another Studio"]) {
+      f.identity.mockReturnValue(changed && { sms_display_name: changed, sms_help_contact: "help@example.test" });
+      expect((await renewAppointmentTexts(valid, true)).ok).toBe(false);
+    }
+    expect(f.write).not.toHaveBeenCalled();
+  });
   it("keeps a one-way off action for explicit saved reminders after the offer closes", async () => {
     f.scope.mockResolvedValue("closed");
     f.preference.mockResolvedValueOnce({ ok: false, error: "Try again" }).mockResolvedValueOnce({ ok: true });

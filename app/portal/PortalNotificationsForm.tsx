@@ -14,7 +14,7 @@ type Status = { key: Reminder; checked: boolean } & (
   | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; problem: string }
 );
 
-function WithdrawReminder({ clientId, reminder }: { clientId: string; reminder: SmsReminder }) {
+function WithdrawReminder({ clientId, reminder, saved }: { clientId: string; reminder: SmsReminder; saved: boolean }) {
   const [state, setState] = useState<"saving" | "saved" | "failed" | null>(null);
   const label = reminder === "sms_24h" ? "24-hour" : "2-hour";
   async function withdraw() {
@@ -31,16 +31,16 @@ function WithdrawReminder({ clientId, reminder }: { clientId: string; reminder: 
   return (
     <div className="mt-3">
       <Button pending={state === "saving"} busyLabel="Saving…" onClick={withdraw}>
-        Turn off my saved {label} text reminder
+        {saved ? `Turn off my saved ${label} text reminder` : `Keep my ${label} text reminder off`}
       </Button>
       {state === "failed" && <p role="alert">We couldn’t confirm the change. Try again or reload to check.</p>}
     </div>
   );
 }
 
-export function PortalNotificationsForm({ clientId, choices, offered, smsNotice, renewal, availabilityNote, withdrawOnly }: {
+export function PortalNotificationsForm({ clientId, choices, offered, smsNotice, renewal, availabilityNote, withdrawOnly, savedSms }: {
   clientId: string; choices: Choices; offered: Choices; smsNotice: string; renewal?: ReactNode;
-  availabilityNote?: string | null; withdrawOnly?: SmsReminder[];
+  availabilityNote?: string | null; withdrawOnly?: SmsReminder[]; savedSms?: SmsReminder[];
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const saving = status?.phase === "saving";
@@ -105,7 +105,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice,
             <p className="text-sm text-[#605e57]">Text STOP to opt out. Message and data rates may apply. Quiet hours can change when a text arrives.</p>
           </>
         )}
-        {withdrawOnly?.map((key) => <WithdrawReminder key={key} clientId={clientId} reminder={key} />)}
+        {withdrawOnly?.map((key) => <WithdrawReminder key={key} clientId={clientId} reminder={key} saved={savedSms?.includes(key) ?? true} />)}
       </section>
     </div>
     </OnlyOnceStarted>

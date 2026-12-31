@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_V2, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { readPersonalRenewal } from "@/lib/sms/personal-renewal";
-import { clientAppointmentText, readClientAvailability } from "@/lib/sms/client-sms-availability";
+import { clientAppointmentText, confirmedPilotName, readClientAvailability } from "@/lib/sms/client-sms-availability";
 import type { ClientSmsScope } from "@/lib/sms/client-sms-scope";
 import { isSmsDestinationInScope, isTextablePhone, normalizePhoneForSms } from "@/lib/sms/phone";
 import { smsWordingShown } from "@/lib/sms/shared-number-hold";
@@ -33,10 +33,15 @@ export async function readPortalSmsRenewal(
   ]);
   if (!sender.ok || !isSmsDestinationInScope(phone, smsDestinationScope(sender)) ||
       studio.error || typeof studio.data?.name !== "string") return null;
-  const wording = await smsWordingShown(admin, studioId, resolveStudioSmsName(admin, { id: studioId, name: studio.data.name }));
+  const current = availability ?? await readClientAvailability(admin, studioId);
+  if (current === "closed") return null;
+  const name = current === "ordinary"
+    ? await resolveStudioSmsName(admin, { id: studioId, name: studio.data.name }) : await confirmedPilotName(admin, studioId);
+  if (!name) return null;
+  const wording = await smsWordingShown(admin, studioId, name);
   const version = sender.account.owner === "hone" ? APPOINTMENT_SMS_CONSENT_VERSION : APPOINTMENT_SMS_CONSENT_VERSION_V2;
   if (!wording.offered || wording.consent.version !== version) return null;
-  const text = clientAppointmentText(wording.consent, availability ?? await readClientAvailability(admin, studioId));
+  const text = clientAppointmentText(wording.consent, current, name);
   if (!text) return null;
 
   const proof = hashToken(JSON.stringify([

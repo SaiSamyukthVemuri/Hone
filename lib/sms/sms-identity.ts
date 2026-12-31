@@ -39,18 +39,24 @@ export async function listStudioSmsIdentities(admin: SupabaseClient, limit: numb
   return rows.map((row) => ({ studioId: row.studio_id, displayName: row.sms_display_name, helpContact: row.sms_help_contact }));
 }
 
-export async function readStudioSmsIdentity(admin: SupabaseClient, studioId: string): Promise<StudioSmsIdentity | null> {
+export async function lookupStudioSmsIdentity(admin: SupabaseClient, studioId: string): Promise<{ ok: true; identity: StudioSmsIdentity | null } | { ok: false }> {
   try {
     const { data, error } = await admin
       .from("studio_sms_identities")
       .select("sms_display_name, sms_help_contact")
       .eq("studio_id", studioId)
       .maybeSingle();
-    if (error || !data) return null;
+    if (error !== null) return { ok: false };
+    if (data === null) return { ok: true, identity: null };
     const row = data as { sms_display_name?: unknown; sms_help_contact?: unknown };
-    if (typeof row.sms_display_name !== "string" || typeof row.sms_help_contact !== "string") return null;
-    return { displayName: row.sms_display_name, helpContact: row.sms_help_contact };
+    if (typeof row.sms_display_name !== "string" || typeof row.sms_help_contact !== "string") return { ok: false };
+    return { ok: true, identity: { displayName: row.sms_display_name, helpContact: row.sms_help_contact } };
   } catch {
-    return null;
+    return { ok: false };
   }
+}
+
+export async function readStudioSmsIdentity(admin: SupabaseClient, studioId: string): Promise<StudioSmsIdentity | null> {
+  const result = await lookupStudioSmsIdentity(admin, studioId);
+  return result.ok ? result.identity : null;
 }

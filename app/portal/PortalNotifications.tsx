@@ -29,6 +29,9 @@ export async function PortalNotifications(props: NotificationProps) {
     return <><p className={styles.paper} role="alert">We couldn’t load your reminders. Please reload the page or contact your studio.</p>{changes}</>;
   }
   const { renewal, offered, smsNotice } = options;
+  const withdrawOnly = options.restricted
+    ? [...new Set([...state.savedSms, ...options.signedIntervals])].filter(key => state.choices[key] && (!offered[key] || !!smsNotice))
+    : [];
   return (
     <PortalNotificationsForm
       key={clientId}
@@ -37,7 +40,8 @@ export async function PortalNotifications(props: NotificationProps) {
       offered={offered}
       smsNotice={smsNotice}
       availabilityNote={options.availabilityNote}
-      withdrawOnly={options.restricted ? state.savedSms.filter((key) => !offered[key] || !!smsNotice) : []}
+      withdrawOnly={withdrawOnly}
+      savedSms={state.savedSms}
       renewal={<>{session && renewal && <PortalSmsRenewal key={renewal.proof} offer={renewal} />}{changes}</>}
     />
   );

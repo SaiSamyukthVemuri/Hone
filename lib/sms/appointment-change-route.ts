@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lookupStudioSmsIdentity } from "./sms-identity";
 import { safeNameInText } from "./name-in-text";
 import { isSmsDestinationInScope, normalizePhoneForSms } from "./phone";
 import { ledgerPhoneArgs } from "./phone-hash";
@@ -27,11 +28,11 @@ export async function changeRoute(
 ): Promise<ChangeRoute | null> {
   const sender = await (preflight ? resolveSenderWithinLimits : resolveStudioSmsSender)(admin, studioId);
   if (!sender.ok || !isSmsDestinationInScope(phone, smsDestinationScope(sender))) return null;
-  const identity = await admin.from("studio_sms_identities").select("sms_display_name").eq("studio_id", studioId).maybeSingle();
-  if (identity.error !== null) return null;
-  const source = identity.data === null
+  const result = await lookupStudioSmsIdentity(admin, studioId);
+  if (!result.ok) return null;
+  const source = result.identity === null
     ? await admin.from("studios").select("name").eq("id", studioId).maybeSingle()
-    : { data: { name: identity.data.sms_display_name }, error: null };
+    : { data: { name: result.identity.displayName }, error: null };
   if (source.error !== null || typeof source.data?.name !== "string") return null;
   const name = safeNameInText(source.data.name);
   if (!name) return null;

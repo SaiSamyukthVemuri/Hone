@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readTextingResumes } from "@/lib/sms/consent-ledger-store";
+import * as currentConsent from "@/lib/sms/current-consent";
+import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
 
 const SHARED_NUMBER = "+16045550100";
 const OTHER_NUMBER = "+16045550177";
@@ -8,13 +10,19 @@ const SERVICE = `MG${"a".repeat(32)}`;
 const PHONE = "+16475550123";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 
-function admin(opts: { legacySender: string | null; legacyFails?: boolean; toggles?: string[]; purposes?: string[]; readFails?: boolean }) {
+function admin(opts: { legacySender: string | null; legacyFails?: boolean; toggles?: string[]; purposes?: string[]; readFails?: boolean; waitlistPhone?: string }) {
   return {
     rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === "waitlist_start_reply_entries" && opts.waitlistPhone) {
+        return Promise.resolve({ data: [{
+          studio_id: STUDIO, entry_id: "e1", phone: opts.waitlistPhone, sms_consent_at: "2026-11-01T00:00:00Z",
+          sms_opted_out_at: null, sms_consent_text_version: "waitlist_sms_operational_v2",
+        }], error: null });
+      }
       if (fn === "sms_client_consent_version") return Promise.resolve({ data: "appointment_sms_consent_v2", error: null });
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({
-          data: { phone: PHONE, purposes: args.p_studio_id ? opts.purposes ?? ["appointment_confirmations", "appointment_reminders"] : [], unworded_consent: false, keywords: [] },
+          data: { phone: args.p_phone, purposes: args.p_studio_id ? opts.purposes ?? ["appointment_confirmations", "appointment_reminders"] : [], unworded_consent: false, keywords: [] },
           error: null,
         });
       }
@@ -70,6 +78,39 @@ afterEach(() => {
 describe("START to the shared Messaging Service's verified number reads back as resuming", () => {
   it("a studio on the shared service resumes when START reaches the service's verified number", async () => {
     expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER }), PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: true, stillBlocked: false });
+  });
+  it("does not claim a US destination can receive appointment texts from a Canadian shared sender", async () => {
+    const binding = vi.spyOn(currentConsent, "checkCurrentConsent");
+    const db = admin({ legacySender: SHARED_NUMBER });
+    expect(await readTextingResumes(db, "+12125550123", SHARED_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
+    expect(binding).not.toHaveBeenCalled();
+  });
+  it("does not name a waitlist when the studio resolves to a shared sender outside the recipient's scope", async () => {
+    const phone = "+12125550123";
+    const db = admin({ legacySender: SHARED_NUMBER, waitlistPhone: phone });
+    const rpc = vi.spyOn(db, "rpc");
+    expect(await readWaitlistStartOutcome(db, phone, SHARED_NUMBER))
+      .toEqual({ ok: true, resumed: false, emailOnly: false, studioName: null });
+    const calls = rpc.mock.calls.map(([fn]) => fn);
+    expect(calls).toContain("sms_legacy_stop_sender");
+    expect(calls).not.toContain("sms_send_permission_facts");
+  });
+  it.each([
+    ["send_confirmation_sms", "appointment_confirmations", "confirmation"],
+    ["send_24h_sms_reminders", "appointment_reminders", "reminder_24h"],
+    ["send_2h_sms_reminders", "appointment_reminders", "reminder_2h"],
+  ] as const)("checks the exact enabled message kind for %s", async (toggle, purpose, kind) => {
+    const binding = vi.spyOn(currentConsent, "checkCurrentConsent");
+    const db = admin({ legacySender: SHARED_NUMBER, toggles: [toggle], purposes: [purpose] });
+    expect(await readTextingResumes(db, PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: true, stillBlocked: false });
+    expect(binding).toHaveBeenCalledExactlyOnceWith(db, { studioId: STUDIO, phone: PHONE, clientId: "c1" }, purpose, kind);
+  });
+  it("allows a separately consented two-hour reminder even if the 24-hour check was denied", async () => {
+    const binding = vi.spyOn(currentConsent, "checkCurrentConsent").mockResolvedValueOnce({ ok: false, reason: "needs_fresh_consent" });
+    const db = admin({ legacySender: SHARED_NUMBER, toggles: ["send_24h_sms_reminders", "send_2h_sms_reminders"] });
+    expect(await readTextingResumes(db, PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: true, stillBlocked: false });
+    expect(binding).toHaveBeenNthCalledWith(1, db, expect.anything(), "appointment_reminders", "reminder_24h");
+    expect(binding).toHaveBeenNthCalledWith(2, db, expect.anything(), "appointment_reminders", "reminder_2h");
   });
   it.each([
     { toggles: [], resumes: false },

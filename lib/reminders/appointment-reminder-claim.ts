@@ -125,7 +125,10 @@ export async function reminderClaimIsCurrent(
 export async function beginReminderHandoff(
   admin: SupabaseClient,
   claim: HeldReminderClaim,
-  target: { studioId: string; clientId: string; destination: string; timezone: string | null; intakeOnly: boolean; sender?: string },
+  target: {
+    studioId: string; clientId: string; destination: string; timezone: string | null;
+    intakeOnly: boolean; sender?: string; sharedRoute?: "listed" | "counted";
+  },
 ): Promise<"current" | "superseded" | "unavailable"> {
   if (!target.clientId || !target.studioId || !target.destination) return "unavailable";
   try {
@@ -139,8 +142,12 @@ export async function beginReminderHandoff(
       const mode = ledgerPhoneMode(target.destination);
       if (!mode.ok || mode.hashed?.p_phone_hashes.length === 0) return "unavailable";
       const shared = sharedNumberReach();
+      if (target.sharedRoute !== undefined && (
+        (target.sharedRoute !== "listed" && target.sharedRoute !== "counted") ||
+        shared === "unknown" || (typeof shared === "object" && shared.number !== target.sender)
+      )) return "unavailable";
       evidence = {
-        p_sender_digest: digest(target.sender),
+        p_sender_digest: (target.sharedRoute ? target.sharedRoute + ":" : "") + digest(target.sender),
         p_shared_digest: typeof shared === "object" ? digest(shared.number) : shared,
         p_phone_hashes: mode.hashed?.p_phone_hashes ?? null,
         p_key_ids: mode.hashed?.p_key_ids ?? null,

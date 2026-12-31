@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
   suppressError: false,
   stopState: { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false } as { occurred_at: string; lifted: boolean } | null,
   phoneRows: [] as Array<Record<string, unknown>>,
+  signedHistoryPhone: null as string | null,
   keywords: [] as Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
   purposesByStudio: {} as Record<string, string[]>,
   senders: {} as Record<string, string | "fail">,
@@ -204,7 +205,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           const studio = args.p_studio_id as string | null;
           return Promise.resolve({
             data: {
-              phone: FROM_E164,
+              phone: h.signedHistoryPhone ?? FROM_E164,
+              ...(h.signedHistoryPhone && !studio && !args.p_row_stop_at ? { shared_stop_accounts: [] } : {}),
               purposes: studio ? (h.purposesByStudio[studio] ?? []) : [],
               consents: [],
               unworded_consent: false,
@@ -237,12 +239,12 @@ const FROM_E164 = "+16475551234";
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
 const FROM = "+16475551234";
 const TO = "+16045550100";
-const say = (Body: string, MessageSid: string | null = "SM1") =>
+const say = (Body: string, MessageSid: string | null = "SM1", From = FROM, To = TO) =>
   POST(
     new Request("https://hone.care/api/twilio/inbound-sms", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
-      body: new URLSearchParams({ From: FROM, To: TO, Body, ...(MessageSid === null ? {} : { MessageSid }) }).toString(),
+      body: new URLSearchParams({ From, To, Body, ...(MessageSid === null ? {} : { MessageSid }) }).toString(),
     }) as never,
   );
 beforeEach(() => {
@@ -274,6 +276,7 @@ beforeEach(() => {
   h.suppressError = false;
   h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false };
   h.phoneRows = [];
+  h.signedHistoryPhone = null;
   h.keywords = [];
   h.purposesByStudio = {};
   h.senders = { s1: TO };
@@ -1087,6 +1090,84 @@ describe("0738 signed keyword transaction", () => {
   const rowOnly = { result: "held", held: 3, clients: 1, prospects: 1, assigned: true, audit_failed: false };
   const held = { ...rowOnly, phone_held: true };
   const accepted = { ...rowOnly, result: "recorded", held: 0 };
+  const usPhone = "+12125550123";
+  const dedicated = "+18005550123";
+  const restored = (phone: string, sender: string) => {
+    h.signedHistoryPhone = phone;
+    h.signedReplies.push(ok({ result: "restored" }));
+    h.newAccount = sender !== TO;
+    h.senders = h.newAccount ? { s1: sender } : {};
+    const stop = "2026-12-01T10:00:00Z";
+    h.keywords = [{ sender, last_stop_at: stop, last_start_at: "2026-12-05T10:00:00Z" }];
+    h.phoneRows = [{
+      studio_id: "s1", sms_consent_at: "2026-11-01T00:00:00Z",
+      sms_opted_out_at: stop, sms_opt_out_source: "twilio_stop", archived_at: null,
+    }];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+  };
+  it.each([
+    ["START", ""],
+    ["UNSTOP", ""],
+    ["START", "2020-01-01"],
+    ["UNSTOP", "2020-01-01"],
+  ])("records a shared %s from a US phone without replying or creating consent (hold date %s)", async (word, hold) => {
+    vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", hold);
+    vi.stubEnv("HONE_SMS_SHARED_SENDER_COUNTRIES", "CA,US");
+    restored(usPhone, TO);
+    const response = await say(word, "SMscope", usPhone);
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain("<Message>");
+    expect(h.signedArgs).toEqual([expect.objectContaining({
+      p_kind: "start", p_sender: TO, p_phone: usPhone, p_owner: "legacy", p_message_sid: "SMscope", p_shared: true,
+    })]);
+    expect(h.calls).toEqual(["rpc:record_signed_sms_keyword"]);
+  });
+  it.each([
+    ["START", FROM, TO],
+    ["UNSTOP", FROM, TO],
+    ["START", usPhone, dedicated],
+    ["UNSTOP", usPhone, dedicated],
+  ])("%s from %s to %s confirms eligible appointment texts", async (word, phone, sender) => {
+    vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "");
+    restored(phone, sender);
+    const response = await say(word, "SMscope", phone, sender);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+    expect(h.signedArgs).toEqual([expect.objectContaining({
+      p_kind: "start", p_sender: sender, p_phone: phone, p_shared: sender === TO,
+    })]);
+    expect(h.calls).toContain("rpc:sms_client_consent_version");
+    expect(h.calls).not.toContain("rpc:record_sms_consent");
+  });
+  it.each([
+    [usPhone, true],
+    ["+442079460001", false],
+  ] as const)("a dedicated START only announces supported waitlist destinations (%s)", async (phone, supported) => {
+    restored(phone, dedicated);
+    h.phoneRows = [];
+    h.helpStudio = "Synthetic Studio";
+    h.waitlistRows = [{
+      id: "e1", studio_id: "s1", phone, sms_consent_at: "2026-11-01T00:00:00Z",
+      sms_opted_out_at: null, sms_consent_text_version: "waitlist_sms_operational_v2",
+    }];
+    const response = await say("START", "SMscope", phone, dedicated);
+    expect(response.status).toBe(200);
+    const xml = await response.text();
+    if (supported) expect(xml).toContain(startWaitlistResumedReply("Synthetic Studio"));
+    else expect(xml).not.toContain("<Message>");
+    expect(h.waitlistArgs).toEqual(supported ? [{ p_sender: dedicated, p_phone: phone }] : []);
+    expect(h.calls.includes("rpc:sms_help_studio_for_number")).toBe(supported);
+  });
+  it("keeps a Canadian shared restart silent when an older unknown STOP still stands", async () => {
+    vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "");
+    restored(FROM, TO);
+    h.keywords.push({ sender: null, last_stop_at: "2026-09-01T10:00:00Z", last_start_at: null });
+    const response = await say("UNSTOP");
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain("<Message>");
+    expect(h.calls).toContain("rpc:sms_send_permission_facts");
+    expect(h.calls).not.toContain("rpc:record_sms_consent");
+  });
   const noSeparateWrites = () => {
     expect(h.keywordArgs).toEqual([]);
     expect(h.holdArgs).toEqual([]);

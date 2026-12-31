@@ -62,10 +62,9 @@ import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
 import { clientNotice } from "@/lib/email/client-notice";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
-import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
 import { smsConsentTextSeen, studioTextingName } from "@/lib/sms/shared-number-hold";
-import { matchingScopedText, readClientAvailability, smsAvailabilityStillCurrent } from "@/lib/sms/client-sms-availability";
+import { confirmedPilotName, consentPurposes, matchingScopedText, readClientAvailability, smsAvailabilityStillCurrent } from "@/lib/sms/client-sms-availability";
 import { isTextablePhone, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
@@ -677,7 +676,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const smsTextSeen = availability === "ordinary"
     ? smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))
     : availability === "closed" ? null
-    : matchingScopedText(availability, formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
+    : matchingScopedText(availability, formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await confirmedPilotName(admin, studio.id));
   let resolvedClientId: string | null = null;
   const NO_CLIENT_RESOLVED = "__transport_failed__";
   let clientName: string;
@@ -1208,17 +1207,19 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     const consentClientId = committedClientId;
     smsConsentSaved = await postCommit("public_booking_sms_consent_ledger_threw", false, async () => {
       if (!await smsAvailabilityStillCurrent(admin, studio.id, smsTextSeen)) return false;
+      const purposes = consentPurposes(smsTextSeen.version);
+      if (!purposes.length) return false;
       const recorded = await recordSmsConsent(admin, {
         studioId: studio.id,
         clientId: consentClientId,
         agreedPhone: normalizePhoneForSms(phone) ?? "",
-        purposes: SMS_CONSENT_PURPOSES,
+        purposes,
         wordingText: smsConsentWording(smsTextSeen),
         wordingVersion: smsTextSeen.version,
         source: "public_booking",
       });
       // Constraint: before 0409 is applied the stamped client row is the consent record, as today.
-      if (!recorded.ok && recorded.notApplied) return true;
+      if (!recorded.ok && recorded.notApplied) return !smsTextSeen.availability;
       if (!recorded.ok) {
         logInternalBookingError("public_booking_sms_consent_ledger_failed", {
           code: recorded.code,
@@ -1227,7 +1228,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         });
         return false;
       }
-      return recorded.rows > 0;
+      return smsTextSeen.availability ? recorded.rows === purposes.length : recorded.rows > 0;
     });
   }
   const smsResult = await postCommit("public_booking_confirmation_sms_threw", undefined, () =>

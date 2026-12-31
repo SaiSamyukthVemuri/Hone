@@ -24,14 +24,16 @@ afterEach(() => {
 });
 
 describe("the practitioner's request", () => {
-  it("binds the offered text types to the email, page and approval without rewriting the consent", async () => {
+  it("binds the offered text types to the email, page and exact approval receipt", async () => {
     const scope = { confirmations: false, reminder_24h: false, reminder_2h: true };
-    const db = fakeAdmin({ client: client(), scope });
+    const db = fakeAdmin({ client: client(), scope, written: 1, identityName: STUDIO.name });
     const { token, emails } = await emailedLink(db);
     const page = await loadSmsConsentRequest(db, token, NOW);
     if (!page.ok) throw new Error("Expected an available renewal");
     const note = "This studio currently offers only 2-hour reminders by text.";
     expect(page.text.availability).toContain(note);
+    expect(page.text.label).toBe("I agree to receive only 2-hour reminders by text from Glow Studio through Hone.");
+    expect(page.text.version).toBe("appointment_sms_pilot_v1_4");
     for (const body of [emails[0]!.text, emails[0]!.html]) {
       expect(body).toContain(note);
       expect(body).not.toContain("appointment confirmations and reminders by text message");
@@ -45,11 +47,28 @@ describe("the practitioner's request", () => {
     }
     expect(db.writes).toEqual([]);
     db.rows.scope = scope;
+    for (const changed of [null, "Another studio", "Glow\nStudio"]) {
+      db.rows.identityName = changed;
+      expect(await loadSmsConsentRequest(db, token, NOW)).toEqual({ ok: false });
+      expect((await confirmSmsConsentRequest(db, token, input, NOW)).ok).toBe(false);
+    }
+    expect(db.writes).toEqual([]);
+    db.rows.identityName = STUDIO.name;
     expect(await confirmSmsConsentRequest(db, token, input, NOW)).toEqual({ ok: true });
     expect(db.writes).toHaveLength(1);
     expect(db.writes[0]).toMatchObject({
-      p_wording_version: page.text.version, p_wording_text: smsConsentWording(appointmentSmsConsentText(STUDIO.name)),
+      p_wording_version: page.text.version, p_wording_text: smsConsentWording(page.text),
     });
+    expect((await confirmSmsConsentRequest(db, token, input, NOW)).ok).toBe(false);
+    expect(db.writes).toHaveLength(1);
+  });
+
+  it.each([null, "Glow\nStudio", "Glow\tStudio", "x".repeat(31)])("requires a confirmed pilot identity before sending an email %j", async identityName => {
+    const db = fakeAdmin({ client: client(), identityName, scope: { confirmations: true, reminder_24h: false, reminder_2h: false } });
+    const send = vi.fn(async () => ({ ok: true }));
+    expect((await issueSmsConsentRequest(db, { ...requestArgs, send })).ok).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(db.writes).toEqual([]);
   });
 
   it("does not offer or send a renewal for missing scope, no eligible purpose or incompatible sender", async () => {

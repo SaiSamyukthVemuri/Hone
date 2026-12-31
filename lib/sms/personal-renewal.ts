@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_V2 } from "./appointment-sms-copy";
+import { pilotConsentMask } from "./appointment-sms-copy";
+import { consentPurposes, matchesPilotReceipt } from "./client-sms-availability";
 import { ledgerPhoneMode } from "./phone-hash";
 
 type RenewalScope = { studioId: string; clientId: string; phone: string; email: string | null };
@@ -52,8 +53,10 @@ export async function confirmPersonalRenewal(admin: SupabaseClient, input: Perso
     if (input.source === "client_portal") {
       if (!uuid(input.sessionId)) return false;
     } else if (input.source !== "practitioner_requested" || !args.p_email || input.sessionId !== null) return false;
-    if (input.wordingVersion !== APPOINTMENT_SMS_CONSENT_VERSION && input.wordingVersion !== APPOINTMENT_SMS_CONSENT_VERSION_V2) return false;
+    const expected = consentPurposes(input.wordingVersion).length;
+    if (!expected) return false;
     if (typeof input.wordingText !== "string" || !input.wordingText.trim() || input.wordingText.includes("\0")) return false;
+    if (pilotConsentMask(input.wordingVersion) && !matchesPilotReceipt(input.wordingVersion, input.wordingText)) return false;
     const { data, error } = await admin.rpc("renew_appointment_sms_consent", {
       ...args,
       p_revision: input.revision,
@@ -62,7 +65,7 @@ export async function confirmPersonalRenewal(admin: SupabaseClient, input: Perso
       p_source: input.source,
       p_session_id: input.sessionId,
     });
-    return error === null && data === 2;
+    return error === null && data === expected;
   } catch {
     return false;
   }

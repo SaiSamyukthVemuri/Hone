@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const textScope = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/sms/client-sms-scope", () => ({ readClientSmsScope: textScope }));
-import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentText, appointmentSmsConsentWording, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentText, appointmentSmsConsentWording, smsConsentShown, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
 import { clientAppointmentText } from "@/lib/sms/client-sms-availability";
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
@@ -69,6 +69,9 @@ function makeChain(table: string) {
     delete: () => { dbWrites.push({ table, op: "delete" }); return chain; },
     upsert: () => { dbWrites.push({ table, op: "upsert" }); return chain; },
     maybeSingle: async () => {
+      if (table === "studio_sms_identities") {
+        return { data: { sms_display_name: "Waitlisted Studio", sms_help_contact: "help@example.test" }, error: null };
+      }
       if (table === "services") {
         return {
           data: {
@@ -117,7 +120,8 @@ const admin = {
       if (scenario.consentLedgerAbsent) {
         return { data: null, error: { code: "PGRST202", message: "Could not find the function public.record_sms_consent(p_agreed_phone, p_client_id, p_purposes, p_studio_id, p_wording_text, p_wording_version) in the schema cache", hint: null } };
       }
-      return scenario.consentWriteFails ? { data: null, error: { code: "57014" } } : { data: 2, error: null };
+      return scenario.consentWriteFails ? { data: null, error: { code: "57014" } }
+        : { data: Array.isArray(args?.p_purposes) ? args.p_purposes.length : 0, error: null };
     }
     return {
       data: scenario.rpcResult !== "created" ? [{ result: scenario.rpcResult }] : [{ result: "created", client_id: CLIENT_ID, appointment_id: APPT_ID, created_at: new Date().toISOString(), ...(scenario.commandClientPhone ? { client_phone: scenario.commandClientPhone } : {}) }],
@@ -383,10 +387,11 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       expect(consentLedgerCalls).toEqual([]);
     }
   });
-  it("checks the exact limited offer, keeping v4 intact and refusing a stale or expanded choice", async () => {
+  it("checks the exact limited offer, refusing a stale or expanded choice and a missing ledger", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     const limited = { confirmations: true, reminder_24h: false, reminder_2h: false };
-    const shown = smsConsentShown(clientAppointmentText(appointmentSmsConsentText("Waitlisted Studio"), limited)!);
+    const text = clientAppointmentText(appointmentSmsConsentText("Waitlisted Studio"), limited, "Waitlisted Studio")!;
+    const shown = smsConsentShown(text);
     const optIn = () => publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: shown }));
     consentLedgerCalls.length = 0;
     for (const scope of ["ordinary", "closed", { ...limited, reminder_2h: true }]) {
@@ -403,11 +408,15 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(newClientConsentAt).toEqual(expect.any(String));
     expect(consentLedgerCalls).toHaveLength(1);
     expect(consentLedgerCalls[0]).toMatchObject({
-      p_wording_text: appointmentSmsConsentWording("Waitlisted Studio"),
-      p_wording_version: APPOINTMENT_SMS_CONSENT_VERSION,
-      p_purposes: ["appointment_confirmations", "appointment_reminders"],
+      p_wording_text: smsConsentWording(text),
+      p_wording_version: "appointment_sms_pilot_v1_1",
+      p_purposes: ["appointment_confirmations"],
       p_source: "public_booking",
     });
+    scenario.consentLedgerAbsent = true;
+    consentLedgerCalls.length = 0;
+    expect(await optIn()).toMatchObject({ ok: true, smsConsentNotSaved: true });
+    expect(consentLedgerCalls.map((c) => "p_source" in c)).toEqual([true]);
   });
   it("SMS box ticked: one ledger call, both purposes, the exact wording and version, before the SMS", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };

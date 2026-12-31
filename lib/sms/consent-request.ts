@@ -9,7 +9,7 @@ import {
   type SmsConsentText,
 } from "./appointment-sms-copy";
 import { optOutConsentCannotUndo, readClientRenewal } from "./client-consent-state";
-import { clientAppointmentText } from "./client-sms-availability";
+import { clientAppointmentText, confirmedPilotName } from "./client-sms-availability";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { confirmPersonalRenewal } from "./personal-renewal";
 import { normalizePhoneForSms } from "./phone";
@@ -45,11 +45,13 @@ async function readClient(db: SupabaseClient, studioId: string, clientId: string
 async function currentRequest(db: SupabaseClient, studio: StudioRow, client: ClientRow) {
   const renewal = await readClientRenewal(db, studio.id, client);
   if (!renewal?.email) return null;
-  const studioDisplayName = await resolveStudioSmsName(db, studio);
+  const studioDisplayName = renewal.availability === "ordinary"
+    ? await resolveStudioSmsName(db, studio) : await confirmedPilotName(db, studio.id);
+  if (!studioDisplayName) return null;
   const { consent: original, offered, held } = await smsWordingShown(db, studio.id, studioDisplayName);
-  const consent = clientAppointmentText(original, renewal.availability);
+  const consent = clientAppointmentText(original, renewal.availability, studioDisplayName);
   const version = renewal.sender.account.owner === "legacy" ? APPOINTMENT_SMS_CONSENT_VERSION_V2 : APPOINTMENT_SMS_CONSENT_VERSION;
-  if (!offered || !consent || consent.version !== version) return null;
+  if (!offered || !consent || original.version !== version) return null;
   return {
     studioDisplayName,
     held,

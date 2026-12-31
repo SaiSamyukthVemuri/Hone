@@ -17,7 +17,7 @@ import { cityFromTimeZone } from "@/lib/booking/visit-display";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { smsWordingShown } from "@/lib/sms/shared-number-hold";
-import { bookingSmsOffer, readClientAvailability } from "@/lib/sms/client-sms-availability";
+import { readBookingSmsOffer, readClientAvailability } from "@/lib/sms/client-sms-availability";
 import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { VisitShell, StepCard } from "../VisitShell";
@@ -95,7 +95,7 @@ export default async function FinishPage({
     firstBooking ? Promise.all([
       smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio)),
       readClientAvailability(admin, studio.id),
-    ]).then(([wording, scope]) => bookingSmsOffer(wording, scope)) : Promise.resolve(null),
+    ]).then(([wording, scope]) => readBookingSmsOffer(admin, studio.id, wording, scope)) : Promise.resolve(null),
   ]);
   if (!quote.ok) throw new Error("portal_finish_service_read_failed");
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");

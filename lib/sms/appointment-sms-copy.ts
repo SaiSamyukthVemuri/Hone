@@ -11,6 +11,11 @@ import {
 export const APPOINTMENT_SMS_CONSENT_VERSION = "appointment_sms_consent_v4";
 export const APPOINTMENT_SMS_CONSENT_VERSION_V2 = "appointment_sms_consent_v2";
 
+export function pilotConsentMask(version: string): number | null {
+  const mask = typeof version === "string" && /^appointment_sms_pilot_v1_([1-7])$/.exec(version);
+  return mask ? Number(mask[1]) : null;
+}
+
 export const APPOINTMENT_SMS_CONSENT_VERSION_FIELD = "sms_consent_version";
 
 export const APPOINTMENT_SMS_CONSENT_VERSION_V1 = "appointment_sms_consent_v1";
@@ -66,12 +71,13 @@ export function appointmentSmsConsentText(studioName: string): SmsConsentText {
 
 // Security: the page sends back the sentence it showed, so a studio renamed since then is not taken as seen.
 export function smsConsentShown(text: SmsConsentText): string {
-  const shown = `${text.version} ${text.label}`;
-  return text.availability ? JSON.stringify([shown, text.availability]) : shown;
+  return text.availability
+    ? JSON.stringify([text.version, smsConsentWording(text), text.terms.href, text.terms.label])
+    : `${text.version} ${text.label}`;
 }
 
 export function smsConsentWording(text: SmsConsentText): string {
-  return [text.label, ...text.lines].join("\n");
+  return [...(text.availability ? [text.availability] : []), text.label, ...text.lines].join("\n");
 }
 
 export function appointmentSmsConsentWording(studioName: string): string {

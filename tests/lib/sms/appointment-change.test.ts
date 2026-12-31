@@ -45,7 +45,7 @@ const rpc = vi.fn();
 const admin = {
   rpc,
   from: () => ({ select: () => ({ eq: () => ({
-    maybeSingle: async () => ({ data: { sms_display_name: "Fictional studio" }, error: null }),
+    maybeSingle: async () => ({ data: { sms_display_name: "Fictional studio", sms_help_contact: "help@example.test" }, error: null }),
   }) }) }),
 } as unknown as SupabaseClient;
 const ok = (data: unknown) => ({ data, error: null });
@@ -94,6 +94,25 @@ afterEach(() => {
 });
 
 describe("independent owner switches and personal portal choice", () => {
+  it("uses the studio name only for a confirmed absent identity, never a partial or failed read", async () => {
+    const route = async (result: unknown) => {
+      const reads: string[] = [];
+      const db = { from: (table: string) => ({ select: () => ({ eq: (field: string, value: string) => ({
+        maybeSingle: async () => {
+          reads.push([table,field,value].join("."));
+          return table === "studio_sms_identities" ? result : ok({ name: "Fallback" });
+        },
+      }) }) }) } as unknown as SupabaseClient;
+      const decision = await changeRoute(db,scope.studioId,scope.phone);
+      return { name: decision?.name ?? null, reads };
+    };
+    const first = "studio_sms_identities.studio_id." + scope.studioId;
+    expect(await route(ok(null))).toEqual({ name: "Fallback", reads: [first,"studios.id." + scope.studioId] });
+    for (const result of [ok({ sms_display_name: "Partial" }), { data: null, error: { code: "08006" } }, {}]) {
+      expect(await route(result)).toEqual({ name: null, reads: [first] });
+    }
+  });
+
   it("writes only the named switch and treats an incomplete result as unavailable", async () => {
     rpc.mockResolvedValueOnce(ok({ cancellations: true, reschedules: false })).mockResolvedValueOnce(ok({ cancellations: true }));
     expect(await saveAppointmentChangeSettings(admin, scope.studioId, { cancellations: true }))

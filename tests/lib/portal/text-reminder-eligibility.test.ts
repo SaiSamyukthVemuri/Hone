@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: vi.fn() }));
 
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
-import { TEXT_NOTICES, textReminderNotice } from "@/lib/portal/text-reminder-eligibility";
+import { restrictedReminderConsent, TEXT_NOTICES, textReminderNotice } from "@/lib/portal/text-reminder-eligibility";
 
 const scope = { studioId: "studio", clientId: "client" };
 const rpc = vi.fn(async () => ({ data: "appointment_sms_consent_v2", error: null }));
@@ -43,6 +43,19 @@ describe("portal text reminder eligibility", () => {
     expect(await textReminderNotice(admin, { ...consented, sms_consent_at: null }, scope)).toBe(TEXT_NOTICES.unverified);
     expect(await textReminderNotice(admin, { ...consented, phone: null }, scope)).toBe(TEXT_NOTICES.unverified);
     expect(lookupPhoneWideSuppression).not.toHaveBeenCalled();
+  });
+
+  it("only credits the agreed interval, including during STOP, with a single phone check", async () => {
+    const lookup = vi.mocked(lookupPhoneWideSuppression);
+    lookup.mockResolvedValueOnce({ ok: true, suppressed: false } as never).mockResolvedValueOnce({ ok: true, suppressed: true } as never);
+    rpc.mockResolvedValueOnce({ data: "appointment_sms_pilot_v1_2", error: null })
+      .mockResolvedValueOnce({ data: "appointment_sms_pilot_v1_2", error: null });
+    expect(await restrictedReminderConsent(admin, consented, scope)).toEqual({ sms_24h: true, sms_2h: false, notice: "" });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    rpc.mockResolvedValueOnce({ data: "appointment_sms_pilot_v1_4", error: null })
+      .mockResolvedValueOnce({ data: "appointment_sms_pilot_v1_4", error: null });
+    expect(await restrictedReminderConsent(admin, consented, scope)).toEqual({ sms_24h: false, sms_2h: true, notice: TEXT_NOTICES.stopped });
+    expect(lookup).toHaveBeenCalledTimes(2);
   });
 
   it("reports STOP and an unreadable suppression state", async () => {

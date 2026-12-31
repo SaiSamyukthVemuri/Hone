@@ -40,12 +40,13 @@ import {
   recordSmsStopHolds,
 } from "@/lib/sms/consent-ledger-store";
 import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } from "@/lib/sms/consent-ledger";
-import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { isSmsDestinationInScope, normalizePhoneForSms } from "@/lib/sms/phone";
+import { smsDestinationScope } from "@/lib/sms/studio-sender";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { sharedNumberStaysSilent } from "@/lib/sms/shared-number-hold";
 import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
-import { sendingOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
+import { isSharedNumber, sendingOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
 import { wordForAccount } from "@/lib/sms/inbound-word";
 import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
@@ -227,6 +228,9 @@ export async function POST(req: Request): Promise<Response> {
       return twimlResponse(EMPTY_TWIML);
     }
     if (ignored || signed.result === "ignored") return twimlResponse(EMPTY_TWIML);
+    const destination = normalizePhoneForSms(from);
+    const scope = smsDestinationScope({ source: isSharedNumber(receiver) ? "shared" : "studio" });
+    if (!destination || !isSmsDestinationInScope(destination, scope)) return twimlResponse(EMPTY_TWIML);
     if (recorded === "noop" && sharedNumberStaysSilent(to)) {
       logEvent("twilio_inbound_start_shared_noop", { messageSid });
       return twimlResponse(EMPTY_TWIML);

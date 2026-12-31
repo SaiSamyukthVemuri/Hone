@@ -413,10 +413,10 @@ describe("a 30034 on the status callback stops every later text to that destinat
   it("the sender and destination are noted on the ledger row before the provider is called", async () => {
     await send24hReminderSmsToClient(reminder(US_TO));
     expect(rpcsAtProviderCall).toHaveLength(1);
-    expect(rpcsAtProviderCall[0].slice(-11)).toEqual([
+    expect(rpcsAtProviderCall[0].slice(-12)).toEqual([
       "begin_appointment_sms_message", "note_sms_send_destination", "sms_send_permission_facts",
       "studio_sms_pause_state", "sms_client_consent_version", "appointment_reminder_claim_is_current",
-      "sms_destination_blocked", "sms_send_permission_facts", "studio_sms_pause_state",
+      "sms_destination_blocked", "(sender resolved)", "sms_send_permission_facts", "studio_sms_pause_state",
       "sms_client_consent_version", "begin_appointment_reminder_handoff",
     ]);
     expect(db.ledger.get(lastRow())?.noted).toEqual({ sender: SENDER, to: US_TO });
@@ -438,6 +438,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
         "sms_client_consent_version",
         "appointment_reminder_claim_is_current",
         "sms_destination_blocked",
+        "(sender resolved)",
         "sms_send_permission_facts",
         "studio_sms_pause_state",
         "sms_client_consent_version",

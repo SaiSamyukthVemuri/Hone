@@ -99,7 +99,8 @@ export function fakeAdmin(rows: RequestRows = { client: client() }) {
         writes.push(args);
         if (!context || args.p_revision !== context.revision) return ok(0);
         const count = rows.written ?? 2;
-        if (count === 2) rows.context = null;
+        const onePurpose = /^appointment_sms_pilot_v1_[1246]$/.test(String(args.p_wording_version));
+        if (count === (onePurpose ? 1 : 2)) rows.context = null;
         return ok(count);
       }
       throw new Error("Unexpected RPC");

@@ -1,9 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveHelpReplyStudio } from "./help-reply-studio";
-import { normalizePhoneForSms } from "./phone";
+import { isSmsDestinationInScope, normalizePhoneForSms } from "./phone";
 import { lookupPhoneWideSuppression } from "./phone-suppression-lookup";
-import { resolveStudioSmsSender } from "./studio-sender";
+import { resolveStudioSmsSender, smsDestinationScope } from "./studio-sender";
 import { waitlistTextChoiceReader } from "./waitlist-reconsent-store";
 import { readStudioSettings } from "@/lib/studio/settings";
 import { invitationEvidence } from "@/lib/waitlist/delivery/text-choice";
@@ -40,7 +40,7 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
     if (matches.some((row) => row.studio_id !== studioId)) return { ok: false };
     const sender = await resolveStudioSmsSender(admin, studioId);
     if (!sender.ok) return sender.reason === "read_failed" ? { ok: false } : NOTHING;
-    if (sender.senderE164 !== to) return NOTHING;
+    if (sender.senderE164 !== to || !isSmsDestinationInScope(e164, smsDestinationScope(sender))) return NOTHING;
 
     const entries = matches
       .filter((row) => waitlistSmsEligibilitySkip(row) === null)

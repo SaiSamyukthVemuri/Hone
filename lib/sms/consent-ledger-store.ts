@@ -1,14 +1,15 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
-import { normalizePhoneForSms } from "./phone";
+import { isSmsDestinationInScope, normalizePhoneForSms } from "./phone";
 import { ACCOUNT_SID } from "./provider/types";
 import { isSharedNumber, type TwilioAccount } from "./twilio-account";
+import { pilotConsentMask } from "./appointment-sms-copy";
 import { checkCurrentConsent } from "./current-consent";
 import { ledgerPhoneMode } from "./phone-hash";
 import { passesConsentGate, type ConsentGateInput } from "./consent-gate";
 import { sharedNumberStaysSilent, stopSender } from "./shared-number-hold";
-import { resolveStudioSmsSender } from "./studio-sender";
+import { resolveStudioSmsSender, smsDestinationScope } from "./studio-sender";
 import { rpcAcrossStackSignatures, smsStackObjectAbsent } from "./stack-objects";
 import {
   rowStopStands,
@@ -96,7 +97,7 @@ export async function checkAppointmentSmsPermission(
         sender: input.sender === undefined ? null : input.sender,
         rowStopAt: input.rowStopAt ?? null,
       });
-  const verdict = aggregate.ok ? await checkCurrentConsent(admin, input, purpose) : aggregate;
+  const verdict = aggregate.ok ? await checkCurrentConsent(admin, input, purpose, input.smsType) : aggregate;
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
   if (!verdict.ok) console.log(JSON.stringify({ event: "sms_send_permission_skip", reason: verdict.reason, ...line }));
   return verdict;
@@ -201,6 +202,16 @@ export async function recordSmsConsent(
     source: "public_booking" | "practitioner_requested";
   },
 ): Promise<{ ok: true; rows: number } | { ok: false; code: string | null; notApplied?: true }> {
+  const pilot = input.wordingVersion.startsWith("appointment_sms_pilot");
+  if (pilot) {
+    const mask = pilotConsentMask(input.wordingVersion);
+    if (!mask || input.source !== "public_booking" ||
+        Boolean(mask & 1) !== input.purposes.includes("appointment_confirmations") ||
+        Boolean(mask & 6) !== input.purposes.includes("appointment_reminders") ||
+        input.purposes.length !== Number(Boolean(mask & 1)) + Number(Boolean(mask & 6))) {
+      return { ok: false, code: null };
+    }
+  }
   const before0426 = {
     p_studio_id: input.studioId,
     p_client_id: input.clientId,
@@ -210,11 +221,12 @@ export async function recordSmsConsent(
     p_wording_version: input.wordingVersion,
   };
   // Security: only a booking may step down to 0409's form, which can only write source public_booking.
-  const signatures = input.source === "public_booking" ? [{ ...before0426, p_source: input.source }, before0426] : [{ ...before0426, p_source: input.source }];
+  const signatures = !pilot && input.source === "public_booking" ? [{ ...before0426, p_source: input.source }, before0426] : [{ ...before0426, p_source: input.source }];
   const r = await rpcAcrossStackSignatures(admin, "record_sms_consent", signatures);
   if (!r.ok) {
-    return r.notApplied && input.source === "public_booking" ? { ok: false, code: r.code, notApplied: true } : { ok: false, code: r.code };
+    return !pilot && r.notApplied && input.source === "public_booking" ? { ok: false, code: r.code, notApplied: true } : { ok: false, code: r.code };
   }
+  if (pilot && r.data !== input.purposes.length) return { ok: false, code: null };
   return { ok: true, rows: typeof r.data === "number" ? r.data : 0 };
 }
 
@@ -320,7 +332,8 @@ export async function readTextingResumes(
       if (!sendsFromThisNumber.has(row.studio_id)) {
         const resolved = await resolveStudioSmsSender(admin, row.studio_id);
         if (!resolved.ok && resolved.reason !== "no_active_sender") return { ok: false };
-        sendsFromThisNumber.set(row.studio_id, resolved.ok && resolved.senderE164 === sender);
+        sendsFromThisNumber.set(row.studio_id, resolved.ok && resolved.senderE164 === sender
+          && isSmsDestinationInScope(e164, smsDestinationScope(resolved)));
       }
       if (!sendsFromThisNumber.get(row.studio_id)) continue;
       let studio = switches.get(row.studio_id);
@@ -339,7 +352,7 @@ export async function readTextingResumes(
         }, smsType }).ok) continue;
         const purpose = purposeForSmsType(smsType);
         if (!resumes && appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
-          const bound = await checkCurrentConsent(admin, { studioId: row.studio_id, phone: e164, clientId: row.id }, purpose);
+          const bound = await checkCurrentConsent(admin, { studioId: row.studio_id, phone: e164, clientId: row.id }, purpose, smsType);
           if (!bound.ok && bound.reason === "permission_read_failed") return { ok: false };
           if (bound.ok) resumes = true;
         }
