@@ -83,10 +83,13 @@ export default async function SubscriptionPage({ searchParams }: {
   const terminal = billing.status === "canceled";
   const freeAgain = terminal && (await readOwnerAgreement(studio.id).catch(() => null)) !== null;
   const freeNotice = freeAgain ? await readFreeAccessNotice(studio.id) : null;
-  const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
-    soloImpact, monthly: profile?.monthly ?? undefined };
   const plan = PLANS[billing.plan];
   const monthly = profile?.monthly ?? undefined;
+  const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
+    soloImpact, monthly };
+  const rate = monthly === undefined
+    ? terminal ? "Previous rate unavailable" : "Rate unavailable"
+    : (terminal ? "Previous rate: " : "") + planPriceLabel(plan.key, monthly);
   const state = states[billing.status];
   const query = await searchParams;
   const unsaved = query.error === "unsaved";
@@ -125,7 +128,7 @@ export default async function SubscriptionPage({ searchParams }: {
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-xl font-semibold text-on-accent" aria-hidden="true">H</span>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold tracking-tight">{terminal ? "Former " : ""}{plan.label} plan</h3><StatusPill tone={state.tone}>{state.label}</StatusPill></div>
-            <p className="text-sm font-medium">{terminal && "Previous rate: "}{planPriceLabel(plan.key, monthly)}</p>
+            <p className="text-sm font-medium">{rate}</p>
             {endsOn ? null : !terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>

@@ -31,6 +31,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
   }, []);
   const title = useId();
   const cancel = kind === "cancel";
+  const currentRate = monthly === undefined ? "Rate unavailable" : planPriceLabel(current, monthly);
   const downgrading = !cancel && current === "studio" && selected === "solo";
   const affectsTeam = downgrading && soloImpact && (soloImpact.members.length > 0 || soloImpact.invitations.length > 0);
   const changing = !cancel && selected !== current;
@@ -52,7 +53,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
             {PLAN_KEYS.map(key => {
               return <label key={key} className={'flex items-start gap-3 rounded-lg border p-3 ' + (selected === key ? 'border-fg bg-surface-sunken' : 'border-line')}>
                 <input className="mt-1" name="target" value={key} type="radio" checked={selected === key} onChange={() => setSelected(key)}/>
-                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && ", current"}</strong><span>{planPriceLabel(key, key === current ? monthly : undefined)}</span></span>
+                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && ", current"}</strong><span>{key === current ? currentRate : planPriceLabel(key)}</span></span>
                 <span className="mt-1 block text-fg-muted">{teamAllowance(key)}</span>
                 </span>
               </label>;

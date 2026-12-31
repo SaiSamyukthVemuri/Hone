@@ -16,6 +16,9 @@ const method = { type: "card", customer: "cus_1", livemode: false,
   card: { brand: "visa", last4: "4242", exp_month: 3, exp_year: 2030 } };
 const sub = { id: "sub_1", customer: "cus_1", livemode: false, default_payment_method: method,
   status: "active", items: { data: [{ current_period_end: 1900000000 }] }, collection_method: "charge_automatically" };
+const monthlyItem = { current_period_end: 1900000000, quantity: 1, price: {
+  unit_amount: 3900, currency: "usd", livemode: false, type: "recurring", recurring: { interval: "month", interval_count: 1 },
+} };
 const invoice = { id: "in_1", customer: "cus_1", livemode: false, parent: { subscription_details: { subscription: "sub_1" } },
   currency: "usd", total: 4900, total_taxes: [], pre_payment_credit_notes_amount: 0, post_payment_credit_notes_amount: 0, amount_remaining: 0, status: "paid", created: 1800000000, effective_at: null,
   invoice_pdf: "https://pay.stripe.com/invoice/demo/pdf", hosted_invoice_url: "https://invoice.stripe.com/i/demo" };
@@ -41,11 +44,41 @@ describe("owner billing overview", () => {
   });
   it("says what the subscription really costs, and nothing when it has more than one item", async () => {
     const getSub = vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve);
-    const item = { current_period_end: 1900000000, price: { unit_amount: 3900 } };
-    getSub.mockResolvedValue({ ...sub, items: { data: [item] } });
+    getSub.mockResolvedValue({ ...sub, items: { data: [monthlyItem], has_more: false } });
     expect(await profile()).toMatchObject({ monthly: 3900 });
-    getSub.mockResolvedValue({ ...sub, items: { data: [item, item] } });
+    getSub.mockResolvedValue({ ...sub, items: { data: [monthlyItem, monthlyItem], has_more: false } });
     expect(await profile()).toMatchObject({ monthly: null });
+  });
+  it.each([
+    ["annual price", { recurring: { interval: "year", interval_count: 1 } }],
+    ["quarterly price", { recurring: { interval: "month", interval_count: 3 } }],
+    ["unknown cadence", { recurring: null }],
+    ["CAD price", { currency: "cad" }],
+    ["other mode", { livemode: true }],
+    ["missing amount", { unit_amount: null }],
+    ["zero amount", { unit_amount: 0 }],
+    ["fractional cent", { unit_amount: 3950.5 }],
+    ["negative amount", { unit_amount: -1 }],
+  ] as const)("keeps card and renewal details without presenting a monthly rate for a %s", async (_, patch) => {
+    const item = { ...monthlyItem, price: { ...monthlyItem.price, ...patch } };
+    vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve).mockResolvedValue({
+      ...sub, items: { data: [item], has_more: false },
+    });
+    expect(await profile()).toMatchObject({ monthly: null, renews: 1900000000, card: { last4: "4242" } });
+  });
+  it.each([
+    { data: [{ ...monthlyItem, quantity: 2 }], has_more: false },
+    { data: [{ ...monthlyItem, quantity: undefined }], has_more: false },
+    { data: [monthlyItem], has_more: true },
+  ])("requires a complete single-unit subscription for a monthly rate ($#)", async items => {
+    vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve).mockResolvedValue({ ...sub, items });
+    expect(await profile()).toMatchObject({ monthly: null, hasMethod: true });
+  });
+  it("does not show the default USD price when the subscription uses a different currency", async () => {
+    vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve).mockResolvedValue({
+      ...sub, currency: "cad", items: { data: [monthlyItem], has_more: false },
+    });
+    expect(await profile()).toMatchObject({ monthly: null, hasMethod: true });
   });
   it("rejects mismatched profile ownership or live data", async () => {
     const getSub = vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve);
@@ -97,7 +130,8 @@ describe("owner billing overview", () => {
       expect(html).not.toContain("synthetic read failure");
     });
 
-  it.each([[4900, "succeeded", 4900], [900, "succeeded", 900], [4900, "pending", 0], [4900, "failed", 0]] as const)(
+  it.each([[4900, "succeeded", 4900], [900, "succeeded", 900], [4900, "pending", 0], [4900, "failed", 0],
+    [-1, "succeeded", null], [500.5, "succeeded", null]] as const)(
     "displays only completed refunds (%i %s)", async (amount, status, expected) => {
       const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
         amount_paid: 4900, status: "paid", currency: "usd", livemode: false };
@@ -134,6 +168,79 @@ describe("owner billing overview", () => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice, total: 5537, total_taxes: [{ amount: 245 }, { amount: 392 }],
       pre_payment_credit_notes_amount: 100, post_payment_credit_notes_amount: 5437 }], has_more: false });
     expect((await readBillingInvoices(stripe, customer.id, sub.id, false)).rows[0]).toMatchObject({ total: 5537, tax: 637, credited: 5537 });
+  });
+
+  it("reconciles balance credit and two completed refunds on a former subscription with the original amount paid", async () => {
+    const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
+      amount_paid: 3900, status: "paid", currency: "usd", livemode: false };
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      parent: { subscription_details: { subscription: "sub_ended" } }, starting_balance: -1200, ending_balance: -200,
+      amount_paid: 3900, payments: { data: [payment], has_more: false } }], has_more: false });
+    const refund = { payment_intent: "pi_1", currency: "usd", status: "succeeded" };
+    vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({ has_more: false, data: [
+      { ...refund, amount: 900 }, { ...refund, amount: 3000 }, { ...refund, amount: 100, status: "failed" },
+    ] });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    expect(initial.rows[0]).toMatchObject({ former: true, total: 4900, credited: 0, amountPaid: 3900, refunded: 3900 });
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    for (const text of ["$49.00 USD", "Account credit used: $10.00 USD", "Amount paid: $39.00 USD", "$39.00 USD refunded", ">Refunded<"]) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toContain("$12.00 USD");
+    expect(html).not.toContain("$2.00 USD");
+  });
+
+  it.each([
+    { start: -4900, paid: 0, before: 0, after: 0, balance: "Account credit used: $49.00 USD", payment: "Amount paid: $0.00 USD" },
+    { start: 600, paid: 5500, before: 0, after: 0, balance: "Earlier balance: $6.00 USD", payment: "Amount paid: $55.00 USD" },
+    { start: -500, paid: 4100, before: 300, after: 100, balance: "Account credit used: $5.00 USD", payment: "Amount paid: $41.00 USD" },
+  ])("distinguishes a $start balance from notes and the $paid payment", async ({ start, paid, before, after, balance, payment }) => {
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      starting_balance: start, ending_balance: 0, amount_paid: paid, pre_payment_credit_notes_amount: before,
+      post_payment_credit_notes_amount: after }], has_more: false });
+    const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockRejectedValue(new Error("unexpected lookup"));
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain(balance);
+    expect(html).toContain(payment);
+    if (before + after > 0) expect(html).toContain("$4.00 USD credited");
+    else expect(html).not.toContain("USD credited");
+    if (paid === 0) expect(html).not.toContain("Refund status unavailable");
+    else expect(html).toContain("Refund status unavailable");
+    expect(html).not.toContain(">Refunded<");
+    expect(refunds).not.toHaveBeenCalled();
+  });
+
+  it.each([null, -400, 0.1])("omits unverified balance adjustments when ending balance is %s", async ending => {
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      starting_balance: -1000, ending_balance: ending, amount_paid: 3900 }], has_more: false });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain("Amount paid: $39.00 USD");
+    expect(html).not.toMatch(/Account credit used|Earlier balance/);
+    expect(html).toContain("Download PDF");
+  });
+
+  it("keeps the document and known total when the paid amount is invalid", async () => {
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      starting_balance: -5000, ending_balance: 0, amount_paid: -100 }], has_more: false });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain("$49.00 USD");
+    expect(html).toContain("Refund status unavailable");
+    expect(html).not.toMatch(/Amount paid|Account credit used|>Refunded</);
+    expect(html).toContain("Download PDF");
+  });
+
+  it.each([{ total: null }, { currency: null }])("preserves invoice actions without formatting a missing total or currency ($#)", async patch => {
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      ...patch, status: "open", amount_remaining: 4900 }], has_more: false });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain("Amount unavailable");
+    expect(html).not.toMatch(/\$|NaN/);
+    expect(html).toContain("Pay invoice");
+    expect(html).toContain("Download PDF");
   });
 
   describe("the renewal invoice that failed", () => {

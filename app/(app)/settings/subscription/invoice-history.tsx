@@ -14,13 +14,19 @@ const statuses = {
 const linkStyle = "inline-flex min-h-11 items-center text-sm font-medium underline decoration-line-strong underline-offset-4 hover:decoration-current";
 
 function Amount({ row }: { row: InvoiceRow }) {
+  if (!Number.isSafeInteger(row.total) || !/^[a-z]{3}$/.test(row.currency)) return <span>Amount unavailable</span>;
   const money = (cents: number) => subscriptionMoney(cents, row.currency);
   return <>
     <span className="block text-fg">{money(row.total)}</span>
-    {row.tax > 0 && <span className="block text-xs text-fg-muted">{money(row.total - row.tax)} plus {money(row.tax)} tax</span>}
+    {Number.isSafeInteger(row.tax) && row.tax > 0 && <span className="block text-xs text-fg-muted">{money(row.total - row.tax)} plus {money(row.tax)} tax</span>}
+    {row.balanceApplied !== undefined && <span className="block text-xs text-fg-muted">
+      {row.balanceApplied > 0 ? "Account credit used: " : "Earlier balance: "}{money(Math.abs(row.balanceApplied))}
+    </span>}
+    {row.amountPaid !== undefined && row.amountPaid !== row.total &&
+      <span className="block text-xs text-fg-muted">Amount paid: {money(row.amountPaid)}</span>}
     {row.refunded === null && <span className="block text-xs text-fg-muted">Refund status unavailable</span>}
     {typeof row.refunded === "number" && row.refunded > 0 && <span className="block text-xs text-fg-muted">{money(row.refunded)} refunded</span>}
-    {row.credited > 0 && <span className="block text-xs text-fg-muted">{money(row.credited)} credited</span>}
+    {Number.isSafeInteger(row.credited) && row.credited > 0 && <span className="block text-xs text-fg-muted">{money(row.credited)} credited</span>}
   </>;
 }
 

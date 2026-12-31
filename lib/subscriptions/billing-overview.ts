@@ -7,6 +7,7 @@ export type InvoiceRow = {
   total: number;
   tax: number;
   credited: number;
+  balanceApplied?: number;
   amountPaid?: number;
   refunded?: number | null;
   currency: string;
@@ -45,6 +46,17 @@ function amountDue(invoice: Stripe.Invoice): AmountDue {
   return { amount: invoice.amount_remaining, currency: invoice.currency, nextAttempt: invoice.next_payment_attempt ?? null };
 }
 
+function monthlyRate(sub: Stripe.Subscription): number | null {
+  const { data, has_more } = sub.items;
+  if (has_more !== false || data.length !== 1 || data[0]?.quantity !== 1) return null;
+  const price = data[0].price;
+  if (price?.type !== "recurring" || price.livemode !== sub.livemode || price.currency !== "usd" ||
+      (sub.currency !== undefined && sub.currency !== price.currency) ||
+      price.recurring?.interval !== "month" || price.recurring.interval_count !== 1) return null;
+  const amount = price.unit_amount;
+  return amount !== null && Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+}
+
 export async function readBillingProfile(stripe: Stripe, customerId: string, subscriptionId: string, live: boolean) {
   const [customer, sub] = await Promise.all([
     stripe.customers.retrieve(customerId, { expand: ["invoice_settings.default_payment_method", "tax_ids"] }),
@@ -73,7 +85,15 @@ export async function readBillingProfile(stripe: Stripe, customerId: string, sub
     if (ref(tax.customer) !== customerId || tax.livemode !== live) throw new Error("Unexpected tax ID");
     return { type: tax.type.toUpperCase().replaceAll("_", " "), last4: tax.value.slice(-4) };
   });
-  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null, monthly: sub.items.data.length === 1 ? item?.price?.unit_amount ?? null : null };
+  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null, monthly: monthlyRate(sub) };
+}
+
+function appliedBalance(invoice: Stripe.Invoice): number | undefined {
+  const { starting_balance: start, ending_balance: end, pre_payment_credit_notes_amount: notes, amount_paid: paid, total } = invoice;
+  if (end == null || ![start, end, notes, total].every(Number.isSafeInteger) || notes < 0) return;
+  if (end < Math.min(0, start) || end > Math.max(0, start)) return;
+  const applied = end - start;
+  if (applied !== 0 && Number.isSafeInteger(paid + applied) && paid + applied + notes === total) return applied;
 }
 
 // Constraint: a Stripe customer belongs to one studio, also after a restart (0387).
@@ -91,7 +111,9 @@ async function invoiceRefund(stripe: Stripe, invoice: Stripe.Invoice): Promise<n
   let total = 0;
   for (const refund of refunds.data) {
     if (ref(refund.payment_intent) !== intent || refund.currency !== invoice.currency) return null;
-    if (refund.status === "succeeded") total += refund.amount;
+    if (refund.status !== "succeeded") continue;
+    if (!Number.isSafeInteger(refund.amount) || refund.amount <= 0) return null;
+    total += refund.amount;
   }
   return total <= invoice.amount_paid ? total : null;
 }
@@ -116,10 +138,13 @@ export async function readBillingInvoices(stripe: Stripe, customer: string, subs
   await Promise.all(rows.map(async row => {
     if (row.status !== "paid") return;
     const invoice = list.data.find(item => item.id === row.id);
-    if (invoice && invoice.amount_paid > 0) {
-      row.amountPaid = invoice.amount_paid;
-      row.refunded = await invoiceRefund(stripe, invoice).catch(() => null);
+    if (!invoice || !Number.isSafeInteger(invoice.amount_paid) || invoice.amount_paid < 0) {
+      row.refunded = null;
+      return;
     }
+    row.amountPaid = invoice.amount_paid;
+    row.balanceApplied = appliedBalance(invoice);
+    if (row.amountPaid > 0) row.refunded = await invoiceRefund(stripe, invoice).catch(() => null);
   }));
   return { rows, next: list.has_more ? list.data.at(-1)?.id ?? null : null };
 }
