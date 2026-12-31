@@ -3,6 +3,9 @@ import { candidateRows, pagedSource, type PagedSource } from "@/tests/lib/sms/he
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
 const h: {
+  shortStop: boolean;
+  shortStopCalls: number;
+  stopStateReads: number;
   clients: Row[];
   prospects: Row[];
   clientSource: PagedSource;
@@ -19,6 +22,7 @@ const h: {
   failProspectScan: boolean;
   failProspectSuppress: boolean;
 } = {
+  shortStop: false, shortStopCalls: 0, stopStateReads: 0,
   clients: [], prospects: [],
   clientSource: pagedSource(() => []), prospectSource: pagedSource(() => []),
   clientPageFail: null, prospectPageFail: null,
@@ -59,6 +63,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc(fn: string, args?: Record<string, unknown>) {
       if (fn === "record_signed_sms_keyword") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_kind, p_phone) in the schema cache", hint: null } });
+      if (fn === "sms_stop_event_state") h.stopStateReads++;
+      // Constraint: migration 0423 records the receipt but has no normalized phone for a seven-digit origin.
+      if (fn === "record_sms_keyword" && args?.p_kind === "stop" && h.shortStop) {
+        h.shortStopCalls++;
+        return Promise.resolve({ data: "nothing_to_stop", error: null }) as never;
+      }
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission) as never;
       if (fn === "waitlist_prospect_suppression_candidates") return h.prospectSource.query();
@@ -91,6 +101,9 @@ function post(body: Record<string, string>) {
 const stop = (from: string, to = "+15550001111") => post({ From: from, To: to, Body: "STOP", MessageSid: "SM1" });
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  h.shortStop = false;
+  h.shortStopCalls = 0;
+  h.stopStateReads = 0;
   h.clients = [];
   h.prospects = [];
   h.validSignature = true;
@@ -148,6 +161,23 @@ describe("the client path is unchanged", () => {
   });
 });
 describe("one human, two record types", () => {
+  it.each(["555-0123", "555 0123", "5550123"].flatMap(from => [true, false].map(shortStop => ({ from, shortStop }))))(
+    "the older ledger suppresses exact matches for $from, with nothing_to_stop $shortStop", async ({ from, shortStop }) => {
+      h.shortStop = shortStop;
+      h.clients = [P("c1", "s1", "5550123"), P("c2", "s2", "+16045550123")];
+      h.prospects = [P("e1", "s2", "555-0123"), P("e2", "s1", "604 555 0123")];
+      const res = await stop(from);
+      expect(res.status).toBe(200);
+      expect(h.shortStopCalls).toBe(shortStop ? 1 : 0);
+      expect(h.stopStateReads).toBe(shortStop ? 0 : 1);
+      expect(await res.text()).not.toContain("<Message>");
+      expect(h.clientUpdates).toEqual([{ id: "c1" }]);
+      expect(h.suppressCalls.map(call => call.ids)).toEqual([["e1"]]);
+      expect(h.audits.map(a => [a.studio_id, a.entity_id]).sort()).toEqual([["s1", "c1"], ["s2", "e1"]]);
+      expect(h.audits.every(record => record.metadata.suppression_scope === "phone_wide")).toBe(true);
+      expect(JSON.stringify(h.audits)).not.toContain("0123");
+    },
+  );
   it("the same phone as client AND prospect suppresses BOTH", async () => {
     h.clients = [P("c1", "s1", "647 555 1234")];
     h.prospects = [P("e1", "s1", "(647) 555-1234")];
