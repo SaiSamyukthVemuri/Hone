@@ -96,6 +96,20 @@ it("ignores another submit while a link or code request is pending", async () =>
   expect(button("Sign in")!.disabled).toBe(false);
 });
 
+// A tab left open across a deploy fails with a message no connection check recognises.
+it.each(["Send magic link", "Continue with Google", "Sign in"])("lets someone try again after %s fails for an unrecognised reason", async (name) => {
+  await fillLogin(true);
+  if (name === "Sign in") {
+    await submit();
+    type(field("#login-code")!, "12345678");
+  }
+  const failure = new Error('Server Action "abc" was not found on the server.');
+  for (const request of [h.send, h.verify, h.google]) request.mockRejectedValue(failure);
+  await press(name);
+  expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/couldn.t reach Hone/i);
+  expect(button(name)!.disabled).toBe(false);
+});
+
 describe("after the email is sent, code entry on", () => {
   it("offers the code beside the link, with the address kept", async () => {
     await askForEmail(true);

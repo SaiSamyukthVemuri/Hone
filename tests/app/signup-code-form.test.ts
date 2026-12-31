@@ -223,6 +223,19 @@ it("keeps the submitted address and code stable until the request settles, then 
   }
 });
 
+it("says so when a request fails for a reason no connection check recognises", async () => {
+  const f = await mount({ plan: "solo" });
+  try {
+    h.start.mockRejectedValueOnce(new Error('Server Action "abc" was not found on the server.'));
+    f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
+    await f.submit();
+    expect(f.host.querySelector('[role="status"]')!.textContent).toMatch(/couldn.t reach Hone/i);
+    expect(f.button("Send me a code")!.disabled).toBe(false);
+  } finally {
+    f.done();
+  }
+});
+
 it("says that an expired or used link needs a new code", async () => {
   const f = await mount({ plan: null, mode: "start", linkRefused: true });
   try {

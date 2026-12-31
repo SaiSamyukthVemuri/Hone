@@ -70,7 +70,9 @@ it.each([
     await act(async () => button(/^10:00 AM$/).click());
     await act(async () => submit.click());
     expect(action).toHaveBeenCalledTimes(2);
-    expect(alert?.textContent).toBe("Synthetic refusal");
+    expect(alert?.textContent).toContain("Synthetic refusal");
+    if (stepsFirst) expect(alert?.textContent).toBe("Synthetic refusal");
+    else expect(alert?.textContent).toMatch(/earlier attempt may have gone through.*before choosing another time/i);
     const payload = (index: number) => Array.from((action.mock.calls[index]![0] as FormData).entries());
     expect(payload(1)).toEqual(payload(0));
   } finally {

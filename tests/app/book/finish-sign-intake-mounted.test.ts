@@ -446,6 +446,9 @@ it("requires fresh agreement to changed forms after a lost response and keeps ot
     await click(findButton("Sign & confirm booking"));
     expect(calls.finish).toHaveBeenCalledTimes(2);
     expect((calls.finish.mock.calls[1][0] as FormData).getAll("template")).toEqual(["t1:h2", "t2:unchanged"]);
+    const refusal = host.querySelector('[role="alert"]')!.textContent;
+    expect(refusal).toContain("Not available");
+    expect(refusal).toMatch(/earlier attempt may have gone through.*before choosing another time/i);
   } finally {
     await act(async () => root.unmount());
     host.remove();
