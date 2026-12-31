@@ -5,6 +5,7 @@ import {
   verifyWaitlistReconsentToken,
   WAITLIST_RECONSENT_TTL_DAYS,
 } from "@/lib/sms/waitlist-reconsent-token";
+import { appointmentSmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
 import { SMS_HASH_TEST_ENV } from "@/tests/stubs/sms-hash-test-env";
 const STUDIO = "22222222-2222-4222-8222-222222222222";
@@ -56,7 +57,10 @@ describe("the waitlist re-consent token", () => {
     expect(verifyWaitlistReconsentToken(`${p}.${changedSignature}`, NOW)).toEqual({ ok: false, error: "bad_signature" });
     expect(verifyWaitlistReconsentToken(`${p}x.${s}`, NOW).ok).toBe(false);
     for (const junk of ["", ".", "a.b.c", "nonsense"]) expect(verifyWaitlistReconsentToken(junk, NOW).ok).toBe(false);
-    const renewal = generateSmsConsentRequestToken({ studioId: STUDIO, clientId: ENTRY, phoneE164: "+16045550199", issuedAt: NOW });
+    const renewal = generateSmsConsentRequestToken({
+      studioId: STUDIO, clientId: ENTRY, phoneE164: "+16045550199", issuedAt: NOW,
+      revision: ENTRY, requesterId: STUDIO, email: "fiction@example.test", sender: "+16045550100", wording: appointmentSmsConsentText("Example"),
+    });
     expect(verifyWaitlistReconsentToken(renewal, NOW).ok).toBe(false);
   });
 });

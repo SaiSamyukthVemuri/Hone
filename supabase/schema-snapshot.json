@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 410,
-    "last": "0730_sms_stop_copy_origin.sql",
-    "sha256": "59fe0ab2b66111aa22009b76d9bea381374348171e698f8ee21ac96ef7c59ec6"
+    "count": 411,
+    "last": "0731_personal_sms_renewal.sql",
+    "sha256": "292cc51401271416deb4f624817ded75ba5f1a43ba8136d572dd495e695bac03"
   },
   "public": {
     "tables": [
@@ -145,6 +145,7 @@
       "sms_legacy_stop_attribution",
       "sms_outbound_messages",
       "sms_platform_numbers",
+      "sms_renewal_revisions",
       "sms_send_destinations",
       "sms_shared_stop_carries",
       "sms_stop_holds",
@@ -625,6 +626,7 @@
       "imported_treatment_memory_audit_row",
       "initialize_studio_payment_jurisdiction_from_history",
       "initialize_studio_payment_jurisdiction_from_history_v2",
+      "invalidate_sms_renewal_on_contact_change",
       "invalidate_waitlist_invitation_proof",
       "is_studio_member",
       "is_studio_owner",
@@ -706,6 +708,7 @@
       "owner_delivery_concerns",
       "owner_delivery_incidents",
       "owner_front_desk_summary",
+      "owner_sms_renewals",
       "park_studio_sms_toll_free_for_verification",
       "payment_charge_attempts_calc_basis_immutable",
       "payment_charge_attempts_claimed_at_guard",
@@ -891,6 +894,7 @@
       "remove_client_id_photo",
       "remove_new_client_waitlist_entry",
       "remove_platform_rollout_studio",
+      "renew_appointment_sms_consent",
       "renew_studio_sms_lease",
       "reopen_session_chart",
       "reorder_studio_service",
@@ -935,6 +939,7 @@
       "revert_appointment_outcome",
       "revise_studio_offer",
       "revoke_waitlist_preference_grant",
+      "rotate_sms_renewal_revision",
       "run_waitlist_retention_cleanup",
       "sale_tax_columns_guard",
       "sale_tax_lines_guard",
@@ -1033,6 +1038,8 @@
       "sms_outbound_messages_server_timestamps",
       "sms_phone_hash_set",
       "sms_platform_numbers_guard",
+      "sms_renewal_agreement",
+      "sms_renewal_context",
       "sms_send_permission_facts",
       "sms_stop_event_state",
       "sms_stop_holds_guard",

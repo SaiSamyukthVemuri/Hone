@@ -32,7 +32,7 @@ export const SMS_TERMS_PATH = "/sms-terms";
 
 export const WAITLIST_SMS_FREQUENCY = "usually one text when you join and one for each invitation to book";
 export const APPOINTMENT_SMS_AUDIENCE =
-  "Appointment texts go to clients who opted in on that studio's booking form or on a consent page the studio sent them by email; they then cover that client's appointments at that studio, including ones the studio books for them.";
+  "Clients can agree to appointment texts on the studio's booking form. They can renew their agreement in the client portal or on a consent page the studio sends by email. This covers their appointments at that studio, including ones the studio books for them.";
 export const WAITLIST_SMS_AUDIENCE =
   "Waitlist texts are sent only to people who agreed themselves, on the studio's waitlist form or, where a studio's waitlist emails offer it, on the page they link to. " +
   "A consent a studio records on someone's behalf is not enough on its own.";

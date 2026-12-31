@@ -991,6 +991,21 @@ describe("START reply (owner decision, 7 Dec 2026): it says exactly what the STA
     expect(h.calls).not.toContain("rpc:waitlist_sms_texts_agreement_sender");
     expect(h.waitlistDetailQueries).toEqual([]);
   });
+  it("START cannot date a staff entry's earlier code agreement after the STOP it just restored", async () => {
+    h.waitlistRows = [entry({ sms_consent_text_version: null, agreement_sender: TO, sms_opted_out_at: STOP_AT })];
+    const xml = await reply();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml.match(/<Message>/g)).toHaveLength(1);
+    expect(xml).not.toMatch(/\b(?:is|are) back on\b/);
+  });
+  it("an unknown wording version does not turn a staff record into a personal yes", async () => {
+    h.waitlistRows = [entry({ sms_consent_text_version: "waitlist_sms_operational_v99" })];
+    expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("a staff record cannot hide a separate versioned agreement on the same number", async () => {
+    h.waitlistRows = [entry({ sms_consent_text_version: null, agreement_sender: TO }), entry({ id: "e2" })];
+    expect(await reply()).toContain(`<Message>${startWaitlistResumedReply("Glow Studio")}</Message>`);
+  });
   it.each([{ id: null }, { studio_id: "another" }])("does not restore waitlist texts for an unbound entry %j", async (fields) => {
     h.senders.another = "+16045550999";
     h.waitlistRows = [entry(fields)];

@@ -27,8 +27,8 @@ export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/(auth)/accept-invitation/actions.ts": "the invitee is signed in but not yet a member by definition; the database RPC (not this action) is the gate: it re-derives the verified email and accepts no email, studio or role from the browser",
   "app/calendar-feed/[token]/route.ts": "anonymous token-keyed feed: the presented token is hashed and looked up, and a miss returns 404 (a hashed lookup followed by a miss check; read by Privacy in the #1399 review)",
   "app/portal/verify/[token]/actions.ts": "anonymous link verification and recovery: sign-in requires an unexpired token and an atomic claim; recovery can only mail the server-resolved recipient, with a generic reply",
-  "app/text-consent/[token]/page.tsx": "HON-93 anonymous renewal landing page: loadSmsConsentRequest verifies the signed, expiring HMAC token (verifySmsConsentRequestToken, domain-separated from the cancellation token) and that the client's number still matches before reading anything; a miss names no studio",
-  "app/text-consent/[token]/actions.ts": "HON-93 anonymous renewal submit: confirmSmsConsentRequest re-verifies the signed token and the number on file, requires the client's own ticked box and the current wording version, then writes only through service_role-only record_sms_consent; rate limited per token and IP",
+  "app/text-consent/[token]/page.tsx": "Anonymous renewal page. loadSmsConsentRequest verifies the signed expiring link before reading its studio and client. It shows a masked number only after the current contact, revision, sender and wording match.",
+  "app/text-consent/[token]/actions.ts": "Anonymous renewal submit. confirmSmsConsentRequest rechecks the signed link, contact revision and current wording after the token and IP rate check. The client must tick the box. Only the service-role renew_appointment_sms_consent command can complete this renewal.",
   "app/waitlist-texts/[token]/page.tsx": "HON-93 / 0428 anonymous re-consent landing page: loadWaitlistReconsent verifies the signed, expiring HMAC token (verifyWaitlistReconsentToken, its own domain prefix and kind) and that the entry's number still matches before reading anything; a miss, a STOP it cannot lift or a paused studio names no studio",
   "app/waitlist-texts/[token]/actions.ts": "HON-93 / 0428 anonymous re-consent steps: rate limited per token; the code request re-verifies the signed token and number and runs 0428's begin gate inside the shared Verify flow (IP and entry limits, allowlist, 0427 pause); the writes are service_role-only record_waitlist_sms_reconsent after the provider approved the code and the client ticked the box, and record_waitlist_sms_email_only; neither lifts a STOP",
   "app/portal/verify/[token]/page.tsx": "link landing page: an old token can open only its already-authenticated studio/client session; a miss offers the generic recovery screen",
@@ -106,6 +106,21 @@ describe("entry points that hold the service role, or import a file that does, c
   it("every such route/page/layout/server-action file has a listed gate call or a reasoned exception", () => {
     const ungated = swept.filter((p) => gatesIn(read(p), p).length === 0 && !(p in GATE_EXCEPTIONS)).sort();
     expect(ungated, "call a recognised gate, or list the file in GATE_EXCEPTIONS with an accepted reason").toEqual([]);
+  });
+
+  it("keeps portal SMS renewal behind the portal session gate and separate from the signed email link", () => {
+    const file = "app/portal/sms-renewal-actions.ts";
+    const source = read(file);
+    expect(swept).toContain(file);
+    expect(file in GATE_EXCEPTIONS).toBe(false);
+    expect(gatesIn(source, file)).toEqual(["portal_session"]);
+    expect(gatesIn(source.replace("await requirePortalSessionForAction", "await missingGate"), file)).toEqual([]);
+    const body = codeOnly(source);
+    const session = body.indexOf("await requirePortalSessionForAction(");
+    const check = body.indexOf("if (!access.ok) return");
+    expect(session).toBeGreaterThanOrEqual(0);
+    expect(check).toBeGreaterThan(session);
+    expect(body.indexOf("createAdminClient()")).toBeGreaterThan(check);
   });
 
   it("requires the studio receptionist guard before every desk booking action, only on that surface", () => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneArgs } from "./phone-hash";
 import { smsStackObjectAbsent } from "./stack-objects";
 
@@ -33,9 +34,10 @@ async function readReconsentEntryOrAbsent(
       p_invitation_id: scope.invitationId ?? null,
     });
     if (error && smsStackObjectAbsent(error as never, "waitlist_sms_reconsent_entry")) return "not_applied";
+    if (Array.isArray(data) && data.length !== 1) return null;
     const row = (Array.isArray(data) ? data[0] : data) as { entry_id?: unknown; phone?: unknown; sms_consent?: unknown } | null;
     if (error || !row || typeof row.entry_id !== "string" || typeof row.phone !== "string" || !row.phone) return null;
-    if (typeof row.sms_consent !== "boolean") return null;
+    if (!row.entry_id || (scope.entryId !== undefined && scope.entryId !== row.entry_id) || typeof row.sms_consent !== "boolean") return null;
     return { entryId: row.entry_id, phone: row.phone, smsConsent: row.sms_consent };
   } catch {
     return null;
@@ -156,31 +158,44 @@ export async function recordEmailOnly(
   }
 }
 
-export type WaitlistTextChoice = { ok: true; emailOnly: boolean; agreementSender?: string } | { ok: false };
+export type WaitlistTextChoice =
+  | { ok: true; emailOnly: boolean; agreementSender?: string; currentEntry?: ReconsentEntry }
+  | { ok: false };
 
-async function readTextsAgreementSender(db: Db, scope: { studioId: string; entryId: string }): Promise<{ ok: true; sender: string | null } | { ok: false }> {
+async function readTextsAgreementSender(db: Db, scope: { studioId: string; entryId: string }, requireCurrent: boolean): Promise<{ ok: true; sender: string | null } | { ok: false }> {
   const { data, error } = await db.rpc("waitlist_sms_texts_agreement_sender", { p_studio_id: scope.studioId, p_entry_id: scope.entryId });
-  if (error && smsStackObjectAbsent(error as never, "waitlist_sms_texts_agreement_sender")) return { ok: true, sender: null };
-  if (error || (data !== null && typeof data !== "string")) return { ok: false };
+  if (!requireCurrent && error && smsStackObjectAbsent(error as never, "waitlist_sms_texts_agreement_sender")) return { ok: true, sender: null };
+  if (error || (data !== null && data !== "email_only" && (typeof data !== "string" || normalizePhoneForSms(data) !== data))) return { ok: false };
   return { ok: true, sender: data };
 }
 
 export function waitlistTextChoiceReader(
   db: Db,
-  scope: { studioId: string; entryId?: string; invitationId?: string },
+  scope: { studioId: string; entryId?: string; invitationId?: string; expectedPhone?: string },
 ): () => Promise<WaitlistTextChoice> {
-  return () =>
-    (async (): Promise<WaitlistTextChoice> => {
-      // Constraint: before 0428 no choice can exist; only its missing reader means none, other errors fail closed.
+  const requireCurrent = scope.expectedPhone !== undefined;
+  let entryId = scope.entryId;
+  return async () => {
+    try {
+      // Constraint: Only the legacy reader treats a missing 0428 as no recorded choice.
       const entry = await readReconsentEntryOrAbsent(db, scope);
-      if (entry === "not_applied") return { ok: true, emailOnly: false };
-      if (!entry) return { ok: false };
-      const s = await readReconsentState(db, { studioId: scope.studioId, entryId: entry.entryId });
-      if (!s.ok) return s.notApplied ? { ok: true, emailOnly: false } : { ok: false };
+      if (entry === "not_applied") return requireCurrent ? { ok: false } : { ok: true, emailOnly: false };
+      if (!entry || (entryId !== undefined && entry.entryId !== entryId)) return { ok: false };
+      if (requireCurrent && normalizePhoneForSms(entry.phone) !== scope.expectedPhone) return { ok: false };
+      entryId = entry.entryId;
+      const bound = requireCurrent ? { currentEntry: entry } : {};
+      if (requireCurrent && !entry.smsConsent) return { ok: true, emailOnly: false, ...bound };
+      const key = { studioId: scope.studioId, entryId };
+      const s = await readReconsentState(db, key);
+      if (!s.ok) return !requireCurrent && s.notApplied ? { ok: true, emailOnly: false } : { ok: false };
+      if (requireCurrent && (s.paused || s.nonceUsed)) return { ok: false };
       if (s.emailOnly) return { ok: true, emailOnly: true };
-      const agreed = await readTextsAgreementSender(db, { studioId: scope.studioId, entryId: entry.entryId });
+      const agreed = await readTextsAgreementSender(db, key, requireCurrent);
       if (!agreed.ok) return { ok: false };
       if (agreed.sender === "email_only") return { ok: true, emailOnly: true };
-      return agreed.sender === null ? { ok: true, emailOnly: false } : { ok: true, emailOnly: false, agreementSender: agreed.sender };
-    })().catch((): WaitlistTextChoice => ({ ok: false }));
+      return { ok: true, emailOnly: false, ...bound, ...(agreed.sender === null ? {} : { agreementSender: agreed.sender }) };
+    } catch {
+      return { ok: false };
+    }
+  };
 }

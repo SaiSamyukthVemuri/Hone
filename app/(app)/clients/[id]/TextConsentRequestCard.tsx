@@ -5,7 +5,7 @@ import { requestSmsConsentFormAction } from "./sms-consent-request-actions";
 
 const STATE_TEXT = {
   needs_renewed_consent: "Texts paused: this client agreed to an earlier texting wording and needs to agree to the current one.",
-  needs_fresh_consent: "Texts paused: this client's earlier text consent has no recorded wording, so they need to agree again.",
+  needs_fresh_consent: "This client needs to confirm appointment texts for the number on file.",
 } as const;
 
 export function TextConsentRequestCard({

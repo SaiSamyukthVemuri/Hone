@@ -16,25 +16,25 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/sms/client-consent-state.ts",
     purpose: "HON-93 chart: show whether a client's texts are paused for want of a current agreement, with a Request text consent button.",
-    why: "0426's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadClientTextConsentState creates the admin client only for a client with a textable number and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for the server-resolved studio and the phone of a client the member already read through their own RLS-scoped client. Returns one of two state names and, while the legacy-consent grace keeps the client's reminders going, the grace end date; never a phone. No table DML.",
+    why: "The chart passes a client read under the practitioner's RLS and the selected studio. Only the server can check the sender, STOP ledger and sms_renewal_context for that subject. loadClientTextConsentState returns a state name or null and keeps the number, email and revision private.",
     scopeGuard: "readClientTextConsent(createAdminClient(), studio, client)",
   },
   {
     path: "app/(app)/clients/[id]/sms-consent-request-actions.ts",
     purpose: "HON-93 Request text consent: email a client a signed link to agree to the current text wording themselves.",
-    why: "Mirrors Send portal link: the client is read WHERE studio_id = the practitioner's studio (issueSmsConsentRequest), rate-limited per practitioner and client. It writes nothing; it cannot record consent (tests/security/sms-consent-writer-guard.test.ts).",
+    why: "The active practitioner supplies the studio through their session. issueSmsConsentRequest scopes the client by studio and ID, checks sms_renewal_context and mails only the address on file. The request checks the practitioner and client email rate limit. It cannot grant consent.",
     scopeGuard: "issueSmsConsentRequest(createAdminClient(), {",
   },
   {
     path: "app/text-consent/[token]/page.tsx",
     purpose: "HON-93 public renewal page: show a client the studio's request, from a signed expiring link.",
-    why: "No session exists on this public page; the HMAC token (lib/sms/consent-request-token.ts) names the studio and client, and loadSmsConsentRequest reads only that client WHERE studio_id matches and the studio row, returning the display name and a masked number. No DML.",
+    why: "The public page has no session. loadSmsConsentRequest checks a signed expiring token before the first read, scopes the client by studio and ID and rechecks the contact revision, sender, wording and eligibility before showing the agreement and a masked number.",
     scopeGuard: "loadSmsConsentRequest(createAdminClient(), token, new Date())",
   },
   {
     path: "app/text-consent/[token]/actions.ts",
     purpose: "HON-93 public renewal submit: record the client's own agreement to the current wording.",
-    why: "No session exists; the signed token binds studio, client and the number on file. The only write is record_sms_consent (service_role only, 0426) with source practitioner_requested, after the client ticked the box; rate-limited per token and IP.",
+    why: "The signed link binds studio, client, phone, email, revision, sender and wording. confirmSmsConsentRequest rechecks these and requires the current wording and an explicit tick. This submit uses renew_appointment_sms_consent with source practitioner_requested. The optional rate limiter uses the token and IP together.",
     scopeGuard: "confirmSmsConsentRequest(\n    createAdminClient(),",
   },
   {
@@ -970,6 +970,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: '.eq("studio_id"',
   },
   {
+    path: "app/portal/sms-renewal-actions.ts",
+    purpose: "Record the portal client's personal agreement to appointment texts.",
+    why: "The portal has no Supabase staff session. requirePortalSessionForAction supplies both IDs. A checked box and matching proof for the current contact and wording precede the service-only renewal command, which rechecks the full portal session, revision and STOP ledger.",
+    scopeGuard: '.eq("studio_id", session.studioId).eq("id", session.clientId).is("archived_at", null)',
+  },
+  {
     path: "app/portal/rebook-actions.ts",
     purpose:
       "EMERG-PORTAL-REBOOK-01 — the portal-authenticated rebooking authority: the client and studio reads it scopes by the portal session, the slot generation it drives, and the create_public_appointment commit.",
@@ -1461,7 +1467,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/portal/PortalNotifications.tsx",
     purpose: "Portal reads the client's reminder choices and what the studio offers.",
-    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. studioId and clientId come only from the portal page, which resolved them from the session.",
+    why: "The parent page requires a portal session. This client has no Supabase staff session. Its reminder and renewal reads use only the session studio and client. The renewal offer exposes the wording, last four digits and a session-bound proof.",
     scopeGuard: "loadReminderChoiceState(admin, studioId, clientId)",
   },
   {

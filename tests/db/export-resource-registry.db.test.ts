@@ -641,7 +641,7 @@ describe("what is excluded, and on what grounds", () => {
       counts[d.category] = (counts[d.category] ?? 0) + 1;
     }
     expect(counts).toEqual({
-      security: 8,
+      security: 9,
       platform: 39,
       derived: 13,
       deliberate_privacy: 3,
@@ -658,9 +658,15 @@ describe("what is excluded, and on what grounds", () => {
       "first_visit_card_attempts",
       "google_oauth_states",
       "payment_recovery_tokens",
+      "sms_renewal_revisions",
       "studio_sms_sender_test_verifications",
     ]);
     expect(EXPORT_RESOURCE_REGISTRY.client_portal_signup_links).toMatchObject({ kind: "excluded", category: "security" });
+    expect(EXPORT_RESOURCE_REGISTRY.sms_renewal_revisions).toMatchObject({
+      kind: "excluded",
+      category: "security",
+      reason: expect.stringContaining("0731"),
+    });
   });
   it("DESCOPE CONTROL E — no application-source reachability analyser has returned", () => {
     expect(

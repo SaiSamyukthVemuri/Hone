@@ -22,6 +22,7 @@ import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import { studioStatusReader } from "@/lib/sms/studio-twilio";
 import { pathForNumber, textingSetupView, type Refusal, type TextingSetupView } from "@/lib/sms/texting-setup-view";
 import { CheckForAnswer } from "./CheckForAnswer";
+import { OwnerSmsRenewals } from "./OwnerSmsRenewals";
 import { ReminderEmails } from "./ReminderEmails";
 import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
 import { SetupFlow } from "./SetupFlow";
@@ -157,6 +158,7 @@ export default async function TextMessagingSetupPage() {
       {texts && ownNumberOpen && showsChoice(view) ? <TextKindsCard choice={texts} /> : null}
       {reminders.data === "on" && ownNumberOpen && (view.kind === "setup" || (view.kind === "changes_needed" && view.refusal.correction.kind !== "with_hone")) ? <ReminderEmails /> : null}
       {askTwilioAgain ? <CheckForAnswer /> : null}
+      <OwnerSmsRenewals key={studio.id} studioId={studio.id} />
     </section>
   );
 }

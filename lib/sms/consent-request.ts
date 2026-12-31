@@ -1,31 +1,24 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { smsConsentWording } from "./appointment-sms-copy";
-import { smsConsentTextSeen } from "./shared-number-hold";
-import { SMS_CONSENT_PURPOSES } from "./consent-ledger";
-import type { recordSmsConsent } from "./consent-ledger-store";
+import {
+  APPOINTMENT_SMS_CONSENT_VERSION,
+  APPOINTMENT_SMS_CONSENT_VERSION_V2,
+  smsConsentShown,
+  smsConsentWording,
+  type SmsConsentText,
+} from "./appointment-sms-copy";
+import { optOutConsentCannotUndo, readClientRenewal } from "./client-consent-state";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
+import { confirmPersonalRenewal } from "./personal-renewal";
 import { normalizePhoneForSms } from "./phone";
-import { optOutConsentCannotUndo, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
+import { smsWordingShown } from "./shared-number-hold";
 import { resolveStudioSmsName } from "./studio-display-name";
-
-
-type Db = { from(table: string): unknown };
-type Chain = {
-  select(c: string): Chain;
-  eq(c: string, v: unknown): Chain;
-  maybeSingle(): PromiseLike<{ data: unknown; error: unknown }>;
-};
-const q = (db: Db, table: string) => db.from(table) as Chain;
 
 type StudioRow = {
   id: string;
   name?: string | null;
   postcare_contact_email?: string | null;
-  owner_email?: string | null;
-  timezone?: string | null;
-  send_confirmation_sms?: boolean | null;
-  send_24h_sms_reminders?: boolean | null;
-  send_2h_sms_reminders?: boolean | null;
 };
 type ClientRow = {
   id: string;
@@ -38,15 +31,35 @@ type ClientRow = {
   sms_opt_out_source: string | null;
 };
 
-async function readClient(db: Db, studioId: string, clientId: string): Promise<ClientRow | null> {
-  const { data, error } = await q(db, "clients")
+async function readClient(db: SupabaseClient, studioId: string, clientId: string): Promise<ClientRow | null> {
+  const { data, error } = await db.from("clients")
     .select("id, studio_id, email, phone, archived_at, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studioId)
     .maybeSingle();
-  if (error || !data) return null;
-  const c = data as ClientRow;
-  return c.archived_at ? null : c;
+  if (error || !data || data.id !== clientId || data.studio_id !== studioId || data.archived_at !== null) return null;
+  return data;
+}
+
+async function currentRequest(db: SupabaseClient, studio: StudioRow, client: ClientRow) {
+  const renewal = await readClientRenewal(db, studio.id, client);
+  if (!renewal?.email) return null;
+  const studioDisplayName = await resolveStudioSmsName(db, studio);
+  const { consent, offered, held } = await smsWordingShown(db, studio.id, studioDisplayName);
+  const version = renewal.sender.account.owner === "legacy" ? APPOINTMENT_SMS_CONSENT_VERSION_V2 : APPOINTMENT_SMS_CONSENT_VERSION;
+  if (!offered || consent.version !== version) return null;
+  return {
+    studioDisplayName,
+    held,
+    state: renewal.state,
+    binding: {
+      email: renewal.email,
+      phoneE164: renewal.phone,
+      revision: renewal.revision,
+      sender: renewal.sender.senderE164,
+      wording: consent,
+    },
+  };
 }
 
 export type SendEmail = (m: {
@@ -100,128 +113,97 @@ export function logSmsConsentRequestRefused(e: { studioId: string; clientId: str
 }
 
 export async function issueSmsConsentRequest(
-  db: Db,
-  args: {
-    studio: StudioRow;
-    clientId: string;
-    now: Date;
-    send: SendEmail;
-    requesterId?: string | null;
-    state?: (c: ClientRow) => Promise<ClientTextConsentState>;
-  },
+  db: SupabaseClient,
+  args: { studio: StudioRow; clientId: string; now: Date; send: SendEmail; requesterId: string },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const audit = { studioId: args.studio.id, clientId: args.clientId, requesterId: args.requesterId };
   const refuse = (reason: SmsConsentRequestRefusal, error: string) => {
-    logSmsConsentRequestRefused({ studioId: args.studio.id, clientId: args.clientId, requesterId: args.requesterId ?? null, reason, now: args.now });
+    logSmsConsentRequestRefused({ ...audit, reason, now: args.now });
     return { ok: false as const, error };
   };
-  const c = await readClient(db, args.studio.id, args.clientId);
-  if (!c) return refuse("client_not_found", "Client not found in your studio.");
-  if (optOutConsentCannotUndo(c)) {
-    return refuse("practitioner_withdrawn", "This client's texts are not waiting for a renewed agreement, so there is nothing to request.");
+  if (!args.requesterId) return refuse("inactive", "Inactive practitioners cannot send requests.");
+  const unavailable = "This client's texts are not waiting for a renewed agreement, so there is nothing to request.";
+  try {
+    const client = await readClient(db, args.studio.id, args.clientId);
+    if (!client) return refuse("client_not_found", "Client not found in your studio.");
+    if (optOutConsentCannotUndo(client)) return refuse("practitioner_withdrawn", unavailable);
+    if (!client.sms_consent_at) return refuse("not_waiting", "This client has no previous text agreement to renew.");
+    if (!client.email?.trim()) return refuse("no_email", "This client has no email on file. Add one to send the request.");
+    if (!normalizePhoneForSms(client.phone)) return refuse("no_phone", "This client has no mobile number that can receive texts.");
+    const request = await currentRequest(db, args.studio, client);
+    if (!request) return refuse("not_waiting", unavailable);
+    const token = generateSmsConsentRequestToken({ ...audit, ...request.binding, issuedAt: args.now });
+    const kind = request.state === "needs_fresh_consent" ? "fresh" : "renewal";
+    const message = smsConsentRequestEmail(request.studioDisplayName, `${getRequiredAppOrigin()}/text-consent/${token}`, kind);
+    const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
+    const sent = await args.send({ to: request.binding.email, ...message, studioIdentity: { displayName: request.studioDisplayName, replyTo: contact } });
+    if (sent.ok === true) {
+      console.log(JSON.stringify({ event: "sms_consent_request_sent", ...audit, timestamp: args.now.toISOString() }));
+      return { ok: true };
+    }
+  } catch {
+    // Security: Provider and database errors can expose the address or signed link.
   }
-  if (!c.sms_consent_at) {
-    return refuse("not_waiting", "This client has no previous text agreement to renew.");
-  }
-  const state = args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c));
-  const s = await state(c);
-  if (s !== "needs_renewed_consent" && s !== "needs_fresh_consent") {
-    return refuse("not_waiting", "This client's texts are not waiting for a renewed agreement, so there is nothing to request.");
-  }
-  const email = (c.email ?? "").trim();
-  if (!email) return refuse("no_email", "This client has no email on file. Add one to send the request.");
-  const phone = normalizePhoneForSms(c.phone);
-  if (!phone) return refuse("no_phone", "This client has no mobile number that can receive texts.");
-  const token = generateSmsConsentRequestToken({
-    studioId: args.studio.id,
-    clientId: c.id,
-    phoneE164: phone,
-    issuedAt: args.now,
-    requesterId: args.requesterId ?? null,
-  });
-  const kind: SmsConsentRequestEmailKind = s === "needs_fresh_consent" ? "fresh" : "renewal";
-  const name = await resolveStudioSmsName(db, args.studio);
-  const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`, kind);
-  const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
-  const sent = await args.send({ to: email, ...message, studioIdentity: { displayName: name, replyTo: contact } });
-  if (!sent.ok) return refuse("send_failed", "The request email could not be sent. Please try again.");
-  console.log(
-    JSON.stringify({ event: "sms_consent_request_sent", studioId: args.studio.id, clientId: c.id, requesterId: args.requesterId ?? null, timestamp: args.now.toISOString() }),
-  );
-  return { ok: true };
+  return refuse("send_failed", "The request email could not be sent. Please try again.");
 }
 
 export type LoadedSmsConsentRequest =
-  | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string }
-  | { ok: false };
-type Resolved =
-  | {
-      ok: true;
-      studioId: string;
-      clientId: string;
-      requesterId: string | null;
-      studioDisplayName: string;
-      maskedPhone: string;
-      phone: string;
-      studio: StudioRow;
-      client: ClientRow;
-    }
+  | { ok: true; studioId: string; studioDisplayName: string; maskedPhone: string; text: SmsConsentText; held: boolean }
   | { ok: false };
 
-export async function loadSmsConsentRequest(
-  db: Db,
-  token: string,
-  now: Date,
-): Promise<LoadedSmsConsentRequest> {
-  const r = await resolveRequest(db, token, now);
-  if (!r.ok) return { ok: false };
-  return { ok: true, studioId: r.studioId, clientId: r.clientId, studioDisplayName: r.studioDisplayName, maskedPhone: r.maskedPhone };
-}
-
-async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolved> {
-  const v = verifySmsConsentRequestToken(token, now);
-  if (!v.ok) return { ok: false };
-  const c = await readClient(db, v.studioId, v.clientId);
-  const phone = c ? normalizePhoneForSms(c.phone) : null;
-  if (!c?.sms_consent_at || optOutConsentCannotUndo(c) || !phone || !v.phoneMatches(phone)) return { ok: false };
-  const { data: studio, error } = await q(db, "studios").select("*").eq("id", v.studioId).maybeSingle();
-  if (error || !studio) return { ok: false };
+export async function loadSmsConsentRequest(db: SupabaseClient, token: string, now: Date): Promise<LoadedSmsConsentRequest> {
+  const request = await resolveRequest(db, token, now);
+  if (!request) return { ok: false };
   return {
     ok: true,
-    studioId: v.studioId,
-    clientId: v.clientId,
-    requesterId: v.requesterId,
-    studioDisplayName: await resolveStudioSmsName(db, { id: v.studioId, name: (studio as StudioRow).name }),
-    maskedPhone: `ending in ${phone.slice(-4)}`,
-    phone,
-    studio: studio as StudioRow,
-    client: c,
+    studioId: request.studioId,
+    studioDisplayName: request.studioDisplayName,
+    maskedPhone: `ending in ${request.binding.phoneE164.slice(-4)}`,
+    text: request.binding.wording,
+    held: request.held,
   };
 }
 
+async function resolveRequest(db: SupabaseClient, token: string, now: Date) {
+  const verified = verifySmsConsentRequestToken(token, now);
+  if (!verified.ok) return null;
+  const { studioId, clientId, requesterId } = verified;
+  try {
+    const client = await readClient(db, studioId, clientId);
+    if (!client) return null;
+    const { data: studio, error } = await db.from("studios").select("id, name").eq("id", studioId).maybeSingle();
+    if (error || studio?.id !== studioId) return null;
+    const request = await currentRequest(db, studio, client);
+    if (!request || !verified.matches(request.binding)) return null;
+    return { ...request, studioId, clientId, requesterId };
+  } catch {
+    return null;
+  }
+}
+
 export async function confirmSmsConsentRequest(
-  db: Db,
+  db: SupabaseClient,
   token: string,
   input: { ticked: boolean; shown: unknown },
   now: Date,
-  record: typeof recordSmsConsent,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!input.ticked) return { ok: false, error: "Tick the box to agree, or close this page to leave things as they are." };
-  const loaded = await resolveRequest(db, token, now);
-  if (!loaded.ok) return { ok: false, error: "This link can't be used any more. Ask your studio to send a new one." };
-  const seen = smsConsentTextSeen(input.shown, loaded.studioDisplayName);
-  if (!seen) return { ok: false, error: "This page is out of date. Reload it and try again." };
-  const r = await record(db as never, {
-    studioId: loaded.studioId,
-    clientId: loaded.clientId,
-    agreedPhone: loaded.phone,
-    purposes: SMS_CONSENT_PURPOSES,
-    wordingText: smsConsentWording(seen),
-    wordingVersion: seen.version,
+  if (input.ticked !== true) return { ok: false, error: "Tick the box to agree, or close this page to leave things as they are." };
+  const request = await resolveRequest(db, token, now);
+  if (!request) return { ok: false, error: "This link can't be used any more. Ask your studio to send a new one." };
+  const { studioId, clientId, requesterId, binding } = request;
+  if (input.shown !== smsConsentShown(binding.wording)) return { ok: false, error: "This page is out of date. Reload it and try again." };
+  const recorded = await confirmPersonalRenewal(db, {
+    studioId,
+    clientId,
+    phone: binding.phoneE164,
+    email: binding.email,
+    revision: binding.revision,
+    wordingText: smsConsentWording(binding.wording),
+    wordingVersion: binding.wording.version,
     source: "practitioner_requested",
+    sessionId: null,
   });
-  if (!r.ok || r.rows === 0) return { ok: false, error: "We couldn't record that. Please try again, or ask your studio for a new link." };
-  console.log(
-    JSON.stringify({ event: "sms_consent_request_confirmed", studioId: loaded.studioId, clientId: loaded.clientId, requesterId: loaded.requesterId, timestamp: now.toISOString() }),
-  );
+  if (!recorded) return { ok: false, error: "We couldn't record that. Please try again, or ask your studio for a new link." };
+  console.log(JSON.stringify({ event: "sms_consent_request_confirmed", studioId, clientId, requesterId, timestamp: now.toISOString() }));
   return { ok: true };
 }

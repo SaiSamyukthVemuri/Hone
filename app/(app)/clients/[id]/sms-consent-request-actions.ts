@@ -10,7 +10,7 @@ export type RequestSmsConsentResult = { ok: true } | { ok: false; error: string 
 
 export async function requestSmsConsentFormAction(_prev: RequestSmsConsentResult | null, formData: FormData): Promise<RequestSmsConsentResult> {
   const clientId = String(formData.get("client_id") ?? "").trim();
-  if (!clientId) return { ok: false, error: "Missing client." };
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(clientId)) return { ok: false, error: "Missing client." };
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   const now = new Date();
   if (!practitioner.active) {

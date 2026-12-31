@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 const ROOT = "app/(app)";
 const LEDGER_WRITERS = /(\.rpc\(|\brpcAcrossStackSignatures\(\s*\w+\s*,)\s*["'](record_sms_consent|record_sms_keyword|record_sms_provider_stop)["']/;
+const RENEWAL_WRITER = /(\.rpc\(|\brpcAcrossStackSignatures\(\s*\w+\s*,)\s*["']renew_appointment_sms_consent["']/;
 const RECONSENT_WRITERS = /\.rpc\(\s*["'](record_waitlist_sms_reconsent|begin_waitlist_sms_reconsent|record_waitlist_sms_email_only)["']/;
 const EVIDENCE_WRITE = /\.(update|insert|upsert)\(\s*\{[^}]*\b(sms_consent_[a-z_]+|sms_opted_out_at|sms_opt_out_source)\b/;
 function files(dir: string): string[] {
@@ -19,6 +20,18 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
   });
   it("no app/(app) module calls record_sms_consent or record_sms_keyword", () => {
     expect(sources.filter((s) => LEDGER_WRITERS.test(s.text)).map((s) => s.path)).toEqual([]);
+  });
+  it("only a signed personal response or a portal action can reach the appointment renewal writer", () => {
+    const tree = [...files("app"), ...files("lib")].map((path) => ({ path, text: readFileSync(path, "utf8") }));
+    const callers = (expression: RegExp) => tree.filter((s) => expression.test(s.text)).map((s) => s.path).sort();
+    expect(RENEWAL_WRITER.test('admin.rpc("renew_appointment_sms_consent", {})')).toBe(true);
+    expect(callers(RENEWAL_WRITER)).toEqual(["lib/sms/personal-renewal.ts"]);
+    expect(callers(/\bconfirmPersonalRenewal\b/)).toEqual([
+      "app/portal/sms-renewal-actions.ts", "lib/sms/consent-request.ts", "lib/sms/personal-renewal.ts",
+    ]);
+    expect(callers(/\bconfirmSmsConsentRequest\b/)).toEqual(["app/text-consent/[token]/actions.ts", "lib/sms/consent-request.ts"]);
+    expect(callers(/\bissueSmsConsentRequest\b/)).toEqual(["app/(app)/clients/[id]/sms-consent-request-actions.ts", "lib/sms/consent-request.ts"]);
+    expect(sources.filter((s) => RENEWAL_WRITER.test(s.text))).toEqual([]);
   });
   it("no app/(app) module writes 0428 re-consent evidence, and only its store calls the writers", () => {
     expect(sources.filter((s) => RECONSENT_WRITERS.test(s.text)).map((s) => s.path)).toEqual([]);
@@ -42,7 +55,7 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
     expect(EVIDENCE_WRITE.test(`admin.from("clients").insert({ name, sms_consent_at: now })`)).toBe(true);
     expect(EVIDENCE_WRITE.test(`admin.from("clients").update({ name })`)).toBe(false);
   });
-  it("the ledger writers are called only from the public booking action, its verified first-visit finish, the signed renewal and the signed inbound webhook", () => {
+  it("the existing ledger writers are called only from the booking actions and signed inbound webhook", () => {
     const callers = [...files("app"), ...files("lib")]
       .filter((path) => LEDGER_WRITERS.test(readFileSync(path, "utf8")))
       .sort();
@@ -55,7 +68,6 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
       "app/api/twilio/inbound-sms/route.ts",
       "app/book/[slug]/actions.ts",
       "app/portal/rebook-actions.ts",
-      "app/text-consent/[token]/actions.ts",
     ]);
   });
 });

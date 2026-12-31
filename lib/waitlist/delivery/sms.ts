@@ -24,7 +24,7 @@ import { invitationExpiryLabel } from "./policy";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { waitlistTextChoiceReader, type WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
 import { sendWithOneRetry } from "./retry";
-import { rememberTextChoice, textChoiceSkip } from "./text-choice";
+import { invitationEvidence, otpHistorySkip } from "./text-choice";
 
 
 export type WaitlistInvitationSmsOutcome =
@@ -71,51 +71,52 @@ export async function sendWaitlistInvitationSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
-  const choice = rememberTextChoice(args.textChoice ?? waitlistTextChoiceReader(args.admin, { studioId: args.studio.id, invitationId: args.invitationId }));
-  const skip =
-    eligibilitySkip(claim.target) ??
-    (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null) ??
-    (await textChoiceSkip(choice.read));
-  if (skip) {
-    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: skip });
-    log({ outcome: "skipped", reason: skip });
-    return { state: "skipped", reason: skip };
-  }
+  const skipped = async (reason: SmsSkipReason): Promise<WaitlistInvitationSmsOutcome> => {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: reason });
+    log({ outcome: "skipped", reason });
+    return { state: "skipped", reason };
+  };
+  const phone = claim.target.phone;
+  const to = normalizePhoneForSms(phone);
+  const original = eligibilitySkip(claim.target);
+  if (!phone || !to) return skipped(original ?? "invalid_phone");
+
+  // Security: When 0410 masks a staff note, only the client's later agreement permits texts.
+  const read = args.textChoice ?? waitlistTextChoiceReader(args.admin, {
+    studioId: args.studio.id, invitationId: args.invitationId, expectedPhone: to,
+  });
+  const evidence = () => invitationEvidence(read, { versioned: original === null, phone: to });
+  const initial = await evidence();
+  if (initial.skip) return skipped(original === "opted_out" ? original : initial.skip);
 
   // Constraint: in quiet hours the invitation goes by email only; nothing is held or sent later (owner, 13 Dec).
-  if (!withinSmsSendingHours(args.studio.timezone, args.nowMs ?? Date.now())) {
-    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "quiet_hours" });
-    log({ outcome: "skipped", reason: "quiet_hours" });
-    return { state: "skipped", reason: "quiet_hours" };
-  }
+  if (!withinSmsSendingHours(args.studio.timezone, args.nowMs ?? Date.now())) return skipped("quiet_hours");
 
   const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
-  const textName = sender.ok ? await nameInText(args.admin, sender.account, args.studio) : null;
-  if (!sender.ok || textName === null) {
-    const noSender = sender.ok ? "no_approved_sender" : skipReasonForSenderRefusal(sender.reason);
-    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
-    log({ outcome: "skipped", reason: noSender });
-    return { state: "skipped", reason: noSender };
-  }
-  const agreementSkip = choice.senderSkip(sender.senderE164);
-  if (agreementSkip) {
-    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: agreementSkip });
-    log({ outcome: "skipped", reason: agreementSkip });
-    return { state: "skipped", reason: agreementSkip };
-  }
+  if (!sender.ok) return skipped(skipReasonForSenderRefusal(sender.reason));
+  const textName = await nameInText(args.admin, sender.account, args.studio);
+  if (textName === null) return skipped("no_approved_sender");
+  if (initial.sender !== undefined && initial.sender !== sender.senderE164) return skipped("no_consent");
+  if (initial.kind === "sms_otp" && sender.source !== "studio") return skipped("no_consent");
 
-  const phone = claim.target.phone as string;
-  const to = normalizePhoneForSms(phone) as string;
   if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to, senderE164: sender.senderE164 })) {
-    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "destination_blocked" });
-    log({ outcome: "skipped", reason: "destination_blocked" });
-    return { state: "skipped", reason: "destination_blocked" };
+    return skipped("destination_blocked");
   }
   const mayProceed = await noteSmsSendDestination(args.admin, {
     messageId: claim.messageId, to, senderE164: sender.senderE164, account: sender.account,
   });
 
-  const readSuppressionSkip = async (): Promise<SmsSkipReason | null> => {
+  if (!mayProceed) return skipped("suppression_check_failed");
+  const changedChoice = async (): Promise<SmsSkipReason | null> => {
+    const current = await evidence();
+    if (current.skip) return current.skip;
+    return current.kind === initial.kind && current.sender === initial.sender ? null : "no_consent";
+  };
+  const recipientSkip = async (retry = false): Promise<SmsSkipReason | null> => {
+    if (retry && initial.kind === "versioned") {
+      const changed = await changedChoice();
+      if (changed) return changed;
+    }
     const suppression = await (args.phoneSuppression ??
       ((p: string) =>
         lookupPhoneWideSuppression(args.admin, p, {
@@ -125,17 +126,16 @@ export async function sendWaitlistInvitationSms(args: {
           entryStamp: claim.target.smsOptedOutAt,
         })))(phone);
     if (!suppression.ok) return "suppression_check_failed";
-    return suppression.suppressed ? "opted_out" : null;
+    if (suppression.suppressed) return "opted_out";
+    // Security: A client may switch to email-only delivery during either STOP check.
+    const changed = await changedChoice();
+    if (changed || initial.kind === "versioned") return changed;
+    const historySkip = await otpHistorySkip(args.admin, to, sender.senderE164);
+    if (historySkip) return historySkip;
+    return changedChoice();
   };
-  const suppressionSkip = mayProceed ? await readSuppressionSkip() : "suppression_check_failed";
-  if (suppressionSkip) {
-    await settleSmsMessage(args.admin, claim.messageId, {
-      outcome: "skipped",
-      skipReason: suppressionSkip,
-    });
-    log({ outcome: "skipped", reason: suppressionSkip });
-    return { state: "skipped", reason: suppressionSkip };
-  }
+  const refusal = await recipientSkip();
+  if (refusal) return skipped(refusal);
 
   const body = buildWaitlistInvitationSms({
     studioName: textName,
@@ -150,14 +150,9 @@ export async function sendWaitlistInvitationSms(args: {
     sender,
     sleep: args.sleep,
     send: () => sendSmsSafely({ account: sender.account, to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) }),
-    recipientSkip: async () =>
-      (await textChoiceSkip(choice.read)) ?? choice.senderSkip(sender.senderE164) ?? (await readSuppressionSkip()),
+    recipientSkip: () => recipientSkip(true),
   });
-  if (attempt.skip !== null) {
-    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: attempt.skip });
-    log({ outcome: "skipped", reason: attempt.skip });
-    return { state: "skipped", reason: attempt.skip };
-  }
+  if (attempt.skip !== null) return skipped(attempt.skip);
   const result = attempt.result;
   await noteProviderOptOut(args.admin, to, result, sender.senderE164);
 

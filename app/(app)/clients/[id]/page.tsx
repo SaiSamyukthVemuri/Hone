@@ -1053,7 +1053,7 @@ export default async function ClientCheatSheetPage({
             <TextConsentRequestCard
               clientId={client.id}
               state={textConsent.state}
-              clientHasEmail={!!client.email && client.email.length > 0}
+              clientHasEmail={Boolean(client.email?.trim())}
             />
           }
           portalAccess={{

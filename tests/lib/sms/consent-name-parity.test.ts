@@ -1,65 +1,27 @@
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
-import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
-import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
-import { appointmentSmsConsentText, appointmentSmsConsentWording, appointmentSmsHelpReply, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { confirmSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
+import { client, emailedLink, fakeAdmin, NOW, requestEnvironment, STUDIO as BASE_STUDIO } from "./consent-request-fixture";
+import { appointmentSmsConsentWording, appointmentSmsHelpReply, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
-const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Maple Electrolysis and Laser Studio", timezone: "UTC" };
+
+// The name and approved wording both depend on the account recorded for this studio.
+vi.unmock("@/lib/sms/sender-account-read");
+
+const STUDIO = { ...BASE_STUDIO, name: "Maple Electrolysis and Laser Studio" };
 const CONFIRMED = "Maple Texts";
-const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
-const NOW = new Date("2026-12-06T12:00:00Z");
-function fakeAdmin(identityName: string | null) {
-  return {
-    from(table: string) {
-      const filters: Record<string, unknown> = {};
-      const chain = {
-        select: () => chain,
-        eq: (c: string, v: unknown) => ((filters[c] = v), chain),
-        is: () => chain,
-        maybeSingle: async () => {
-          if (table === "clients") {
-            return {
-              data: { id: CLIENT_ID, studio_id: STUDIO.id, email: "client@example.test", phone: "(604) 555-0123", sms_consent_at: "2026-11-03T14:15:16Z", archived_at: null, sms_opted_out_at: null, sms_opt_out_source: null },
-              error: null,
-            };
-          }
-          if (table === "studios") return { data: STUDIO, error: null };
-          if (table === "studio_sms_identities") {
-            return { data: identityName && filters.studio_id === STUDIO.id ? { sms_display_name: identityName, sms_help_contact: "help@maple.example" } : null, error: null };
-          }
-          return { data: null, error: null };
-        },
-      };
-      return chain;
-    },
-    rpc: async (fn: string) => {
-      if (fn === "sms_help_studio_for_number") {
-        return { data: [{ studio_name: STUDIO.name, display_name: identityName, help_contact: identityName ? "help@maple.example" : null }], error: null };
-      }
-      return { data: null, error: null };
-    },
-  };
-}
-beforeEach(() => {
-  process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);
-  process.env.NEXT_PUBLIC_APP_ORIGIN = "https://app.example.test";
-});
+beforeEach(requestEnvironment);
+afterEach(() => { vi.unstubAllEnvs(); });
+
 async function everySurface(identityName: string | null) {
-  const db = fakeAdmin(identityName);
-  const emails: Array<{ text: string; studioIdentity: { displayName: string } }> = [];
-  await issueSmsConsentRequest(db as never, {
-    studio: STUDIO as never,
-    clientId: CLIENT_ID,
-    now: NOW,
-    send: async (m: unknown) => (emails.push(m as never), { ok: true as const }),
-    state: async () => "needs_renewed_consent" as const,
-  });
-  const token = generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW });
-  const page = await loadSmsConsentRequest(db as never, token, NOW);
-  const recorded: Array<{ wordingText: string }> = [];
-  await confirmSmsConsentRequest(db as never, token, { ticked: true, shown: smsConsentShown(appointmentSmsConsentText(page.ok ? page.studioDisplayName : "")) }, NOW, (async (_db: unknown, row: { wordingText: string }) => (recorded.push(row), { ok: true, rows: 1 })) as never);
+  const db = fakeAdmin({ client: client(), studio: STUDIO, identityName });
+  const { token, emails } = await emailedLink(db);
+  const page = await loadSmsConsentRequest(db, token, NOW);
+  if (!page.ok) throw new Error("Expected a current link");
+  expect(await confirmSmsConsentRequest(db, token, { ticked: true, shown: smsConsentShown(page.text) }, NOW)).toEqual({ ok: true });
+  const recorded = db.writes.map((row) => ({ wordingText: row.p_wording_text }));
   const sends = await resolveStudioSmsName(db, STUDIO);
   const help = await resolveHelpReplyStudio(db, "+16045550100");
   return { emails, page, recorded, sends, help };
@@ -68,7 +30,7 @@ describe("one name from agreement to text", () => {
   it("a confirmed texting name different from studios.name: the request email, the consent page, the recorded wording, the texts and HELP all use it", async () => {
     const r = await everySurface(CONFIRMED);
     expect(r.emails).toHaveLength(1);
-    expect(r.emails[0].studioIdentity.displayName).toBe(CONFIRMED);
+    expect(r.emails[0].studioIdentity?.displayName).toBe(CONFIRMED);
     expect(r.emails[0].text).toContain(`${CONFIRMED} would like to send you appointment confirmations`);
     expect(r.page).toMatchObject({ ok: true, studioDisplayName: CONFIRMED });
     expect(r.recorded).toEqual([expect.objectContaining({ wordingText: appointmentSmsConsentWording(CONFIRMED) })]);
@@ -79,7 +41,7 @@ describe("one name from agreement to text", () => {
   });
   it("no confirmed name: every surface keeps today's studios.name", async () => {
     const r = await everySurface(null);
-    expect(r.emails[0].studioIdentity.displayName).toBe(STUDIO.name);
+    expect(r.emails[0].studioIdentity?.displayName).toBe(STUDIO.name);
     expect(r.page).toMatchObject({ ok: true, studioDisplayName: STUDIO.name });
     expect(r.recorded).toEqual([expect.objectContaining({ wordingText: appointmentSmsConsentWording(STUDIO.name) })]);
     expect(r.sends).toBe(STUDIO.name);

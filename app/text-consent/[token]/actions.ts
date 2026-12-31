@@ -3,7 +3,6 @@
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { limitTokenRoute, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
-import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { confirmSmsConsentRequest } from "@/lib/sms/consent-request";
 import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 
@@ -18,6 +17,5 @@ export async function confirmTextConsentFormAction(_prev: ConfirmTextConsentResu
     token,
     { ticked: formData.get("sms_consent_checkbox") === "on", shown: formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD) },
     new Date(),
-    recordSmsConsent,
   );
 }

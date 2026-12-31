@@ -69,6 +69,9 @@ function admin(): SupabaseClient {
         ], args.p_row_stop_at));
         return Promise.resolve({ ...facts, data: { ...(facts.data as object), keywords } });
       }
+      if (fn === "waitlist_sms_reconsent_entry") {
+        return Promise.resolve({ data: [{ entry_id: args.p_entry_id ?? "entry-1", phone: PHONE, sms_consent: true }], error: null });
+      }
       const known = permissionRpc(fn, args);
       if (known) return Promise.resolve(known);
       if (fn === "waitlist_prospect_suppression_candidates") return pagedSource(() => h.prospects, { fail: () => h.databaseDown }).query();

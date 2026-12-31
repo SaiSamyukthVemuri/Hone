@@ -1,18 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { checkCurrentConsent } from "./current-consent";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
-import { smsSendVerdict } from "./consent-ledger";
+import { rowStopStands, SMS_CONSENT_PURPOSES, smsSendVerdict, stopBlocks } from "./consent-ledger";
 import type { ConsentGateInput } from "./consent-gate";
-import { normalizePhoneForSms } from "./phone";
-import { resolveStudioSmsSender } from "./studio-sender";
-
+import { readPersonalRenewal } from "./personal-renewal";
+import { isSmsDestinationInScope, normalizePhoneForSms } from "./phone";
+import { resolveStudioSmsSender, smsDestinationScope } from "./studio-sender";
 
 export type ClientTextConsentState = "needs_renewed_consent" | "needs_fresh_consent" | null;
-
 export type ClientTextConsent = { state: ClientTextConsentState };
 
 type ChartClient = {
   id?: string;
+  email?: string | null;
   phone: string | null;
   sms_consent_at?: string | null;
   sms_opted_out_at?: string | null;
@@ -29,43 +28,54 @@ export function optOutConsentCannotUndo(client: { sms_opted_out_at?: string | nu
   return Boolean(client.sms_opted_out_at) && client.sms_opt_out_source !== "twilio_stop";
 }
 
+export async function readClientRenewal(
+  admin: SupabaseClient,
+  studioId: string,
+  client: ChartClient,
+  deps: Deps = { sender: resolveStudioSmsSender, facts: readSmsPermissionFacts },
+) {
+  const phone = normalizePhoneForSms(client.phone);
+  if (!client.id || !phone || !client.sms_consent_at || client.archived_at || optOutConsentCannotUndo(client)) return null;
+  try {
+    const sender = await deps.sender(admin, studioId);
+    if (!sender.ok || !isSmsDestinationInScope(phone, smsDestinationScope(sender))) return null;
+    const rowStopAt = client.sms_opt_out_source === "twilio_stop" ? (client.sms_opted_out_at ?? null) : null;
+    const read = await deps.facts(admin, studioId, phone, rowStopAt);
+    if (!read.ok || read.facts.phone !== phone || read.facts.withdrawn || read.facts.keyringGap) return null;
+    const { keywords, stampExplained } = read.facts;
+    // Security: a renewal invitation must not cross a STOP on any number.
+    if (stopBlocks(keywords, null) || rowStopStands(keywords, sender.senderE164, rowStopAt, stampExplained)) return null;
+    const email = client.email?.trim() || null;
+    const context = await readPersonalRenewal(admin, { studioId, clientId: client.id, phone, email });
+    if (!context) return null;
+    // Constraint: The client RPC decides eligibility. Phone-wide facts only explain it.
+    const earlier = SMS_CONSENT_PURPOSES.some((purpose) => {
+      const verdict = smsSendVerdict(read.facts, { purpose, sender: sender.senderE164, rowStopAt });
+      return !verdict.ok && verdict.reason === "needs_renewed_consent";
+    });
+    const state: NonNullable<ClientTextConsentState> = earlier ? "needs_renewed_consent" : "needs_fresh_consent";
+    return { state, revision: context.revision, phone, email, sender };
+  } catch {
+    return null;
+  }
+}
+
 export async function readClientTextConsent(
   admin: SupabaseClient,
   studio: ConsentGateInput["studio"],
   client: ChartClient,
-  deps: Deps = { sender: resolveStudioSmsSender, facts: readSmsPermissionFacts },
+  deps?: Deps,
 ): Promise<ClientTextConsent> {
-  const none: ClientTextConsent = { state: null };
-  const studioId = studio.id;
-  const phone = normalizePhoneForSms(client.phone);
-  if (!phone || !client.sms_consent_at || client.archived_at) return none;
-  if (optOutConsentCannotUndo(client)) return none;
-  try {
-    const sender = await deps.sender(admin, studioId);
-    if (!sender.ok) return none;
-    const rowStopAt = client.sms_opt_out_source === "twilio_stop" ? (client.sms_opted_out_at ?? null) : null;
-    const read = await deps.facts(admin, studioId, phone, rowStopAt);
-    if (!read.ok) return none;
-    const v = smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender: sender.senderE164, rowStopAt });
-    if (v.ok && client.id) {
-      const bound = await checkCurrentConsent(admin, { studioId, clientId: client.id, phone }, "appointment_reminders");
-      return !bound.ok && bound.reason !== "permission_read_failed" ? { state: bound.reason } : none;
-    }
-    const state = !v.ok && (v.reason === "needs_renewed_consent" || v.reason === "needs_fresh_consent") ? v.reason : null;
-    return { state };
-  } catch {
-    return none;
-  }
+  return { state: await readClientTextConsentState(admin, studio.id, client, deps) };
 }
 
 export async function readClientTextConsentState(
   admin: SupabaseClient,
   studioId: string,
   client: ChartClient,
-  deps: Deps = { sender: resolveStudioSmsSender, facts: readSmsPermissionFacts },
+  deps?: Deps,
 ): Promise<ClientTextConsentState> {
-  const noSwitches = { id: studioId, send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false };
-  return (await readClientTextConsent(admin, noSwitches, client, deps)).state;
+  return (await readClientRenewal(admin, studioId, client, deps))?.state ?? null;
 }
 
 export async function loadClientTextConsentState(studio: ConsentGateInput["studio"], client: ChartClient): Promise<ClientTextConsent> {

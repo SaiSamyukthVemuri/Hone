@@ -40,19 +40,17 @@ export function TextConsentForm({ token, text, ...agreed }: Agreed & { token: st
 }
 
 export function TextConsentDone({ studioName, startHelps, startNumber }: Agreed) {
-  if (!startHelps) {
-    return (
-      <p data-testid="text-consent-done" className="text-[16px]">
-        Thank you. {studioName} has your agreement. Texts start unless this phone has replied STOP. If it has, appointment messages keep
-        coming by email. Reply STOP to any text to stop.
-      </p>
-    );
-  }
   return (
     <p data-testid="text-consent-done" className="text-[16px]">
-      Thank you. {studioName} has your agreement. If you previously stopped texts from this number, reply START to{" "}
-      {startNumber ?? <>that studio&rsquo;s number</>}. If you stopped texts on two numbers, each needs its own START.
-      If texts don&rsquo;t start, appointment messages keep coming by email. Reply STOP to any text to stop.
+      Thank you. {studioName} has your agreement. You may receive confirmations or reminders by text only if your studio has
+      turned them on and can send texts to your number. Saving your choice does not undo a STOP.{" "}
+      {startHelps && (
+        <>
+          If you previously stopped texts from this number, reply START to{" "}
+          {startNumber ?? <>that studio&rsquo;s number</>}. If you stopped texts on two numbers, each needs its own START.{" "}
+        </>
+      )}
+      You can still get appointment messages by email. Reply STOP to any text to stop.
     </p>
   );
 }

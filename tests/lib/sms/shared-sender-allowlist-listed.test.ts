@@ -19,13 +19,19 @@ const SERVICE = `MG${"5".repeat(32)}`;
 const PHONE = "+16475550123";
 const ROW = "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10";
 
-function admin(): SupabaseClient {
+function admin(staffAgreement = false): SupabaseClient {
   const none = pagedSource(() => []);
   const target = { phone: PHONE, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, mobile_verified_at: null };
   return {
     from: () => none.query(),
     rpc(fn: string, args: Record<string, unknown>) {
       if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: [], error: null });
+      if (fn === "waitlist_sms_reconsent_entry") {
+        return Promise.resolve({ data: [{ entry_id: args.p_entry_id ?? "entry-1", phone: PHONE, sms_consent: true }], error: null });
+      }
+      if (staffAgreement && fn === "waitlist_sms_texts_agreement_sender") {
+        return Promise.resolve({ data: SHARED_FROM, error: null });
+      }
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission);
       if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
@@ -34,7 +40,10 @@ function admin(): SupabaseClient {
       if (fn === "waitlist_prospect_suppression_candidates") return none.query();
       if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: ROW, error: null });
-      if (fn === "claim_waitlist_invitation_sms") return Promise.resolve({ data: [{ result: "claimed", message_id: ROW, ...target, expires_at: "2026-10-09T17:00:00.000Z" }], error: null });
+      if (fn === "claim_waitlist_invitation_sms") {
+        const claim = staffAgreement ? { ...target, sms_consent_at: null } : target;
+        return Promise.resolve({ data: [{ result: "claimed", message_id: ROW, ...claim, expires_at: "2026-10-09T17:00:00.000Z" }], error: null });
+      }
       if (fn === "claim_waitlist_join_ack_sms") return Promise.resolve({ data: [{ result: "claimed", message_id: ROW, ...target }], error: null });
       if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
       return Promise.resolve({ data: null, error: { code: "XX000", message: `unexpected ${fn}` } });
@@ -88,6 +97,19 @@ const sendAll = async (studioId: string) => {
 const forms = () => fetchMock.mock.calls.map((c) => new URLSearchParams(String((c[1] as RequestInit).body)));
 
 describe("a listed studio on the shared sender keeps texting; unset silences everyone", () => {
+  it("the shared sender refuses a staff entry's code agreement even when its digits match, while a versioned yes still works", async () => {
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
+    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
+    process.env.SMS_PHONE_HASH_ACTIVE_KEY = "k1";
+    const invite = (staff: boolean) => sendWaitlistInvitationSms({
+      admin: admin(staff), studio, invitationId: staff ? "inv-staff" : "inv-self",
+      invitationUrl: "https://hone.care/invitation/x", nowMs: Date.parse("2026-10-08T19:00:00.000Z"),
+    });
+    expect(await invite(true)).toEqual({ state: "skipped", reason: "no_consent" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await invite(false)).toEqual({ state: "accepted" });
+    expect(forms().map((form) => [form.get("From"), form.get("To")])).toEqual([[SHARED_FROM, PHONE]]);
+  });
   it("From form: the reminder, the waitlist invitation and the join text all leave from the shared number", async () => {
     process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
     const r = await sendAll(STUDIO);

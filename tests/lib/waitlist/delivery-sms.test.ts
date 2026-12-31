@@ -32,7 +32,16 @@ const target = (over: Claim = {}): Claim => ({
   ...over,
 });
 type Candidate = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
+type Read = { data: unknown; error: unknown };
+const answerForEntry = (phone = "+16045550199", entryId = "entry-1") => ({
+  data: [{ entry_id: entryId, phone, sms_consent: true }], error: null,
+});
 const h: {
+  entry?: Read;
+  choice?: Read;
+  agreement?: Read;
+  facts?: Read;
+  evidenceCalls: Array<{ fn: string; args: Record<string, unknown> }>;
   claim: { data: unknown; error: unknown };
   settle: "ok" | "hang";
   rpcs: Array<{ fn: string; args: Record<string, unknown> }>;
@@ -41,6 +50,7 @@ const h: {
   lookupFails: boolean;
   keywords: Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>;
 } = {
+  evidenceCalls: [],
   claim: { data: [target()], error: null },
   settle: "ok",
   rpcs: [],
@@ -49,7 +59,7 @@ const h: {
   lookupFails: false,
   keywords: [],
 };
-function admin(): SupabaseClient {
+function admin(onPermissionRead?: () => void): SupabaseClient {
   const clients = pagedSource(() => h.optedOutClients, { fail: () => h.lookupFails });
   const prospects = pagedSource(() => h.prospectCandidates);
   return {
@@ -58,8 +68,14 @@ function admin(): SupabaseClient {
       return clients.query();
     },
     rpc(fn: string, args: Record<string, unknown>) {
+      if (fn.startsWith("waitlist_sms_")) h.evidenceCalls.push({ fn, args });
+      if (fn === "waitlist_sms_reconsent_entry" && h.entry) return Promise.resolve(h.entry);
+      if (fn === "waitlist_sms_reconsent_state" && h.choice) return Promise.resolve(h.choice);
+      if (fn === "waitlist_sms_texts_agreement_sender" && h.agreement) return Promise.resolve(h.agreement);
+      if (fn === "sms_send_permission_facts" && h.facts) return Promise.resolve(h.facts);
       const permission = permissionRpc(fn, args);
       if (permission && fn === "sms_send_permission_facts") {
+        onPermissionRead?.();
         return Promise.resolve({ data: { ...(permission.data as object), keywords: withRowStampFacts(h.keywords, args.p_row_stop_at) }, error: null }) as never;
       }
       if (permission) return Promise.resolve(permission) as never;
@@ -101,6 +117,11 @@ beforeEach(() => {
   h.claim = { data: [target()], error: null };
   h.settle = "ok";
   h.rpcs = [];
+  h.evidenceCalls = [];
+  delete h.entry;
+  delete h.choice;
+  delete h.agreement;
+  delete h.facts;
   h.optedOutClients = [];
   h.prospectCandidates = [];
   h.lookupFails = false;
@@ -194,6 +215,7 @@ describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded wit
   });
   it("CONSENT BINDING: the text goes only to the number the claim read beside the consent", async () => {
     h.claim = { data: [target({ phone: "(604) 555-0142", mobile_verified_at: null })], error: null };
+    h.entry = answerForEntry("+16045550142");
     await send();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(form().get("To")).toBe("+16045550142");
@@ -247,6 +269,30 @@ describe("provider failures", () => {
     expect(sleeps).toEqual([]);
     expect(settled()).toEqual([expect.objectContaining({ p_outcome: "unknown" })]);
   });
+});
+describe("a versioned yes still requires the latest preference after the STOP check", () => {
+  for (const attempt of [1, 2]) {
+    it.each([
+      ["email only", () => { h.agreement = { data: "email_only", error: null }; }, "no_consent"],
+      ["denied", () => { h.agreement = { data: null, error: { code: "42501" } }; }, "suppression_check_failed"],
+      ["incomplete", () => { h.choice = { data: { email_only: false, paused: false }, error: null }; }, "suppression_check_failed"],
+    ] as const)(`%s during suppression prevents attempt ${attempt}`, async (_label, change, reason) => {
+      if (attempt === 2) fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+      let checks = 0;
+      const result = await sendWaitlistInvitationSms({
+        admin: admin(), studio: { id: "studio-1", name: "Maple", timezone: "America/Toronto" },
+        invitationId: "inv-1", invitationUrl: URL_, sleep: async () => undefined,
+        phoneSuppression: async () => {
+          if (++checks === attempt) change();
+          return { ok: true, suppressed: false };
+        },
+      });
+      expect(checks).toBe(attempt);
+      expect(result).toEqual({ state: "skipped", reason });
+      expect(fetchMock).toHaveBeenCalledTimes(attempt - 1);
+      expect(settled()).toEqual([expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: reason })]);
+    });
+  }
 });
 describe("permission is read again before the one retry", () => {
   const sendWithWait = (onWait: () => void, textChoice?: () => Promise<WaitlistTextChoice>) =>
@@ -437,6 +483,123 @@ describe("personal waitlist agreement is required even if staff entered the phon
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+describe("a staff note can be followed by the client's own waitlist choice", () => {
+  const sender = TEST_STUDIO_SENDER.phone_number;
+  const stopped = { sender, last_stop_at: "2026-10-05T00:00:00Z", last_start_at: null };
+  beforeEach(() => {
+    // 0410 masks the staff timestamp on the claim. 0428 can still identify a prior record for this entry.
+    h.claim = { data: [target({ sms_consent_at: null, mobile_verified_at: null })], error: null };
+    h.entry = answerForEntry();
+    h.agreement = { data: sender, error: null };
+  });
+
+  it("uses the current entry and its latest SMS code agreement for exactly this studio and sender", async () => {
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect([form().get("From"), form().get("To")]).toEqual([sender, "+16045550199"]);
+    expect(h.evidenceCalls).toContainEqual({ fn: "waitlist_sms_reconsent_entry", args: {
+      p_studio_id: "studio-1", p_invitation_id: "inv-1", p_entry_id: null,
+    } });
+    expect(h.evidenceCalls).toContainEqual({ fn: "waitlist_sms_texts_agreement_sender", args: {
+      p_studio_id: "studio-1", p_entry_id: "entry-1",
+    } });
+  });
+
+  it("accepts a later code when the stamp belongs only to another studio's number", async () => {
+    h.claim = { data: [target({ sms_consent_at: null, sms_opted_out_at: stopped.last_stop_at })], error: null };
+    h.keywords = [{ ...stopped, sender: "+16045550111" }];
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the original stamp when the same sender has a new STOP after START", async () => {
+    h.claim = { data: [target({ sms_consent_at: null, sms_opted_out_at: stopped.last_stop_at })], error: null };
+    h.keywords = [{ sender, last_stop_at: "2026-10-07T00:00:00Z", last_start_at: "2026-10-06T00:00:00Z" }];
+    expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fails closed if the current choice is unreadable just before the first send", async () => {
+    const result = await sendWaitlistInvitationSms({
+      admin: admin(), studio: { id: "studio-1", name: "Maple", timezone: "America/Toronto" },
+      invitationId: "inv-1", invitationUrl: URL_,
+      phoneSuppression: async () => {
+        h.agreement = { data: null, error: { code: "08006" } };
+        return { ok: true, suppressed: false };
+      },
+    });
+    expect(result).toEqual({ state: "skipped", reason: "suppression_check_failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 2])("email only during the SMS code history check prevents attempt %i", async (attempt) => {
+    if (attempt === 2) fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+    let historyReads = 0;
+    const result = await sendWaitlistInvitationSms({
+      admin: admin(() => {
+        if (++historyReads !== attempt) return;
+        h.choice = { data: { email_only: true, paused: false, nonce_used: false }, error: null };
+        h.agreement = { data: "email_only", error: null };
+      }),
+      studio: { id: "studio-1", name: "Maple", timezone: "America/Toronto" },
+      invitationId: "inv-1", invitationUrl: URL_, sleep: async () => undefined,
+      phoneSuppression: async () => ({ ok: true, suppressed: false }),
+    });
+    expect(historyReads).toBe(attempt);
+    expect(result).toEqual({ state: "skipped", reason: "no_consent" });
+    expect(fetchMock).toHaveBeenCalledTimes(attempt - 1);
+    expect(settled()).toEqual([expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: "no_consent" })]);
+  });
+
+  it("an unchanged choice and sender permit one retry", async () => {
+    fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sleeps).toEqual([SMS_RETRY_DELAY_MS]);
+  });
+
+  it.each([
+    ["staff note alone", () => { h.agreement = { data: null, error: null }; }],
+    ["an agreement for another number", () => { h.agreement = { data: "+16045550111", error: null }; }],
+    ["email only", () => { h.agreement = { data: "email_only", error: null }; }],
+    ["a changed phone", () => { h.entry = answerForEntry("+16045550198"); }],
+    ["another studio owns the invitation", () => { h.entry = { data: [], error: null }; }],
+    ["an ambiguous entry", () => { h.entry = { data: [...answerForEntry().data, ...answerForEntry().data], error: null }; }],
+    ["no current record", () => { h.entry = { data: [{ ...answerForEntry().data[0], sms_consent: false }], error: null }; }],
+    ["an incomplete state", () => { h.choice = { data: { email_only: false }, error: null }; }],
+    ["a failed choice with a value", () => { h.agreement = { data: sender, error: { code: "08006" } }; }],
+    ["an incomplete history", () => { h.facts = { data: { keywords: [] }, error: null }; }],
+    ["a current STOP", () => { h.keywords = [stopped]; }],
+    ["a STOP followed by START with no proof the code came later", () => {
+      h.keywords = [{ ...stopped, last_start_at: "2026-10-06T00:00:00Z" }];
+    }],
+  ] as const)("keeps the invitation on email for %s", async (_label, arrange) => {
+    arrange();
+    expect((await send()).state).toBe("skipped");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped" })]);
+  });
+
+  it.each([
+    ["another entry for the same phone", () => { h.entry = answerForEntry("+16045550199", "entry-2"); }],
+    ["a changed phone", () => { h.entry = answerForEntry("+16045550198"); }],
+    ["a missing agreement", () => { h.agreement = { data: null, error: null }; }],
+    ["a new email-only choice", () => { h.agreement = { data: "email_only", error: null }; }],
+    ["a new STOP", () => { h.keywords = [stopped]; }],
+    ["a STOP and START between attempts", () => { h.keywords = [{ ...stopped, last_start_at: "2026-10-06T00:00:00Z" }]; }],
+    ["a failed entry read", () => { h.entry = { data: null, error: { code: "08006" } }; }],
+  ] as const)("after a retryable refusal, %s prevents another text", async (_label, change) => {
+    fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+    const result = await sendWaitlistInvitationSms({
+      admin: admin(), studio: { id: "studio-1", name: "Maple", timezone: "America/Toronto" },
+      invitationId: "inv-1", invitationUrl: URL_, sleep: async () => change(),
+    });
+    expect(result.state).toBe("skipped");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped" })]);
+  });
+});
+
 describe("MSG-007 success-path log privacy", () => {
   it("an accepted invitation logs outcome 'accepted' with no record id, phone, link or body", async () => {
     const { expectMinimumNecessary } = await import("@/tests/lib/sms/helpers/log-capture");

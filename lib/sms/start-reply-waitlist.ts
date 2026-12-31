@@ -6,8 +6,8 @@ import { lookupPhoneWideSuppression } from "./phone-suppression-lookup";
 import { resolveStudioSmsSender } from "./studio-sender";
 import { waitlistTextChoiceReader } from "./waitlist-reconsent-store";
 import { readStudioSettings } from "@/lib/studio/settings";
-import { rememberTextChoice } from "@/lib/waitlist/delivery/text-choice";
-import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
+import { invitationEvidence } from "@/lib/waitlist/delivery/text-choice";
+import { SMS_CONSENT_WORDING_BY_VERSION, waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 
 export type WaitlistStartRead =
   | { ok: true; resumed: boolean; emailOnly: boolean; studioName: string | null }
@@ -43,8 +43,11 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
     if (sender.senderE164 !== to) return NOTHING;
 
     const entries = matches
-      .filter((row) => typeof row.sms_consent_text_version === "string" && waitlistSmsEligibilitySkip(row) === null)
-      .map((row) => ({ id: row.entry_id }));
+      .filter((row) => waitlistSmsEligibilitySkip(row) === null)
+      .map((row) => ({
+        id: row.entry_id,
+        versioned: typeof row.sms_consent_text_version === "string" && Object.hasOwn(SMS_CONSENT_WORDING_BY_VERSION, row.sms_consent_text_version),
+      }));
     if (entries.length === 0) return NOTHING;
 
     const stop = await lookupPhoneWideSuppression(admin, e164, { scope: "waitlist_send", sender: to, account: sender.account });
@@ -53,15 +56,18 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
     const settings = await readStudioSettings(admin, studioId, ["send_waitlist_invitation_sms"]);
     if (!settings) return { ok: false };
     let resumed = false;
-    let emailOnly = true;
+    let emailOnly = false;
+    let eligible = false;
     for (const entry of entries) {
-      const choice = rememberTextChoice(waitlistTextChoiceReader(admin, { studioId, entryId: entry.id }));
-      const stored = await choice.read();
-      if (!stored.ok) return { ok: false };
-      if (stored.emailOnly) continue;
-      emailOnly = false;
-      if (settings.send_waitlist_invitation_sms && !choice.senderSkip(to)) resumed = true;
+      const read = waitlistTextChoiceReader(admin, { studioId, entryId: entry.id, expectedPhone: e164 });
+      const proof = await invitationEvidence(read, { versioned: entry.versioned, phone: e164, afterStart: true });
+      if (proof.skip === "suppression_check_failed") return { ok: false };
+      if (proof.kind === "email_only") emailOnly = true;
+      if (proof.skip) continue;
+      eligible = true;
+      if (settings.send_waitlist_invitation_sms && (proof.sender === undefined || proof.sender === to)) resumed = true;
     }
+    if (eligible) emailOnly = false;
     if (!resumed && !emailOnly) return NOTHING;
     const studio = await resolveHelpReplyStudio(admin, to);
     if (!studio) return { ok: false };

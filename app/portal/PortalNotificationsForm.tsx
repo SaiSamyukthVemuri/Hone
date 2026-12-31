@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { SuccessCheck } from "@/components/ui/success-check";
 import { SwitchRow } from "@/components/ui/switch";
@@ -13,8 +13,8 @@ type Status = { key: Reminder; checked: boolean } & (
   | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; problem: string }
 );
 
-export function PortalNotificationsForm({ clientId, choices, offered, smsNotice }: {
-  clientId: string; choices: Choices; offered: Choices; smsNotice: string;
+export function PortalNotificationsForm({ clientId, choices, offered, smsNotice, renewal }: {
+  clientId: string; choices: Choices; offered: Choices; smsNotice: string; renewal?: ReactNode;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const saving = status?.phase === "saving";
@@ -68,6 +68,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
           {option("email_rebooking", "Email when it’s time to rebook", "A reminder to book your next visit if you haven’t yet.")}
         </section>
       )}
+      {renewal}
       <section className={styles.paper}>
         <h2>Text reminders</h2>
         {smsNotice ? <p className="text-sm text-[#605e57]">{smsNotice}</p> : (

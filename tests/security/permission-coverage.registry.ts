@@ -423,6 +423,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     stopTextingRemindersAction: "owner(self)+admin",
     saveTextChoiceAction: "owner(self)+admin",
   },
+  "app/(app)/settings/integrations/text-messaging/renewal-actions.ts": {
+    readOwnerSmsRenewals: "owner(self)",
+  },
   "app/(app)/settings/integrations/text-messaging/turn-on-actions.ts": {
     turnOnTextsAction: "owner(self)+admin",
   },
@@ -843,6 +846,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     markPortalMessageReviewedAction: "not_staff(portal)+admin",
     createPortalMessageReplyAction: "not_staff(portal)+admin",
   },
+  "app/portal/sms-renewal-actions.ts": {
+    renewAppointmentTexts: "not_staff(portal)+admin",
+  },
   "app/portal/rebook-actions.ts": {
     loadPortalRebookSlotsAction: "not_staff(portal)+admin",
     loadPortalRebookNextAvailableAction: "not_staff(portal)+admin",
@@ -1191,6 +1197,9 @@ export const RPC_NAMES: readonly string[] = [
   "studio_sms_shared_fallback_refused",
   "sms_legacy_stop_sender",
   "show_studio_service",
+  "owner_sms_renewals",
+  "renew_appointment_sms_consent",
+  "sms_renewal_context",
   "sms_client_consent_version",
   "sms_send_permission_facts",
   "sms_help_studio_for_number",
@@ -1601,6 +1610,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_postcare_visit_override: "--sD",
   release_postcare_claim: "--sD",
   settle_sms_message: "--sD",
+  owner_sms_renewals: "-u-D",
+  renew_appointment_sms_consent: "--sD",
+  sms_renewal_context: "--sD",
   sms_client_consent_version: "--sD",
   sms_send_permission_facts: "--sD",
   sms_stop_event_state: "--sD",
