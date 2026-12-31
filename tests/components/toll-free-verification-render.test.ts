@@ -40,6 +40,17 @@ describe("asking the carrier to approve a toll-free number", () => {
     expect(h.match(/type="radio"/g)).toHaveLength(2);
     expect(h).not.toContain("checked");
   });
+  it("keeps the business route selected after profile approval, including a one-person business with an EIN", () => {
+    const h = html({ status: "approved" });
+    expect(h.match(/<input[^>]*checked[^>]*>/g)).toEqual([expect.stringContaining('value="business"')]);
+    expect(h).toContain("My studio is a registered business or has an EIN");
+    expect(h).not.toContain("Open the business form");
+  });
+  it("uses the earlier identity for corrections without asking for an EIN or offering a new filing route", () => {
+    const h = html({ status: "approved" }, { refusal: refusal([30498]) });
+    expect(h).toContain("Review and resubmit");
+    expect(h).not.toMatch(/<input\b|<fieldset\b|\bEIN\b|IRS letter|Open the (approval|business) form/);
+  });
   it("Learn more says why the question is asked, and that Hone pays with no other account needed", () => {
     const more = /<details data-testid="learn-more"[\s\S]*<\/details>/.exec(html())![0];
     expect(more).toContain("Carriers check a sole proprietor and a registered business differently.");
