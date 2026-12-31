@@ -2,7 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { InvoicePage, InvoiceRow } from "@/lib/subscriptions/billing-overview";
+import type Stripe from "stripe";
+import { readBillingInvoices, type InvoicePage, type InvoiceRow } from "@/lib/subscriptions/billing-overview";
 import { InvoiceHistory } from "@/app/(app)/settings/subscription/invoice-history";
 import { loadOlderInvoices } from "@/app/(app)/settings/subscription/actions";
 
@@ -64,11 +65,11 @@ describe("older subscription invoices", () => {
     expect(read.mock.calls).toEqual([["studio-a", "in_a"], ["studio-a", "in_b"], ["studio-a", "in_b"]]);
   });
 
-  it("can advance through unseen drafts, recover a failed request and avoid double rendering", async () => {
+  it.each(["in_draft_boundary", "in_c"])("recovers after a draft page and deduplicates overlaps at %s", async cursor => {
     await show({ rows: [], next: "in_a" });
     read.mockResolvedValueOnce({ rows: [], next: "in_b" })
       .mockRejectedValueOnce(new Error("synthetic transport detail"))
-      .mockResolvedValueOnce({ rows: [row("in_c", null)], next: "in_c" })
+      .mockResolvedValueOnce({ rows: [row("in_c", null)], next: cursor })
       .mockResolvedValueOnce({ rows: [row("in_c", null), row("in_d", 4900)], next: null });
     await more();
     expect(box.textContent).toContain("No finalized invoices on this page.");
@@ -80,8 +81,50 @@ describe("older subscription invoices", () => {
     expect(box.textContent).toContain("Refund status unavailable");
     await more();
     expect(count()).toBe(2);
-    expect(read.mock.calls.map(([, cursor]) => cursor)).toEqual(["in_a", "in_b", "in_b", "in_c"]);
+    expect(read.mock.calls.map(([, cursor]) => cursor)).toEqual(["in_a", "in_b", "in_b", cursor]);
     expect(box.querySelector("button")).toBeNull();
+  });
+
+  it("uses the last draft as the next cursor and hides a repeated invoice after a real page read", async () => {
+    const invoice = (id: string, status = "paid") => ({
+      id, status, customer: "cus_fixture", livemode: false, parent: { subscription_details: { subscription: "sub_fixture" } },
+      created: 1798639200, currency: "usd", total: 4900, amount_paid: 4900,
+      pre_payment_credit_notes_amount: 0, post_payment_credit_notes_amount: 0,
+    });
+    const list = vi.fn()
+      .mockResolvedValueOnce({ data: [invoice("in_1"), invoice("in_tail", "draft")], has_more: true })
+      .mockResolvedValueOnce({ data: [invoice("in_1"), invoice("in_2")], has_more: false });
+    const stripe = { invoices: { list } } as unknown as Stripe;
+    const page = (cursor: string) => readBillingInvoices(stripe, "cus_fixture", "sub_fixture", false, cursor);
+    await show({ rows: [], next: "in_a" });
+    read.mockImplementation((_studio, cursor) => page(cursor));
+    await more();
+    expect(count()).toBe(1);
+    expect(error()).toBeNull();
+    await more();
+    expect(list.mock.calls.map(([request]) => request.starting_after)).toEqual(["in_a", "in_tail"]);
+    expect(count()).toBe(2);
+    expect(error()).toBeNull();
+    expect(box.querySelector("button")).toBeNull();
+  });
+
+  it.each([true, false])("ignores an earlier studio's delayed response even with the same cursor (success %s)", async succeeds => {
+    let finish!: (page: InvoicePage | null) => void;
+    const delayed = new Promise<InvoicePage | null>(resolve => { finish = resolve; });
+    read.mockReturnValueOnce(delayed);
+    await show({ rows: [row("in_a", 0)], next: "in_same" });
+    act(() => box.querySelector("button")!.click());
+    expect(read).toHaveBeenCalledWith("studio-a", "in_same");
+    await show({ rows: [row("in_x", 0)], next: "in_same" }, "studio-b");
+    await act(async () => finish(succeeds ? { rows: [row("in_old", 4900)], next: "in_other" } : null));
+    expect(count()).toBe(1);
+    expect(box.textContent).not.toContain("Refunded");
+    expect(error()).toBeNull();
+    read.mockResolvedValueOnce({ rows: [row("in_y", 900)], next: null });
+    await more();
+    expect(read.mock.calls).toEqual([["studio-a", "in_same"], ["studio-b", "in_same"]]);
+    expect(count()).toBe(2);
+    expect(box.textContent).toContain("$9.00 USD refunded");
   });
 
   it("never carries earlier pages or a cursor error across a studio change", async () => {
