@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE } from "@/lib/intake/questionnaire";
 import { useRouter } from "next/navigation";
 import {
@@ -21,7 +22,8 @@ import {
   IntakeConsentForms,
   type RenderedConsentForm,
 } from "./IntakeConsentForms";
-import { saveIntakeStepAction, submitIntakeAction } from "./actions";
+import { LOST_REQUEST_FAILURE, lostResponse } from "@/lib/actions/action-result";
+import { saveIntakeStepAction, submitIntakeAction, type SaveResult } from "./actions";
 
 type Responses = Record<string, unknown>;
 
@@ -67,10 +69,18 @@ export function IntakeWizard({
   const [responses, setResponses] = useState<Responses>(initialResponses);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [savingError, setSavingError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
-  const [consentAnswers, setConsentAnswers] = useState<
-    Record<string, IntakeConsentResponse>
+  const [isPending, startTransition] = useSubmissionTransition();
+  const [reviewed, setReviewed] = useState<
+    Record<string, Pick<RenderedConsentForm, "formType" | "renderedTemplateHash"> & { response: IntakeConsentResponse }>
   >({});
+  const consentAnswers: Record<string, IntakeConsentResponse> = {};
+  for (const form of consentForms) {
+    const saved = reviewed[form.templateId];
+    if (!form.portalCompletion && form.renderedTemplateHash && saved?.formType === form.formType &&
+        saved.renderedTemplateHash === form.renderedTemplateHash) {
+      consentAnswers[form.templateId] = saved.response;
+    }
+  }
   const [consentErrors, setConsentErrors] = useState<Record<string, string>>({});
 
   const hasConsentPhase = consentForms.length > 0;
@@ -95,10 +105,16 @@ export function IntakeWizard({
     templateId: string,
     response: IntakeConsentResponse | null,
   ) {
-    setConsentAnswers((prev) => {
+    const form = consentForms.find((f) => f.templateId === templateId);
+    if (!form || form.portalCompletion) return;
+    setReviewed((prev) => {
       const next = { ...prev };
       if (response === null) delete next[templateId];
-      else next[templateId] = response;
+      else next[templateId] = {
+        formType: form.formType,
+        renderedTemplateHash: form.renderedTemplateHash,
+        response,
+      };
       return next;
     });
     setConsentErrors((prev) => {
@@ -140,21 +156,32 @@ export function IntakeWizard({
     });
   }
 
+  function save(action: () => Promise<SaveResult>, onSaved: () => void) {
+    startTransition(async () => {
+      const result: SaveResult = await action().catch(lostResponse(LOST_REQUEST_FAILURE));
+      if (!result.ok) {
+        setSavingError(result.error);
+        setConflict(result.code === "conflict" || result.code === "terminal");
+        return;
+      }
+      setRevision(result.revision);
+      onSaved();
+    });
+  }
+
   function goBack() {
     if (step <= 1) return;
     const nextStep = step - 1;
     setSavingError(null);
-    setStep(nextStep);
-    startTransition(async () => {
-      const res = await saveIntakeStepAction({
+    save(
+      () => saveIntakeStepAction({
         token,
         expectedRevision: revision,
         step: Math.min(nextStep, TOTAL_STEPS),
         responses: outbound(),
-      });
-      if (!res.ok) { setSavingError(res.error); setConflict(res.code === "conflict" || res.code === "terminal"); }
-      else setRevision(res.revision);
-    });
+      }),
+      () => setStep(nextStep),
+    );
   }
 
   function showErrors(stepErrors: Record<string, string>, questions: ReadonlyArray<{ key: string }>) {
@@ -182,15 +209,10 @@ export function IntakeWizard({
       onDeferredChange({ expectedRevision: revision, responses: outbound() });
       return;
     }
-    startTransition(async () => {
-      const res = await submitIntakeAction({ token, expectedRevision: revision, responses: outbound() });
-      if (!res.ok) {
-        setSavingError(res.error);
-        setConflict(res.code === "conflict" || res.code === "terminal");
-        return;
-      }
-      router.push(submittedHref);
-    });
+    save(
+      () => submitIntakeAction({ token, expectedRevision: revision, responses: outbound() }),
+      () => router.push(submittedHref),
+    );
   }
 
   function goNext() {
@@ -224,21 +246,15 @@ export function IntakeWizard({
 
     if (step < lastPhase) {
       const nextStep = step + 1;
-      startTransition(async () => {
-        const res = await saveIntakeStepAction({
+      save(
+        () => saveIntakeStepAction({
           token,
-        expectedRevision: revision,
+          expectedRevision: revision,
           step: Math.min(nextStep, TOTAL_STEPS),
           responses: outbound(),
-        });
-        if (!res.ok) {
-          setSavingError(res.error);
-          setConflict(res.code === "conflict" || res.code === "terminal");
-          return;
-        }
-        setRevision(res.revision);
-        setStep(nextStep);
-      });
+        }),
+        () => setStep(nextStep),
+      );
       return;
     }
 
@@ -266,29 +282,31 @@ export function IntakeWizard({
         )}
       </div>
 
-      {onConsentPhase ? (
-        <IntakeConsentForms
-          forms={consentForms}
-          answers={consentAnswers}
-          onChange={setConsentAnswer}
-          errors={consentErrors}
-        />
-      ) : (
-        <div className="flex flex-col gap-5">
-          {visibleQuestions.map((q) => (
-            <IntakeQuestionField
+      <fieldset disabled={isPending} className="min-w-0">
+        {onConsentPhase ? (
+          <IntakeConsentForms
+            forms={consentForms}
+            answers={consentAnswers}
+            onChange={setConsentAnswer}
+            errors={consentErrors}
+          />
+        ) : (
+          <div className="flex flex-col gap-5">
+            {visibleQuestions.map((q) => (
+              <IntakeQuestionField
                 noneValue={catalogue.noneValue}
-              key={q.key}
-              q={q}
-              value={responses[q.key]}
-              notesValue={responses[`${q.key}_notes`]}
-              onChange={(v) => setValue(q.key, v)}
-              onNotesChange={(v) => setValue(`${q.key}_notes`, v)}
-              error={errors[q.key]}
-            />
-          ))}
-        </div>
-      )}
+                key={q.key}
+                q={q}
+                value={responses[q.key]}
+                notesValue={responses[`${q.key}_notes`]}
+                onChange={(v) => setValue(q.key, v)}
+                onNotesChange={(v) => setValue(`${q.key}_notes`, v)}
+                error={errors[q.key]}
+              />
+            ))}
+          </div>
+        )}
+      </fieldset>
 
       {conflict && (
         <button type="button" className="text-sm underline" onClick={() => window.location.reload()}>
@@ -296,7 +314,7 @@ export function IntakeWizard({
         </button>
       )}
       {savingError && (
-        <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
           {savingError}
         </p>
       )}

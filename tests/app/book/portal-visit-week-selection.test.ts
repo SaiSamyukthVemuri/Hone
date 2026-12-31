@@ -87,3 +87,69 @@ it("requires a fresh time selection after navigating either direction between we
     await act(async () => root.unmount());
   }
 });
+
+it.each(["offline", "refused"])("offers a retry instead of reporting no times after a failed visit week lookup (%s)", async (failure) => {
+  const today = "2026-12-27";
+  if (failure === "offline") actions.load.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  else actions.load.mockResolvedValueOnce({ ok: false, code: "unavailable", error: "Try later" });
+  actions.load.mockResolvedValueOnce({
+    ok: true,
+    dueLine: null,
+    days: [{ date: today, slots: [{ start: today + "T10:00:00Z", end: today + "T10:30:00Z", startLabel: "10:00 AM" }] }],
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(VisitBooking, {
+      slug: "studio",
+      services: [{ id: "service", name: "Synthetic Consult", durationMinutes: 30 }],
+      firstVisit: false,
+      today,
+      maxDate: today,
+      timeZoneLabel: "UTC", pageOwner: "owner",
+    })));
+    expect(container.textContent).not.toContain("No times this day");
+    expect(container.querySelector('[aria-label*="no times"]')).toBeNull();
+    const retry = [...container.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Try again");
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    expect(container.textContent).toContain("10:00 AM");
+    expect(container.textContent).not.toContain("Try again");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps the selected time if the reservation response is lost", async () => {
+  actions.push.mockClear();
+  const hold = Promise.withResolvers<never>();
+  actions.hold.mockReset().mockReturnValue(hold.promise);
+  actions.load.mockResolvedValueOnce({ ok: true, dueLine: null, days: [{
+    date: "2030-01-07", slots: [{ start: "2030-01-07T10:00:00Z", end: "2030-01-07T10:30:00Z", startLabel: "10:00 AM" }],
+  }] });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const button = (label: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
+  try {
+    await act(async () => root.render(createElement(VisitBooking, {
+      slug: "studio", services: [{ id: "s", name: "Consult", durationMinutes: 30 }],
+      firstVisit: false, today: "2030-01-07", maxDate: "2030-01-14", timeZoneLabel: "UTC", pageOwner: "owner",
+    })));
+    await act(async () => button("10:00 AM").click());
+    const reserve = button("Reserve this time");
+    await act(async () => {
+      reserve.click();
+      reserve.click();
+    });
+    const locked = button("10:00 AM").matches(":disabled");
+    await act(async () => hold.reject(new TypeError("Failed to fetch")));
+    expect(locked).toBe(true);
+    expect(container.querySelector('[role=alert]')?.textContent).toMatch(/connection/i);
+    expect(button("Reserve this time").disabled).toBe(false);
+    expect(actions.hold).toHaveBeenCalledOnce();
+    expect(actions.push).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

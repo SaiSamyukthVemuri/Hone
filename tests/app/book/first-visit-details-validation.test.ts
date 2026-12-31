@@ -37,7 +37,7 @@ async function type(id: string, value: string) {
 }
 const submit = () => act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 
-async function mount(setup: Partial<FirstVisitSetup> = {}) {
+async function mount(setup: Partial<FirstVisitSetup> = {}, chooseSlot = true) {
   await act(async () => root.render(createElement(FirstVisitBooking, {
     slug: "studio",
     studioName: "Synthetic Studio",
@@ -49,6 +49,7 @@ async function mount(setup: Partial<FirstVisitSetup> = {}) {
     onChangeClientType: () => {},
     portalEnabled: true,
   })));
+  if (!chooseSlot) return;
   const slot = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "10:00 AM");
   await act(async () => slot!.click());
 }
@@ -102,6 +103,45 @@ it("stops on the first missing contact field with an inline error, focuses it an
   expect(actions.start).toHaveBeenCalledOnce();
 });
 
+it("only retries the first visit with the actual forms and policy the client reviewed", async () => {
+  const setup = { consents: [treatment, studioAgreement], policyText: "First terms", policyHash: "v1" };
+  actions.start.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await mount(setup);
+  await type("first-visit-name", "Synthetic Client");
+  await type("first-visit-email", "client@example.test");
+  await type("first-visit-phone", "416 555 0100");
+  for (const id of ["agree-t1", "agree-t3", "policy"]) {
+    await act(async () => field(`first-visit-${id}`)!.click());
+  }
+  await type("first-visit-signature", "Synthetic Client");
+  await submit();
+  expect(actions.start).toHaveBeenCalledTimes(1);
+  await mount({ ...setup }, false);
+  expect(field("first-visit-signature")!.value).toBe("Synthetic Client");
+  expect(field("first-visit-agree-t1")!.checked).toBe(true);
+  expect(field("first-visit-policy")!.checked).toBe(true);
+  await mount({
+    ...setup, policyText: "Revised terms", policyHash: "v2",
+    consents: [{ ...treatment, body: "New agreement", templateHash: "updated" }, studioAgreement],
+  }, false);
+  expect(field("first-visit-name")!.value).toBe("Synthetic Client");
+  expect(field("first-visit-agree-t3")!.checked).toBe(true);
+  expect(field("first-visit-agree-t1")!.checked).toBe(false);
+  expect(field("first-visit-policy")!.checked).toBe(false);
+  expect(field("first-visit-signature")!.value).toBe("");
+  await submit();
+  expect(actions.start).toHaveBeenCalledTimes(1);
+  for (const id of ["agree-t1", "policy"]) {
+    await act(async () => field(`first-visit-${id}`)!.click());
+  }
+  await type("first-visit-signature", "Synthetic Client");
+  await submit();
+  expect(actions.start).toHaveBeenCalledTimes(2);
+  const retry = actions.start.mock.calls[1]![0] as FormData;
+  expect(retry.getAll("template")).toEqual(["t1:updated", "t3:h3"]);
+  expect(retry.get("policy_accepted")).toBe("true");
+});
+
 it("points at the unchecked form and the missing signature instead of a generic message", async () => {
   await mount({ consents: [treatment] });
   await type("first-visit-name", "Synthetic Client");
@@ -138,4 +178,18 @@ it("asks for no signature before the intake when only treatment consent is owed 
   const sent = actions.start.mock.calls[0]![0] as FormData;
   expect(sent.getAll("template")).toEqual([]);
   expect(sent.get("policy_accepted")).toBe("true");
+});
+
+it("keeps contact and time choices fixed while the first visit is being booked", async () => {
+  const request = Promise.withResolvers<{ ok: false; error: string }>();
+  actions.start.mockReturnValueOnce(request.promise);
+  await mount();
+  await type("first-visit-name", "Synthetic Client");
+  await type("first-visit-email", "client@example.test");
+  await type("first-visit-phone", "4165550100");
+  await submit();
+  const locked = field("first-visit-email")?.matches(":disabled");
+  await act(async () => request.resolve({ ok: false, error: "Try again" }));
+  expect(locked).toBe(true);
+  expect(field("first-visit-email")?.matches(":disabled")).toBe(false);
 });

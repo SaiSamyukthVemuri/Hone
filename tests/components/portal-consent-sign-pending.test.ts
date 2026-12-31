@@ -37,13 +37,68 @@ function setInput(el: HTMLInputElement, value: string) {
 
 const submitButton = () => host.querySelector('button[type="submit"]') as HTMLButtonElement;
 
-async function fillAndSubmit() {
+async function fillAndSubmit(repeat = false) {
   await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never], pageOwner: "owner" })));
   await act(async () => (host.querySelector("li button") as HTMLButtonElement).click());
   await act(async () => setInput(host.querySelector('input[type="text"], input:not([type])') as HTMLInputElement, "Synthetic Client"));
   await act(async () => (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
-  await act(async () => submitButton().click());
+  await act(async () => {
+    submitButton().click();
+    if (repeat) submitButton().click();
+  });
 }
+
+it("does not transfer a prior signature to revised content under the same form id", async () => {
+  sign.action.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await fillAndSubmit();
+  const revised = { ...template, renderedTemplateHash: "revised", body: "Revised" };
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [revised as never], pageOwner: "owner" })));
+  expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
+  expect(host.querySelector<HTMLInputElement>('input[type=text], input:not([type])')?.value).toBe("");
+  expect(submitButton().disabled).toBe(true);
+  expect(sign.action).toHaveBeenCalledOnce();
+});
+
+it("does not carry a typed signature over to a different client's page", async () => {
+  sign.action.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await fillAndSubmit();
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never], pageOwner: "another-client" })));
+  expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
+  expect(host.querySelector<HTMLInputElement>('input[type=text], input:not([type])')?.value).toBe("");
+  expect(sign.action).toHaveBeenCalledOnce();
+});
+
+it("keeps the active form while signing when another review is selected", async () => {
+  const request = Promise.withResolvers<{ ok: boolean; error: string }>();
+  sign.action.mockReturnValue(request.promise);
+  const extra = { ...template, id: "other", title: "Other" };
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never, extra as never], pageOwner: "owner" })));
+  await act(async () => (host.querySelector("li button") as HTMLButtonElement).click());
+  await act(async () => setInput(host.querySelector('input[type="text"], input:not([type])') as HTMLInputElement, "Synthetic Client"));
+  await act(async () => (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
+  await act(async () => submitButton().click());
+  const other = host.querySelector<HTMLButtonElement>("li:last-child button")!;
+  await act(async () => other.click());
+  const stillOpen = host.querySelector("li:first-child form") !== null;
+  await act(async () => request.resolve({ ok: false, error: "Try again." }));
+  expect(stillOpen).toBe(true);
+  expect(host.querySelector<HTMLInputElement>("li:first-child input[type=checkbox]")?.checked).toBe(true);
+  expect(other.disabled).toBe(false);
+});
+
+it("signs once when two submits precede the pending render and permits retry after a refusal", async () => {
+  const request = Promise.withResolvers<{ ok: boolean; error: string }>();
+  sign.action.mockReturnValue(request.promise);
+  await fillAndSubmit(true);
+  await act(async () => request.resolve({ ok: false, error: "Synthetic refusal." }));
+  expect(sign.action).toHaveBeenCalledOnce();
+  expect(nav.refresh).not.toHaveBeenCalled();
+  sign.action.mockResolvedValue({ ok: true, signatureId: "sig" });
+  await act(async () => submitButton().click());
+  expect(sign.action).toHaveBeenCalledTimes(2);
+  expect(nav.refresh).toHaveBeenCalledOnce();
+  expect(submitButton().textContent).toBe("Signed");
+});
 
 it("refreshes the page only after the sign transition has ended, and never re-enables signing", async () => {
   let resolve!: (r: unknown) => void;
@@ -91,6 +146,15 @@ it("a refused sign shows the error, re-enables signing and does not refresh", as
   await fillAndSubmit();
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Synthetic refusal.");
   expect(submitButton().textContent).toBe("Sign form");
+  expect(submitButton().disabled).toBe(false);
+  expect(nav.refresh).not.toHaveBeenCalled();
+});
+
+it("keeps the signature and shows an uncertain outcome when the response is lost", async () => {
+  sign.action.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await fillAndSubmit();
+  expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/connection/i);
+  expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);
   expect(submitButton().disabled).toBe(false);
   expect(nav.refresh).not.toHaveBeenCalled();
 });

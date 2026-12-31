@@ -1,7 +1,9 @@
 "use client";
 
+import { lostResponse } from "@/lib/actions/action-result";
 import { SuccessCheck } from "@/components/ui/success-check";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
@@ -26,6 +28,7 @@ export function PortalConsentForms({
   pageOwner: string;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [signing, beginSigning, isSigning] = useSubmissionTransition();
 
   if (templates.length === 0) return null;
 
@@ -42,9 +45,12 @@ export function PortalConsentForms({
           <li key={t.id}>
             {openId === t.id ? (
               <PortalConsentSignForm
+                key={JSON.stringify([pageOwner, t.id, t.renderedTemplateHash, t.form_type])}
                 template={t}
                 pageOwner={pageOwner}
-                onCancel={() => setOpenId(null)}
+                pending={signing}
+                startTransition={beginSigning}
+                onCancel={() => { if (!isSigning()) setOpenId(null); }}
               />
             ) : (
               <article
@@ -75,7 +81,8 @@ export function PortalConsentForms({
                 )}
                 <button
                   type="button"
-                  onClick={() => setOpenId(t.id)}
+                  disabled={signing}
+                  onClick={() => { if (!isSigning()) setOpenId(t.id); }}
                   className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
                   style={{
                     backgroundColor: "#0A0A0A",
@@ -97,10 +104,14 @@ function PortalConsentSignForm({
   template,
   pageOwner,
   onCancel,
+  pending,
+  startTransition,
 }: {
   template: ConsentFormTemplateForSigning;
   pageOwner: string;
   onCancel: () => void;
+  pending: boolean;
+  startTransition: (action: () => Promise<void>) => void;
 }) {
   const [signatureName, setSignatureName] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -109,7 +120,6 @@ function PortalConsentSignForm({
     "accepted" | "denied" | null
   >(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
   const router = useRouter();
   const [signed, setSigned] = useState(false);
   const [pageUpdateStale, setPageUpdateStale] = useState(false);
@@ -135,6 +145,7 @@ function PortalConsentSignForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending || signed) return;
     setError(null);
     const trimmed = signatureName.trim();
     if (trimmed.length === 0) {
@@ -164,7 +175,9 @@ function PortalConsentSignForm({
       fd.set("response", photoResponse);
     }
     startTransition(async () => {
-      const r = await signConsentFormAction(fd);
+      const r = await signConsentFormAction(fd).catch(
+        lostResponse("We couldn’t confirm your signature. Check your connection and review your forms before signing again."),
+      );
       if (!r.ok) {
         setError(r.error);
         return;
@@ -182,6 +195,7 @@ function PortalConsentSignForm({
         border: "1px solid #cfd0c8",
       }}
     >
+      <fieldset disabled={pending || signed} className="contents">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <p className="text-[15px] font-medium text-[#0A0A0A]">{template.title}</p>
@@ -329,6 +343,7 @@ function PortalConsentSignForm({
               : "Sign form"}
         </button>
       </div>
+      </fieldset>
     </form>
   );
 }
