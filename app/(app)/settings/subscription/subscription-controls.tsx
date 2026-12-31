@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { ChargeConsentBox } from "@/components/billing/charge-consent";
-import { costsMore, PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConsentValue } from "@/lib/subscriptions/charge-consent";
+import { PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConfirmation } from "@/lib/subscriptions/charge-consent";
 import { planPriceLabel, PLANS, PLAN_KEYS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 import type { SoloImpact } from "@/lib/subscriptions/owner-billing";
 import { changeSubscription } from "./actions";
@@ -36,7 +36,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
   const affectsTeam = downgrading && soloImpact && (soloImpact.members.length > 0 || soloImpact.invitations.length > 0);
   const changing = !cancel && selected !== current;
   const consent = changing && periodEnd
-    ? { value: planChangeConsentValue(selected, periodEnd), label: planChangeConsentLabel(current, selected, periodEnd) } : null;
+    ? { ...planChangeConfirmation(current, selected, periodEnd, monthly), label: planChangeConsentLabel(current, selected, periodEnd) } : null;
   const confirmLabel = cancel ? "Cancel at end of billing period" : affectsTeam ? "Remove team access and switch to Solo" : "Switch to " + PLANS[selected].label;
   return <div>
     <Button size="sm" variant={cancel ? "danger" : undefined} onClick={() => { setSelected(current); dialog.current?.showModal(); }}>{cancel ? "Cancel subscription" : "Change tier"}</Button>
@@ -73,7 +73,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
           </> : <p>Refresh this page to load the team affected by this change.</p>}
         </div>}
         {changing && !consent && <p role="alert" className="text-sm">We couldn’t load your renewal date. Refresh this page before you change your tier.</p>}
-        {consent && (costsMore(current, selected) ? <ChargeConsentBox {...consent} details={PLAN_CHANGE_DETAILS}/> : <div className="space-y-2 text-sm">
+        {consent && (consent.requiresTick ? <ChargeConsentBox {...consent} details={PLAN_CHANGE_DETAILS}/> : <div className="space-y-2 text-sm">
           <input type="hidden" name="charge_consent" value={consent.value}/>
           <p className="font-medium">{consent.label}</p>
           <p>{PLAN_CHANGE_DETAILS}</p>

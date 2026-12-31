@@ -12,9 +12,9 @@ import { hostedInvoiceUrl } from "@/lib/subscriptions/hosted-invoice-url";
 import { readOwnerBilling, readOwnerProviderIds } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled, parsePlanKey, restartCheckoutAllowed } from "@/lib/subscriptions/plans";
 import { matchesBillingMode } from "@/lib/subscriptions/billing-mode";
-import { readNextChargeDate } from "@/lib/subscriptions/next-charge-date";
+import { readNextCharge } from "@/lib/subscriptions/next-charge-date";
 import {
-  chargeConsentGiven, costsMore, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
+  chargeConsentGiven, costsMore, planChangeConfirmation, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
 import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 
@@ -98,9 +98,16 @@ export async function changeSubscription(studioId: string, version: string | nul
   const from = parsePlanKey(billing.plan);
   if (plan && !from) redirect(billingPath + "?error=change");
   if (plan && from && costsMore(from, plan) && !form.has("charge_consent")) redirect(billingPath + "?error=charge&plan=" + plan);
-  const startsOn = plan && (await readNextChargeDate(billing, billing.studio));
+  const next = plan && (await readNextCharge(billing, billing.studio));
+  const startsOn = next?.startsOn;
   if (plan && !startsOn) redirect(billingPath + "?error=" + (billing.cancel_at ? "cancel_scheduled" : billing.overdue ? "overdue" : "change"));
-  if (plan && startsOn && form.get("charge_consent") !== planChangeConsentValue(plan, startsOn)) redirect(billingPath + "?error=stale");
+  if (plan && from && next) {
+    if (next.monthlyPlan && next.monthlyPlan !== from) redirect(billingPath + "?error=stale");
+    const monthly = next.monthlyPlan === from ? next.monthly : null;
+    const consent = planChangeConfirmation(from, plan, next.startsOn, monthly);
+    if (consent.requiresTick && !form.has("charge_consent")) redirect(billingPath + "?error=charge&plan=" + plan);
+    if (form.get("charge_consent") !== consent.value) redirect(billingPath + "?error=stale");
+  }
   const db = await createClient();
   const { data, error } = await db.rpc("request_hone_subscription_change", {
     p_studio: studioId, p_target: target, p_version: version, p_team_version: form.get("teamVersion") ?? null,
