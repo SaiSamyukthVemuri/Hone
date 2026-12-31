@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
+import { StudioDetailsFields } from "@/app/(app)/settings/integrations/text-messaging/SetupFormFields";
 import { studioLinkStopLine } from "@/lib/sms/appointment-sms-copy";
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 const header = (studio: { name?: string | null }, purpose: "appointment" | "intake" | "invitation") =>
@@ -57,11 +58,24 @@ describe("the pages take the name from studioTextingName", () => {
 });
 describe("one name everywhere: the texts, the opt-in box and the stored wording use the display name", () => {
   const read = (p: string) => readFileSync(p, "utf8");
+  it("shows the managed confirmation and HELP instructions in the dedicated number setup preview", () => {
+    const preview = text(renderToString(createElement(StudioDetailsFields, {
+      details: { name: "  Maple Studio  ", contact: "help@example.test" },
+      errors: {}, clear: () => undefined, onChange: () => undefined,
+    })));
+    expect(preview).toContain("Maple Studio: confirmed for ");
+    expect(preview).toContain("Reply STOP to opt out or HELP for help.");
+    expect(preview).not.toContain("Do not reply here");
+  });
+
   it("every text body is built with nameInText, never the raw studio name", () => {
     const send = read("lib/sms/send-appointment.ts");
     expect(send).toContain("buildBookingConfirmationSms({\n        studioName: smsStudioName,");
     expect(send).toContain("studioName: textName,");
-    expect(send).toContain("args.buildBody(gate.normalizedPhone, textName)");
+    expect(send.match(/args\.buildBody\(.*\)/g)).toEqual([
+      "args.buildBody(gate.normalizedPhone, textName, appointmentReplyPolicy(sender))",
+    ]);
+    expect(send).toContain("replyPolicy: appointmentReplyPolicy(sender),");
     expect(read("lib/waitlist/delivery/sms.ts")).toContain("studioName: textName,");
     expect(read("lib/waitlist/delivery/join-ack-sms.ts")).toContain("buildWaitlistJoinAckSms({ studioName: textName })");
     for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {

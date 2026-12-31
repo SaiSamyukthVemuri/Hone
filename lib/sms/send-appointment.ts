@@ -16,6 +16,7 @@ import {
   buildBookingConfirmationSms,
   build24hReminderSms,
   build2hReminderSms,
+  type AppointmentReplyPolicy,
 } from "./templates";
 import {
   outboundSmsFence,
@@ -42,6 +43,10 @@ import { resolveSenderWithinLimits } from "./texting-limits";
 import { sameAccount } from "./twilio-account";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
+
+function appointmentReplyPolicy(sender: ApprovedSender): AppointmentReplyPolicy {
+  return sender.account.owner === "hone" ? "managed" : "legacy";
+}
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
 import { readStudioSmsPauseState } from "./studio-pause";
 import { isSmsDestinationBlocked, noteSmsSendDestination } from "./destination-block";
@@ -296,9 +301,10 @@ export async function sendBookingConfirmationSmsToClient(
     smsType: "confirmation",
     studio: input.studio,
     client: input.client,
-    buildBody: (_phone, smsStudioName) =>
+    buildBody: (_phone, smsStudioName, replyPolicy) =>
       buildBookingConfirmationSms({
         studioName: smsStudioName,
+        replyPolicy,
         startsAt: input.startsAt,
         timezone: input.timezone,
         intakeUrl: input.intakeUrl,
@@ -442,6 +448,7 @@ async function sendReminder(
     const build = smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms;
     const body = build({
       studioName: textName,
+      replyPolicy: appointmentReplyPolicy(sender),
       startsAt,
       timezone: args.timezone,
       manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt)),
@@ -800,7 +807,7 @@ type SendOneArgs = {
   smsType: SmsType;
   studio: ConsentGateInput["studio"];
   client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
-  buildBody: (normalizedPhone: string, smsStudioName: string) => string;
+  buildBody: (normalizedPhone: string, smsStudioName: string, replyPolicy: AppointmentReplyPolicy) => string;
   to: (normalizedPhone: string) => string;
   phoneSuppression?: PhoneSuppressionRead;
 };
@@ -909,7 +916,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   let attempt: LedgeredAttempt | null = null;
 
   try {
-    const body = args.buildBody(gate.normalizedPhone, textName);
+    const body = args.buildBody(gate.normalizedPhone, textName, appointmentReplyPolicy(sender));
     const to = args.to(gate.normalizedPhone);
     attempt = await sendWithLedgerRow({
       admin: args.admin,

@@ -264,6 +264,18 @@ describe("a STOP that Twilio has and Hone's list does not", () => {
       await five();
       expect(twilio.sent.map((t) => t.account)).toEqual(Array(5).fill("legacy"));
     });
+    it.each([
+      { studioId: AMERICAN, account: "us", expected: "Reply STOP to opt out or HELP for help." },
+      { studioId: CANADIAN, account: "legacy", expected: "Do not reply here except STOP to opt out." },
+    ])("the $account sender gives its own reply instructions on all three appointment paths", async ({ studioId, account, expected }) => {
+      await five(studioId);
+      expect(twilio.sent.map((t) => t.account)).toEqual(Array(5).fill(account));
+      const bodies = twilio.sent.slice(0, 3).map((text) => text.body);
+      expect(bodies[0]).toContain("confirmed for ");
+      expect(bodies[1]).toContain("Reminder from ");
+      expect(bodies[2]).toContain("Today's appointment");
+      for (const body of bodies) expect(body?.endsWith(expected)).toBe(true);
+    });
     it("sends all five from the dedicated number with durable links and permission", async () => {
       await five(AMERICAN);
       expect(twilio.sent.map((t) => [t.account, t.from, t.to])).toEqual(Array(5).fill(["us", TOLL_FREE, PHONE]));

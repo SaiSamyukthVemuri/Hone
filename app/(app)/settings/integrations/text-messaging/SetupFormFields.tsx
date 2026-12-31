@@ -55,7 +55,7 @@ function TextPreview({ name }: { name: string }) {
     <figure data-testid="text-preview" className="flex flex-col gap-1">
       <figcaption className="text-xs text-fg-muted">Example text</figcaption>
       <p className="w-fit max-w-sm whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-surface-sunken px-3 py-2 text-sm">
-        {buildBookingConfirmationSms({ studioName: name.trim() || "Your studio", ...EXAMPLE_VISIT })}
+        {buildBookingConfirmationSms({ studioName: name.trim() || "Your studio", replyPolicy: "managed", ...EXAMPLE_VISIT })}
       </p>
     </figure>
   );
