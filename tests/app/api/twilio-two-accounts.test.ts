@@ -5,10 +5,19 @@ import { OLDER_ACCOUNT_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 
 type Stored = "absent" | "broken" | "none" | "legacy" | "us" | "ca" | null;
-const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, failFirstReceipt: false, resumes: false, help: 0, stored: "us" as Stored, assignment: "held" as "held" | "orphan" | "released" | "changed_account" | "changed_studio" | "unreadable", known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
+const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0,
+  failedAlert: false as false | "write" | "throw", uncheckedResult: true as unknown, refusedOrigins: [] as unknown[], finished: [] as string[], recordFails: false, failFirstReceipt: false, resumes: false, help: 0, stored: "us" as Stored, assignment: "held" as "held" | "orphan" | "released" | "changed_account" | "changed_studio" | "unreadable", known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
 vi.unmock("@/lib/sms/sender-account-read");
 vi.unmock("@/lib/sms/subaccount-key");
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string; severity: string; dedupeKey?: string }) => void (h.alerts.push(a.event), h.told.push(a)) }));
+vi.mock("@/lib/ops/alerts", () => {
+  async function record(a: { event: string; severity: string; dedupeKey?: string }) {
+    h.alerts.push(a.event);
+    h.told.push(a);
+    if (h.failedAlert === "throw") throw new Error("synthetic read failure");
+    return !h.failedAlert;
+  }
+  return { recordOpsAlert: record, recordOpsAlertDurably: record };
+});
 vi.mock("@/lib/sms/consent-ledger-store", async (load) => ({
   ...(await load<object>()),
   recordSmsKeyword: async (_admin: unknown, a: { sender: string | null; kind: string; messageSid: string }) => {
@@ -43,6 +52,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return {
       from: page,
       rpc: (fn: string, args: Record<string, unknown>) => {
+        if (fn === "record_signed_sms_keyword" && args.p_phone === "604-55") {
+          h.refusedOrigins.push(args.p_kind);
+          return Promise.resolve({ data: null, error: { code: "22023", message: "unusable signed keyword" } });
+        }
         if (fn === "record_signed_sms_keyword") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_kind, p_phone) in the schema cache", hint: null } });
         if (fn === "studio_sms_sender_account") {
           h.reads += 1;
@@ -64,6 +77,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         }
         if (fn === "note_unchecked_twilio_inbound") {
           h.noted += 1;
+          if (h.uncheckedResult !== true) return Promise.resolve({ data: h.uncheckedResult, error: null });
           h.due ??= { from: "2027-01-05T00:00:00Z", marked: true };
           return Promise.resolve({ data: true, error: null });
         }
@@ -124,6 +138,9 @@ beforeEach(() => {
   h.receipts.clear();
   h.due = null;
   h.noted = 0;
+  h.failedAlert = false;
+  h.uncheckedResult = true;
+  h.refusedOrigins.length = 0;
   h.recordFails = false;
   h.failFirstReceipt = false;
   h.resumes = false;
@@ -209,6 +226,16 @@ describe("a studio's own number while its texts are switched off", () => {
   });
 });
 
+it.each([false, null, "true"])("does not accept an unchecked inbound mark of %j as confirmation", async mark => {
+  h.uncheckedResult = mark;
+  const response = await inbound(signed("/api/twilio/inbound-sms", {
+    AccountSid: ACCOUNTS.us.sid, From: "unknown-origin", To: TOLL_FREE, Body: "STOP", MessageSid: "SM" + "2".repeat(32),
+  }, ACCOUNTS.us.token));
+  expect([h.noted, h.keywords, h.receipts.size, twilio.sent]).toEqual([1, [], 0, []]);
+  expect(h.told).toMatchObject([{ event: "twilio_inbound_stop_record_failed", severity: "critical" }]);
+  expect([response.status, await response.json()]).toEqual([500, { ok: false }]);
+});
+
 const advanced = (account: Name, To: string, Body: string, OptOutType: string) =>
   inbound(signed("/api/twilio/inbound-sms", {
     AccountSid: ACCOUNTS[account].sid, From: CLIENT, To, Body, OptOutType,
@@ -244,6 +271,33 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("signed Advanced
     for (const text of ["missing-origin", "stop-word", number, CLIENT, ACCOUNTS[account].sid]) {
       expect(JSON.stringify(h.told)).not.toContain(text);
     }
+  });
+  it.each(["write", "throw"] as const)("leaves an untraceable withdrawal unacknowledged on alert %s failure", async failure => {
+    if (account === "legacy") h.stored = "none";
+    h.failedAlert = failure;
+    const message = { AccountSid: ACCOUNTS[account].sid, From: "missing-origin", To: number,
+      Body: "stop-word", OptOutType: "STOP", MessageSid: "SM" + "9".repeat(32) };
+    const post = () => inbound(signed("/api/twilio/inbound-sms", message, ACCOUNTS[account].token));
+    const failed = await post();
+    expect([failed.status, await failed.json()]).toEqual([500, { ok: false }]);
+    expect(h.noted).toBe(account === "us" ? 1 : 0);
+    h.failedAlert = false;
+    const retry = await post();
+    expect([retry.status, await retry.text()]).toEqual([200, SILENT]);
+    expect([h.keywords, h.receipts.size, twilio.sent]).toEqual([[], 0, []]);
+    expect(h.told.map(a => a.dedupeKey)).toEqual(Array(2).fill("no-origin:" + message.MessageSid));
+  });
+  it("keeps a partial sender unacknowledged when both signed receipt and hold are refused", async () => {
+    if (account === "legacy") h.stored = "none";
+    const response = await inbound(signed("/api/twilio/inbound-sms", {
+      AccountSid: ACCOUNTS[account].sid, From: "604-55", To: number, Body: "LEAVE", MessageSid: "SM" + "8".repeat(32),
+    }, ACCOUNTS[account].token));
+    expect([response.status, await response.json()]).toEqual([500, { ok: false }]);
+    expect(h.refusedOrigins).toEqual(["stop", "hold"]);
+    expect([h.keywords, h.receipts.size, twilio.sent]).toEqual([[], 0, []]);
+    expect(h.noted).toBe(account === "us" ? 1 : 0);
+    expect(h.told).toMatchObject([{ event: "twilio_inbound_stop_record_failed", severity: "critical", safeDetails: { held: null } }]);
+    expect(JSON.stringify(h.told)).not.toContain("604-55");
   });
   it("does not send a second AIDE reply", async () => {
     const response = await advanced(account, number, "AIDE", "HELP");

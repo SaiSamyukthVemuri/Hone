@@ -10,6 +10,7 @@ const h: {
   clientPageFail: number | null;
   prospectPageFail: number | null;
   validSignature: boolean;
+  alertFailure: null | string;
   clientUpdates: Array<{ id: string }>;
   suppressCalls: Array<{ ids: string[]; optedAt: string }>;
   audits: Array<{ entity_type: string; entity_id: string; studio_id: string; metadata: Record<string, unknown> }>;
@@ -21,7 +22,7 @@ const h: {
   clients: [], prospects: [],
   clientSource: pagedSource(() => []), prospectSource: pagedSource(() => []),
   clientPageFail: null, prospectPageFail: null,
-  validSignature: true,
+  validSignature: true, alertFailure: null,
   clientUpdates: [], suppressCalls: [], audits: [],
   failClientUpdate: false, failClientScan: false, failProspectScan: false, failProspectSuppress: false,
 };
@@ -32,6 +33,9 @@ vi.mock("@/lib/sms/twilio", async (importOriginal) => {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
+      if (table === "ops_alerts") {
+        return { insert: () => Promise.resolve({ error: h.alertFailure ? { code: h.alertFailure } : null }) };
+      }
       if (table === "audit_logs") {
         return {
           insert(rows: typeof h.audits) {
@@ -90,6 +94,7 @@ beforeEach(() => {
   h.clients = [];
   h.prospects = [];
   h.validSignature = true;
+  h.alertFailure = null;
   h.clientUpdates = [];
   h.suppressCalls = [];
   h.audits = [];
@@ -372,6 +377,23 @@ describe("MSG-007 success-path log privacy", () => {
     const letter = JSON.stringify(outbox.mock.calls);
     expectMinimumNecessary(letter, { phones: [TO], bodies: ["STOP", "ab-cd-ef-gh"] });
     expect(letter).not.toContain("ab");
+  });
+  it("cannot acknowledge an unrecorded alert, and a persisted duplicate does not notify twice", async ({ onTestFinished }) => {
+    const { logs, expectMinimumNecessary } = await capture();
+    const outbox = vi.spyOn(await import("@/lib/ops/alert-email"), "notifyCriticalOpsAlert").mockResolvedValue(undefined);
+    onTestFinished(() => { outbox.mockRestore(); });
+    const data = { From: "not-an-address", To: TO, Body: "STOP", MessageSid: "SMX1" };
+    h.alertFailure = "XX000";
+    const failure = await post(data);
+    expect([failure.status, await failure.json()]).toEqual([500, { ok: false }]);
+    h.alertFailure = null;
+    expect((await post(data)).status).toBe(200);
+    const calls = outbox.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    h.alertFailure = "23505";
+    expect((await post(data)).status).toBe(200);
+    expect(outbox).toHaveBeenCalledTimes(calls);
+    expectMinimumNecessary(logs.text(), { phones: [TO], bodies: [data.From, data.Body] });
   });
   it("keeps an unreadable origin out of operational logs even when alert delivery is not configured", async () => {
     const { logs, expectMinimumNecessary } = await capture();

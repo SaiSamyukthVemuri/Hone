@@ -45,7 +45,7 @@ import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } fr
 import { isSmsDestinationInScope, normalizePhoneForSms } from "@/lib/sms/phone";
 import { smsDestinationScope } from "@/lib/sms/studio-sender";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
-import { recordOpsAlert } from "@/lib/ops/alerts";
+import { recordOpsAlert, recordOpsAlertDurably } from "@/lib/ops/alerts";
 import { sharedNumberStaysSilent } from "@/lib/sms/shared-number-hold";
 import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
 import { isSharedNumber, sendingOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
@@ -283,9 +283,10 @@ export async function POST(req: Request): Promise<Response> {
   const fromDigits = normalizePhoneForMatch(from);
   if (fromDigits.length === 0) {
     logEvent("twilio_inbound_stop_no_digits", { messageSid });
-    if (account.owner === "hone") await noteUncheckedInbound(account.accountSid);
+    // Constraint: the legacy sender has no recovery scanner. Persist an operator alert for either account.
+    const queued = account.owner === "legacy" || await noteUncheckedInbound(account.accountSid);
     try {
-      await recordOpsAlert({
+      const saved = await recordOpsAlertDurably({
         severity: "critical",
         event: "twilio_inbound_stop_record_failed",
         message: "A signed opt-out arrived without a phone number. Reconcile the original request before resuming delivery.",
@@ -293,10 +294,11 @@ export async function POST(req: Request): Promise<Response> {
         route: "/api/twilio/inbound-sms",
         safeDetails: {},
       });
+      if (saved && queued) return twimlResponse(EMPTY_TWIML);
     } catch {
       logError("twilio_inbound_stop_alert_failed", { messageSid });
     }
-    return twimlResponse(EMPTY_TWIML);
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
 
   const admin = createAdminClient();

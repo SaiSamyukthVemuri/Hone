@@ -22,13 +22,16 @@ function logRecovery(event: string, fields: Record<string, number> = {}): void {
 }
 
 // Security: an unchecked text is never obeyed; it only makes Hone read that account's own list at Twilio.
-export async function noteUncheckedInbound(accountSid: string): Promise<void> {
+export async function noteUncheckedInbound(accountSid: string): Promise<boolean> {
   try {
     const noted = await rpcAcrossStackSignatures(createAdminClient(), "note_unchecked_twilio_inbound", [{ p_account_sid: accountSid.trim() }]);
-    if (!noted.ok) logRecovery("sms_inbound_unchecked_not_noted");
+    if (noted.ok && noted.data === true) return true;
   } catch {
     logRecovery("sms_inbound_unchecked_not_noted");
+    return false;
   }
+  logRecovery("sms_inbound_unchecked_not_noted");
+  return false;
 }
 
 type Due = { accountSid: string; studioId: string | null; marked: boolean; readFrom: Date; phoneNumbers: string[] };
