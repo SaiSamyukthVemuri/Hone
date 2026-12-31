@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { listedMessageKind } from "./inbound-history";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
 import { sendingCredentials } from "./account-credentials";
+import { isTollFreeNumber } from "./sender-status";
 import { forgetSubaccountKey } from "./subaccount-key";
 import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
 import { reserveText, scopedTextStillPermitted } from "./texting-limits";
@@ -87,10 +88,12 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
     : undefined;
 }
 
-async function heldByLimit({ account, body, appointmentPurpose }: Pick<SendSmsParams, "account" | "body" | "appointmentPurpose">): Promise<SendSmsResult | null> {
-  const reserved = appointmentPurpose === undefined
-    ? await reserveText(account, body)
-    : await reserveText(account, body, appointmentPurpose);
+async function heldByLimit(
+  { account, body, appointmentPurpose, from }: Pick<SendSmsParams, "account" | "body" | "appointmentPurpose" | "from">,
+): Promise<SendSmsResult | null> {
+  // Constraint: when the service chooses From later, reserve for the smaller toll-free parts.
+  const route = from === null || isTollFreeNumber(from) ? "toll_free" : "standard";
+  const reserved = await reserveText(account, body, appointmentPurpose, route);
   switch (reserved.state) {
     case "open":
       return null;

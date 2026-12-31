@@ -219,6 +219,48 @@ describe("one text against the limits", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { from: "+18005550123", parts: 3 }, { from: "+18335550123", parts: 3 },
+    { from: "+18445550123", parts: 3 }, { from: "+18555550123", parts: 3 },
+    { from: "+18665550123", parts: 3 }, { from: "+18775550123", parts: 3 },
+    { from: "+18885550123", parts: 3 }, { from: "+12125550123", parts: 2 },
+    { from: null, parts: 3 },
+  ])("counts a US confirmation with sender $from before any dispatch", async ({ from, parts }) => {
+    S.answers.reserve_scoped_studio_texts = row("studio_month");
+    const beforeDispatch = vi.fn(async () => true);
+    const result = await twilio.sendSmsSafely({
+      account: US_STUDIO_ACCOUNT, appointmentPurpose: "appointment_confirmation", beforeDispatch,
+      to: "+12125550123", body: "A".repeat(305), from, messagingServiceSid: "MG" + "7".repeat(32),
+      destinations: new Set(["US"] as const),
+    });
+    expect(result).toEqual({ ok: false, error: "texting_limit_reached", retryable: false, attempt: "none" });
+    expect(S.calls).toEqual([{ fn: "reserve_scoped_studio_texts", args: {
+      p_account_sid: US_SUB_SID, p_parts: parts, p_purpose: "appointment_confirmation",
+    } }]);
+    expect(beforeDispatch).not.toHaveBeenCalled();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { from: "+14165550123", parts: 2 }, { from: "+18445550123", parts: 3 }, { from: null, parts: 3 },
+  ])("reserves Unicode parts on the counted Canadian route with sender $from", async ({ from, parts }) => {
+    S.answers.reserve_shared_texts = row("open");
+    const result = await twilio.sendSmsSafely({
+      account: { owner: "legacy", countedStudio: STUDIO }, to: "+16045550199", body: "ç".repeat(133),
+      messagingServiceSid: from ? null : "MG" + "7".repeat(32), from, destinations: new Set(["CA"] as const),
+    });
+    expect(result.ok).toBe(true);
+    expect(S.calls).toEqual([{ fn: "reserve_shared_texts", args: { p_studio_id: STUDIO, p_parts: parts } }]);
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it("uses the smaller segment when a service can choose the number after reservation", async () => {
+    S.answers.reserve_studio_texts = row("open");
+    expect(await text(US_STUDIO_ACCOUNT, "a".repeat(305))).toMatchObject({ ok: true });
+    expect(S.calls).toEqual([{ fn: "reserve_studio_texts", args: { p_account_sid: US_SUB_SID, p_parts: 3 } }]);
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
   it("its parts are counted before it leaves", async () => {
     S.answers.reserve_studio_texts = row("open");
     expect(await text(US_STUDIO_ACCOUNT, "a".repeat(161))).toMatchObject({ ok: true });
@@ -262,7 +304,7 @@ describe("whom an operator hears about", () => {
       ["warning", null, `all:${day.slice(0, 7)}:all_month_alert`],
     ]);
     expect(S.alerts.every((a) => a.studioId === null)).toBe(true);
-    expect(JSON.stringify(S.alerts.map(({ dedupeKey: _key, ...shown }) => shown))).not.toContain(US_SUB_SID);
+    expect(JSON.stringify(S.alerts.map((alert) => ({ ...alert, dedupeKey: undefined })))).not.toContain(US_SUB_SID);
   });
   it("a stop is critical, and an alert that could not be saved is tried again with the next text", async () => {
     S.answers.texting_limit_state = row("studio_month", ["studio_month_stop"]);

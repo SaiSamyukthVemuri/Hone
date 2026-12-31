@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { AppointmentSmsPurpose } from "./delivery-ledger";
-import { smsParts } from "./gsm7";
+import { smsParts, type SegmentRoute } from "./gsm7";
 import { rpcAcrossStackSignatures, type StackRpcResult } from "./stack-objects";
 import type { TextingLimit } from "./texting-limit";
 import { resolveStudioSmsSender, type StudioSenderResolution } from "./studio-sender";
@@ -85,8 +85,13 @@ function validScopedResult(data: unknown): boolean {
 }
 
 // Constraint: the studio on Hone's list has no limit here, so nothing is asked for it.
-export async function reserveText(account: TwilioAccount, body: string, appointmentPurpose?: AppointmentSmsPurpose): Promise<LimitAnswer> {
-  const parts = smsParts(body);
+export async function reserveText(
+  account: TwilioAccount,
+  body: string,
+  appointmentPurpose?: AppointmentSmsPurpose,
+  route: SegmentRoute = "toll_free",
+): Promise<LimitAnswer> {
+  const parts = smsParts(body, route);
   if (account.owner === "legacy") {
     const { countedStudio } = account;
     if (!countedStudio) return { state: "open" };

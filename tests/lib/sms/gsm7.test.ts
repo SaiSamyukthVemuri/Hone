@@ -26,3 +26,34 @@ describe("the GSM-7 alphabet", () => {
     expect(smsParts(text)).toBe(parts);
   });
 });
+
+describe("SMS part reservations for US and Canadian destinations", () => {
+  it.each([
+    ["A", 160, 1, 1], ["A", 161, 2, 2], ["A", 304, 2, 2],
+    ["A", 305, 3, 2], ["A", 306, 3, 2], ["A", 307, 3, 3],
+    ["A", 456, 3, 3], ["A", 457, 4, 3],
+    ["ç", 70, 1, 1], ["ç", 71, 2, 2], ["ç", 132, 2, 2],
+    ["ç", 133, 3, 2], ["ç", 134, 3, 2], ["ç", 135, 3, 3],
+    ["ç", 198, 3, 3], ["ç", 199, 4, 3],
+    ["€", 80, 1, 1], ["€", 81, 2, 2], ["€", 152, 2, 2], ["€", 153, 3, 3],
+    ["😀", 35, 1, 1], ["😀", 36, 2, 2], ["😀", 66, 2, 2], ["😀", 67, 3, 3],
+  ] as const)("reserves %s at length %i for each sender type", (character, length, tollFree, ordinary) => {
+    const body = character.repeat(length);
+    expect(smsParts(body, "toll_free")).toBe(tollFree);
+    expect(smsParts(body, "standard")).toBe(ordinary);
+    expect(smsParts(body)).toBe(ordinary);
+  });
+
+  it.each([
+    ["a".repeat(151) + "^" + "b".repeat(151), "toll_free"],
+    ["a".repeat(152) + "^" + "b".repeat(152), "standard"],
+    ["a".repeat(65) + "😀" + "b".repeat(65), "toll_free"],
+    ["a".repeat(66) + "😀" + "b".repeat(66), "standard"],
+    ["a".repeat(65) + "e\u0301" + "b".repeat(65), "toll_free"],
+  ] as const)("keeps an extension or a single grapheme together (case %#)", (body, route) => {
+    expect(smsParts(body, route)).toBe(3);
+  });
+  it("counts a very long combined sequence at least by its full UTF-16 length", () => {
+    expect(smsParts("e" + "\u0301".repeat(198), "toll_free")).toBeGreaterThanOrEqual(4);
+  });
+});
