@@ -44,6 +44,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 type Op = { table: string; verb: "insert" | "update"; rows: number };
 const ops: Op[] = [];
+const savedClients: Array<Record<string, unknown>> = [];
 
 vi.mock("@/lib/supabase/server", () => {
   function builder(table: string) {
@@ -96,7 +97,7 @@ vi.mock("@/lib/supabase/server", () => {
       }
       // An update returns the row it matched (the action now asks for it back with .select("id") and treats zero rows as a failed completion mark).
       if (state.verb === "update") return { data: [{ id: "batch-1" }], error: null };
-      return { data: [], error: null };
+      return { data: table === "clients" ? savedClients : [], error: null };
     }
     q.single = async () => result();
     q.maybeSingle = async () => result();
@@ -130,6 +131,7 @@ const ORDINARY_OWNER = "owner@studio.example";
 
 beforeEach(() => {
   ops.length = 0;
+  savedClients.length = 0;
   practitioner.role = "owner";
   practitioner.active = true;
   authUser.email = ORDINARY_OWNER;
@@ -345,10 +347,35 @@ describe("operator imports keep different clients’ histories separate", () => 
     ["email", ambiguous[1], "Riley Demo,SHARED@example.invalid,,,Neck", "Riley Demo,,,,Neck"],
   ])("imports both people once the shared %s is cleared as the error advises", async (label, { text }, before, after) => {
     authUser.email = OPERATOR;
-    expect(await previewImportAction(text)).toMatchObject({ ok: false, error: expect.stringContaining("clear the shared email or phone") });
+    expect(await previewImportAction(text)).toMatchObject({ ok: false, error: expect.stringContaining("clear every shared email and phone on all of their rows") });
     expect(text).toContain(before);
     expect(await confirmImportAction(text.replace(before, after), "spreadsheet")).toMatchObject({
       ok: true, summary: { clientsCreated: 3, memoriesCreated: 3 },
+    });
+  });
+
+  it("imports the new person with every visit when the other one is already a client", async () => {
+    authUser.email = OPERATOR;
+    savedClients.push({ id: "saved-1", name: "Rowan Demo", email: "shared@example.invalid", phone: "2025550107", date_of_birth: null });
+    const paste = (riley: string) => [
+      "client_name,email,phone,date_of_birth,treatment_area,last_visit_date",
+      "Rowan Demo,shared@example.invalid,2025550107,,Chin,2024-10-01",
+      `Riley Demo,${riley},1991-04-04,Neck,2024-10-02`,
+      `Riley Demo,${riley},1991-04-04,Upper lip,2024-11-02`,
+    ].join("\n");
+    const refused = await previewImportAction(paste("shared@example.invalid,2025550107"));
+    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/person who is not yet in Hone.*every shared email and phone.*same on each row/) });
+
+    const corrected = paste(",");
+    expect(await previewImportAction(corrected)).toMatchObject({
+      ok: true,
+      preview: { groups: [
+        { fullName: "Rowan Demo", action: "skip_duplicate" },
+        { fullName: "Riley Demo", action: "create", memoryRowCount: 2 },
+      ] },
+    });
+    expect(await confirmImportAction(corrected, "spreadsheet")).toMatchObject({
+      ok: true, summary: { clientsCreated: 1, memoriesCreated: 2 },
     });
   });
 
