@@ -192,6 +192,13 @@ function completeRenewal(invoice: Stripe.Invoice): boolean {
     (invoice.next_payment_attempt === null || validInvoiceTime(invoice.next_payment_attempt));
 }
 
+// Constraint: report a failed replacement check without inviting payment on an already verified void.
+export class VoidRecoveryError extends Error {
+  constructor() {
+    super("Unexpected billing invoice");
+  }
+}
+
 // Constraint: only a paid renewal created after a voided invoice clears it at Hone (renewal-voids.ts).
 async function readVoidRecovery(stripe: Stripe, voided: Stripe.Invoice, customer: string, subscription: string, live: boolean): Promise<PaymentRecovery> {
   // Constraint: keep the known void when a partial history cannot establish which invoice, if any, to pay next.
@@ -228,7 +235,11 @@ export async function readPaymentRecovery(stripe: Stripe, customer: string, subs
   requireOwnInvoice(invoice, customer, subscription, live);
   if (invoice.id !== invoiceId) throw new Error("Unexpected billing invoice");
   if (invoice.status === "paid") return { state: "settled" };
-  if (invoice.status === "void") return readVoidRecovery(stripe, invoice, customer, subscription, live);
+  if (invoice.status === "void") {
+    return readVoidRecovery(stripe, invoice, customer, subscription, live).catch(() => {
+      throw new VoidRecoveryError();
+    });
+  }
   if (!isPayable(invoice)) throw new Error("Unexpected billing invoice state");
   return { state: "due", ...amountDue(invoice) };
 }

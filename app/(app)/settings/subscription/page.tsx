@@ -6,6 +6,7 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { SubscriptionControls } from "./subscription-controls";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
+import { VoidRecoveryError, type PaymentRecovery } from "@/lib/subscriptions/billing-overview";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact, type ProviderIds } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled, parsePlanKey, planPriceLabel, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
 import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
@@ -44,7 +45,9 @@ async function stripeOverview({ customer, subscription, invoice }: ProviderIds) 
       stripe.billingProfile(customer, subscription).catch(() => null),
       stripe.billingInvoices(customer, subscription).catch(() => null),
       config ? stripe.canEditTaxDetails(config).catch(() => false) : false,
-      invoice ? stripe.paymentRecovery(customer, subscription, invoice).catch(() => null) : null,
+      invoice ? stripe.paymentRecovery(customer, subscription, invoice).catch((error: unknown): PaymentRecovery | null =>
+        error instanceof VoidRecoveryError ? { state: "void", newer: null } : null,
+      ) : null,
     ]);
     return { profile, invoices, editTax, recovery, invoice };
   } catch {
