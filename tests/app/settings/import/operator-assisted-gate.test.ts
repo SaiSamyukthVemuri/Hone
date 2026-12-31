@@ -44,6 +44,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 type Op = { table: string; verb: "insert" | "update"; rows: number };
 const ops: Op[] = [];
+const savedClients: Array<Record<string, unknown>> = [];
 
 vi.mock("@/lib/supabase/server", () => {
   function builder(table: string) {
@@ -96,7 +97,7 @@ vi.mock("@/lib/supabase/server", () => {
       }
       // An update returns the row it matched (the action now asks for it back with .select("id") and treats zero rows as a failed completion mark).
       if (state.verb === "update") return { data: [{ id: "batch-1" }], error: null };
-      return { data: [], error: null };
+      return { data: table === "clients" ? savedClients : [], error: null };
     }
     q.single = async () => result();
     q.maybeSingle = async () => result();
@@ -130,6 +131,7 @@ const ORDINARY_OWNER = "owner@studio.example";
 
 beforeEach(() => {
   ops.length = 0;
+  savedClients.length = 0;
   practitioner.role = "owner";
   practitioner.active = true;
   authUser.email = ORDINARY_OWNER;
@@ -307,5 +309,97 @@ describe("the operator check is additional to ownership, never instead of it", (
       expect(res.ok, `${nearMiss} passed the allowlist`).toBe(false);
       expect(writes()).toEqual([]);
     }
+  });
+});
+
+describe("operator imports keep different clients’ histories separate", () => {
+  const ambiguous = [
+    ["phone", "Rowan Demo,,(202) 555-0107,,Chin", "Riley Demo,,2025550107,,Neck"],
+    ["email", "Rowan Demo,shared@example.invalid,,,Chin", "Riley Demo,SHARED@example.invalid,,,Neck"],
+    ["birth dates", "Rowan Demo,,2025550107,1990-04-04,Chin", "Rowan Demo,,2025550107,1991-04-04,Neck"],
+  ].map(([label, first, last]) => ({
+    label,
+    text: [
+      "client_name,email,phone,date_of_birth,treatment_area",
+      first,
+      "Ari Demo,ari@example.invalid,,,Forearms",
+      last,
+    ].join("\n"),
+  }));
+
+  it.each(ambiguous)("flags conflicting $label by row without returning client details", async ({ text }) => {
+    authUser.email = OPERATOR;
+    const result = await previewImportAction(text);
+    expect(result).toEqual({ ok: false, error: expect.stringMatching(/data rows 1, 3/i) });
+    expect(JSON.stringify(result)).not.toMatch(/Demo|@|202555|1990|Chin|Neck/);
+    expect(writes()).toEqual([]);
+  });
+
+  it.each(ambiguous)("blocks direct confirmation with conflicting $label before any write", async ({ text }) => {
+    authUser.email = OPERATOR;
+    const result = await confirmImportAction(text, "spreadsheet");
+    expect(writes()).toEqual([]);
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/data rows 1, 3/i) });
+  });
+
+  it.each([
+    ["phone", ambiguous[0], "Riley Demo,,2025550107,,Neck", "Riley Demo,,,,Neck"],
+    ["email", ambiguous[1], "Riley Demo,SHARED@example.invalid,,,Neck", "Riley Demo,,,,Neck"],
+  ])("imports both people once the shared %s is cleared as the error advises", async (label, { text }, before, after) => {
+    authUser.email = OPERATOR;
+    expect(await previewImportAction(text)).toMatchObject({ ok: false, error: expect.stringContaining("clear every shared email and phone on all of their rows") });
+    expect(text).toContain(before);
+    expect(await confirmImportAction(text.replace(before, after), "spreadsheet")).toMatchObject({
+      ok: true, summary: { clientsCreated: 3, memoriesCreated: 3 },
+    });
+  });
+
+  it("imports the new person with every visit when the other one is already a client", async () => {
+    authUser.email = OPERATOR;
+    savedClients.push({ id: "saved-1", name: "Rowan Demo", email: "shared@example.invalid", phone: "2025550107", date_of_birth: null });
+    const paste = (riley: string) => [
+      "client_name,email,phone,date_of_birth,treatment_area,last_visit_date",
+      "Rowan Demo,shared@example.invalid,2025550107,,Chin,2024-10-01",
+      `Riley Demo,${riley},1991-04-04,Neck,2024-10-02`,
+      `Riley Demo,${riley},1991-04-04,Upper lip,2024-11-02`,
+    ].join("\n");
+    const refused = await previewImportAction(paste("shared@example.invalid,2025550107"));
+    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/person who is not yet in Hone.*every shared email and phone.*same on each row/) });
+
+    const corrected = paste(",");
+    expect(await previewImportAction(corrected)).toMatchObject({
+      ok: true,
+      preview: { groups: [
+        { fullName: "Rowan Demo", action: "skip_duplicate" },
+        { fullName: "Riley Demo", action: "create", memoryRowCount: 2 },
+      ] },
+    });
+    expect(await confirmImportAction(corrected, "spreadsheet")).toMatchObject({
+      ok: true, summary: { clientsCreated: 1, memoriesCreated: 2 },
+    });
+  });
+
+  it("limits the error to the first eight row numbers for a large group", async () => {
+    authUser.email = OPERATOR;
+    const text = [
+      "name,email",
+      ...Array.from({ length: 10 }, (_, i) => `Person ${i},family@example.invalid`),
+    ].join("\n");
+    expect(await previewImportAction(text)).toMatchObject({
+      ok: false, error: expect.stringContaining("Data rows 1, 2, 3, 4, 5, 6, 7, 8 and 2 more"),
+    });
+    expect(writes()).toEqual([]);
+  });
+
+  it("keeps both visits for one client after normalizing name and phone", async () => {
+    authUser.email = OPERATOR;
+    const text = ambiguous[0].text.replace("Riley Demo", "ROWAN  DEMO");
+    expect(await previewImportAction(text)).toMatchObject({
+      ok: true, preview: { groupedClients: 2, memoriesToCreate: 3, warningGroups: 0 },
+    });
+    expect(await confirmImportAction(text, "spreadsheet")).toMatchObject({
+      ok: true, summary: { clientsCreated: 2, memoriesCreated: 3 },
+    });
+    expect(writes()).toContainEqual({ table: "imported_treatment_memories", verb: "insert", rows: 3 });
   });
 });
