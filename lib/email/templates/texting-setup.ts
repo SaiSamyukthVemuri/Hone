@@ -14,11 +14,11 @@ const STOP = "You get this reminder at most three times. You can stop it on the 
 const REMINDER = {
   setup: {
     title: "Finish setting up texts",
-    body: "Your clients can get appointment texts as well as emails. Open text messages to see your next step. Email reminders go out in the meantime.",
+    body: "Open text messages to see your next step for appointment texts. Your email settings stay the same.",
   },
   correction: {
     title: "Your texting request needs corrected details",
-    body: "Twilio, our messaging provider, needs corrected details before your clients can get texts. Email reminders still go out.",
+    body: "Twilio, our messaging provider, needs corrected details for your texting request. Your email settings stay the same.",
   },
 } as const;
 

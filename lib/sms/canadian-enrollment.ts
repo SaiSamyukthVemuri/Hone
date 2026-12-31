@@ -1,12 +1,19 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CANADIAN_ENROLLMENT } from "./canadian-enrollment-copy";
+import { CANADIAN_ENROLLMENT, CANADIAN_OPENING } from "./canadian-enrollment-copy";
 import type { SharedTextingState, TurnOnResult } from "./shared-texting";
 import { sharedSenderPermission } from "./studio-allowlist";
 
 type Mode = "legacy" | "controlled" | "general";
 export type CanadianEnrollment = { mode: Mode; state: SharedTextingState; revision: string };
-export type CanadianEnrollmentInput = { studioId: string; ownerUserId: string; revision: string; version: string };
+type ExpectedSwitches = Record<"confirmation" | "day" | "hours" | "waitlist", boolean>;
+export type CanadianEnrollmentInput = {
+  studioId: string;
+  ownerUserId: string;
+  revision: string;
+  version: string;
+  settings: ExpectedSwitches;
+};
 
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -41,14 +48,19 @@ export async function enrollCanadianTexting(
   input: CanadianEnrollmentInput,
 ): Promise<TurnOnResult | "changed"> {
   if (!canUseMeteredRoute(input.studioId) || !uuid(input.ownerUserId) || !uuid(input.revision)) return "invalid_input";
-  if (input.version !== CANADIAN_ENROLLMENT.version) return "changed";
+  const terms = [CANADIAN_ENROLLMENT, CANADIAN_OPENING].find(({ version }) => version === input.version);
+  if (!terms) return "changed";
+  const settings = input.settings;
+  if (!settings || Object.keys(settings).length !== 4 ||
+      ![settings.confirmation, settings.day, settings.hours, settings.waitlist].every(value => typeof value === "boolean")) return "invalid_input";
   try {
     const { data, error } = await admin.rpc("enroll_canadian_texting", {
       p_studio_id: input.studioId,
       p_owner_user_id: input.ownerUserId,
       p_expected_revision: input.revision,
-      p_version: CANADIAN_ENROLLMENT.version,
-      p_words: [...CANADIAN_ENROLLMENT.lines, CANADIAN_ENROLLMENT.agreement].join(" "),
+      p_expected_settings: settings,
+      p_version: terms.version,
+      p_words: [...terms.lines, terms.agreement].join(" "),
     });
     if (error !== null) return "failed";
     return outcomes.find((value) => value === data) ?? "failed";

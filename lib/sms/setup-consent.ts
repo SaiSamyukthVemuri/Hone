@@ -37,11 +37,18 @@ export const SETUP_CONSENT = {
     },
   },
   toll_free: {
-    version: "sms_sender_owner_consent_v11",
-    clientsOptIn: OWN_NUMBER,
+    version: "sms_sender_owner_consent_v12",
+    clientsOptIn: {
+      ...OWN_NUMBER,
+      more: [...OWN_NUMBER.more, "Clients can also renew their agreement in the client portal."],
+    },
     second: {
       statement: "No texts go to clients until the phone carrier approves this number.",
-      more: ["Hone sends no test text from it.", "While you wait, appointment reminders still go out by email."],
+      more: [
+        "Hone sends no test text from it. Approval alone does not turn on texts.",
+        "The sponsored pilot covers only the appointment texts in your agreement.",
+        "Your email settings stay the same.",
+      ],
     },
   },
 } as const satisfies Record<SetupPath, SetupConsent>;

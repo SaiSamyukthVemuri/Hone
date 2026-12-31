@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
+import { SETUP_CONSENT } from "@/lib/sms/setup-consent";
+import { setupAgreement } from "@/app/(app)/settings/integrations/text-messaging/setup-agreement";
 import { CA_STUDIO_ACCOUNT, HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => ({
@@ -48,12 +50,22 @@ const owner = "22222222-2222-4222-8222-222222222222";
 const phone = "+18445550123";
 const sender = { id: "sender", status: "awaiting_verification", phone_number: phone };
 const actor = (role: string) => ({
-  practitioner: { role, user_id: owner }, studio: { id: studioId, created_at: "2001-01-01", name: "Synthetic" },
+  practitioner: { role, active: true, studio_id: studioId, user_id: owner }, studio: { id: studioId, created_at: "2001-01-01", name: "Synthetic" },
 });
 const search = (fields: Record<string, string> = {}) => {
   const form = new FormData();
   for (const [k, v] of Object.entries({ country: "US", ...fields })) form.set(k, v);
   return actions.searchSenderNumbersAction(PICKER_IDLE, form);
+};
+const selectionForm = () => {
+  const selection = new FormData();
+  selection.set("country", "US");
+  selection.set("phoneNumber", phone);
+  selection.set("consentVersion", SETUP_CONSENT.toll_free.version);
+  selection.set("setupAgreement", setupAgreement(studioId, owner, "toll_free"));
+  selection.set("consentClientsOptIn", "yes");
+  selection.set("consentTestText", "yes");
+  return selection;
 };
 const tollFree = () => actions.startTollFreeVerificationAction("sole_proprietor");
 const business = actions.startCustomerProfileAction;
@@ -165,19 +177,51 @@ describe("managed US owner actions", () => {
   it("cannot use a managed setup handle to connect an arbitrary number or send a verification code", async () => {
     vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", studioId);
     expect((await actions.connectSenderNumberAction(PICKER_IDLE, new FormData())).ok).toBe(false);
+    expect((await actions.connectSenderNumberAction(PICKER_IDLE, selectionForm())).ok).toBe(false);
     expect((await actions.sendTestNumberCodeAction(phone)).ok).toBe(false);
     expect(m.setup).not.toHaveBeenCalled();
+  });
+
+  it.each(["paid", "sponsored"])("requires the agreement shown at this %s studio before any provider preparation", async plan => {
+    m.fund.mockReturnValue(plan);
+    m.sender.mockResolvedValue({ ok: true, sender: null });
+    const selection = selectionForm();
+    selection.set("setupAgreement", setupAgreement("different-studio", owner, "toll_free"));
+    expect(await actions.selectSenderNumberAction(PICKER_IDLE, selection)).toMatchObject({
+      ok: false, message: expect.stringContaining("Reload"),
+    });
+    expect(m.setup).not.toHaveBeenCalled();
+    expect(m.limit).not.toHaveBeenCalled();
+    expect(m.record).not.toHaveBeenCalled();
+  });
+
+  it.each(["paid", "sponsored"])("an old %s form cannot change the confirmed name or HELP contact after setup starts", async plan => {
+    m.fund.mockReturnValue(plan);
+    const stale = selectionForm();
+    stale.set("smsDisplayName", "Former Studio");
+    stale.set("helpContact", "earlier@harness.local");
+    expect(stale.has("textKindsShown")).toBe(false);
+    for (const status of ["selecting", "provisioning", "awaiting_verification", "active", "suspended", "error", "releasing"]) {
+      m.sender.mockResolvedValue({ ok: true, sender: { ...sender, status } });
+      expect(await actions.selectSenderNumberAction(PICKER_IDLE, stale), status).toMatchObject({
+        ok: false, message: expect.stringContaining("Reload"),
+      });
+    }
+    expect(m.setup).not.toHaveBeenCalled();
+    expect(m.limit).not.toHaveBeenCalled();
+    expect(m.rpc.mock.calls.map(([name]) => name)).toEqual(Array(7).fill("us_texting_entitlement"));
   });
 
   it.each(["paid", "sponsored"])("requires a studio rate decision for each live %s request before provider work", async (plan) => {
     m.fund.mockReturnValue(plan);
     m.limit.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
-    const selection = new FormData();
-    selection.set("country", "US");
-    selection.set("phoneNumber", phone);
+    const selection = selectionForm();
     const cases = [
       [() => search(), "sms_number_refresh"],
-      [() => actions.selectSenderNumberAction(PICKER_IDLE, selection), "sms_number_submit"],
+      [() => {
+        m.sender.mockResolvedValueOnce({ ok: true, sender: null });
+        return actions.selectSenderNumberAction(PICKER_IDLE, selection);
+      }, "sms_number_submit"],
       [tollFree, "sms_number_refresh"],
       [business, "sms_number_submit"],
       [actions.checkCarrierAnswerAction, "sms_answer_check"],

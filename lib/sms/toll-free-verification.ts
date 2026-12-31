@@ -73,7 +73,7 @@ export function verificationStartMessage(reason: TollFreeVerificationRefusal): s
       return "Choose whether you work for yourself or as a registered business.";
     case "provisioning_off":
     case "not_configured":
-      return "Number verification is not available yet. Email reminders still go out as usual.";
+      return "Number verification is not available yet. Your email settings stay the same.";
     case "rate_limited":
       return "Too many tries for now. Wait a few minutes, then try again.";
     case "in_review":
@@ -87,6 +87,6 @@ export function verificationStartMessage(reason: TollFreeVerificationRefusal): s
     case "plan_unreadable":
       return PLAN_NOT_READ;
     case "unavailable":
-      return "The verification form could not be opened just now. Try again in a few minutes; email reminders still go out as usual.";
+      return "The verification form could not be opened just now. Try again in a few minutes. Your email settings stay the same.";
   }
 }

@@ -127,7 +127,7 @@ describe("Hone's own limit on the numbers it buys", () => {
     expect(out).toEqual({ ok: false, result: "refused", reason: "number_limit" });
     expect(provider.calls.purchase ?? 0).toBe(0);
     expect(alerts.mock.calls.map(([a]) => [a.event, a.severity, (a.safeDetails as { limit: string }).limit])).toEqual([["texting_number_limit_reached", "critical", answer]]);
-    expect(pickerMessage(out)).toBe("Hone can't add a new texting number right now. Hone has been told. Your details are saved and nothing was bought. Try again tomorrow. Your emails still go out.");
+    expect(pickerMessage(out)).toBe("Hone can't add a new texting number right now. Hone has been told. Your details are saved and nothing was bought. Try again tomorrow. Your email settings stay the same.");
     expect(store.live(STUDIO)).toMatchObject({ status: "error", lastErrorCode: "purchase_refused", claimedPhoneNumber: FIRST });
     store.purchaseAnswer = "allowed";
     expect(await press("US")).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: FIRST });

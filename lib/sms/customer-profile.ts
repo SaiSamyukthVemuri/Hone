@@ -130,7 +130,7 @@ export function customerProfileMessage(reason: CustomerProfileRefusal): string {
       return "The business profile is for a studio whose toll-free number is waiting for verification.";
     case "provisioning_off":
     case "not_configured":
-      return "The business profile is not available yet. Email reminders still go out as usual.";
+      return "The business profile is not available yet. Your email settings stay the same.";
     case "unavailable":
     case "record_failed":
       return "The business profile form could not be opened just now. Try again in a few minutes.";

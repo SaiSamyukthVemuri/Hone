@@ -34,7 +34,7 @@ const WAITING_FOR_APPROVAL = {
 } as const;
 
 // Constraint: true with and without a number, so a studio that has one reads no claim about it.
-export const NEEDS_PAID_PLAN = "This needs a paid plan that is up to date. Go to Settings, Subscription. Nothing was changed. Your emails still go out.";
+export const NEEDS_PAID_PLAN = "This needs a paid plan that is up to date. Go to Settings, Subscription. Nothing was changed. Your email settings stay the same.";
 export const NUMBER_SELECTION_HELD = "Number selection is paused. Do not retry. Contact Hone support before choosing a number.";
 export const PLAN_NOT_READ = "Hone could not check your plan just now. Try again in a few minutes. Nothing was set up.";
 
@@ -66,7 +66,7 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "country_not_confirmed":
       return "Confirm your studio's country first. Texting setup follows it. Nothing was set up.";
     case "own_number_not_offered":
-      return "Your studio can't get a number of its own yet. Nothing was set up. Your emails still go out.";
+      return "Your studio can't get a number of its own yet. Nothing was set up. Your email settings stay the same.";
     case "no_number_free":
     case "search_failed":
       return "Hone could not get a number for your studio just now. Try again in a few minutes. Nothing was set up.";
@@ -75,11 +75,11 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "plan_unreadable":
       return PLAN_NOT_READ;
     case "number_limit":
-      return "Hone can't add a new texting number right now. Hone has been told. Your details are saved and nothing was bought. Try again tomorrow. Your emails still go out.";
+      return "Hone can't add a new texting number right now. Hone has been told. Your details are saved and nothing was bought. Try again tomorrow. Your email settings stay the same.";
     case "account_busy":
       return "Setup is already running for this studio. Try again in two minutes.";
     case "account_stopped":
-      return "Hone needs to finish setting up texting for your studio. Hone has been told, and you don't need to do anything. Email reminders still go out.";
+      return "Hone needs to finish setting up texting for your studio. Hone has been told, and you don't need to do anything. Your email settings stay the same.";
     case "account_unavailable":
       return "Hone could not start your texting setup just now. Try again in a few minutes. Nothing was set up.";
     case "consent_record_failed":
@@ -105,7 +105,7 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
       return "This studio already has a sending number. A studio has one number.";
   }
   if (outcome.result === "in_progress") return "Setup is already running for this studio. Check back in a minute.";
-  if (setupNeedsHone(outcome)) return "Hone needs to finish setting up this number. Hone has been told, and you don't need to do anything. Email reminders still go out.";
+  if (setupNeedsHone(outcome)) return "Hone needs to finish setting up this number. Hone has been told, and you don't need to do anything. Your email settings stay the same.";
   return "Number setup did not finish. Try again in a few minutes.";
 }
 

@@ -46,6 +46,9 @@ it("never substitutes a shared route for the number being approved", async () =>
   m.resolve.mockResolvedValue({ ok: true, source: "shared" });
   expect(await notify()).toBe("not_sending_yet");
   expect(m.record).not.toHaveBeenCalled();
+  expect(verificationNotice({ kind: "approved_not_sending" }, "America/Toronto").body).toBe(
+    "Texts from this number are not on yet. Your email settings stay the same.",
+  );
 });
 
 const BY = "2026-12-29T03:30:00.000Z";
@@ -53,7 +56,7 @@ const zoneRead = (answer: () => unknown) => ({ from: () => ({ select: () => ({ e
 const NEWS: Array<[VerificationNews, string, string, string]> = [
   [{ kind: "submitted" }, "texting_update", "Texting request sent", "Twilio, our messaging provider, is reviewing it. Reviews typically take 3 to 5 business days."],
   [{ kind: "sent_again" }, "texting_update", "Corrected request sent", "Twilio is reviewing your corrected details. Reviews typically take 3 to 5 business days."],
-  [{ kind: "approved_not_sending" }, "texting_update", "Your number is approved", "Texts are not on for your studio yet. Your email settings stay the same."],
+  [{ kind: "approved_not_sending" }, "texting_update", "Your number is approved", "Texts from this number are not on yet. Your email settings stay the same."],
   [{ kind: "send_again" }, "texting_needs_changes", "You can send your texting request again", "Open text messages to request approval for your number."],
   [{ kind: "refused", correction: { kind: "open", by: BY }, stopped: false }, "texting_needs_changes", "Texting needs changes", "Twilio needs corrected details. Send them by December 28 at 10:30 PM to keep the faster review."],
   [{ kind: "refused", correction: { kind: "open", by: null }, stopped: false }, "texting_needs_changes", "Texting needs changes", "Twilio needs corrected details. See what to correct, then send your request again."],

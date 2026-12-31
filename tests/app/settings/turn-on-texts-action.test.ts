@@ -12,7 +12,7 @@ import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { canadianOffer } from "@/app/(app)/settings/integrations/text-messaging/canadian-offer";
 import { TextsToTurnOn } from "@/app/(app)/settings/integrations/text-messaging/TextsToTurnOn";
 import { turnOnTextsAction } from "@/app/(app)/settings/integrations/text-messaging/turn-on-actions";
-import { TURN_ON_TEXTS } from "@/lib/sms/shared-texting";
+import { CANADIAN_OPENING } from "@/lib/sms/canadian-enrollment-copy";
 
 const studio = { id: "11111111-1111-4111-8111-111111111111", send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: true };
 const owner = "22222222-2222-4222-8222-222222222222";
@@ -36,8 +36,11 @@ afterEach(() => vi.unstubAllEnvs());
 
 it("records the session's own studio and owner with exactly the words the page shows", async () => {
   expect(await turnOnTextsAction(issued.proof)).toEqual({ message: null });
-  expect(m.rpc).toHaveBeenCalledExactlyOnceWith("turn_on_shared_texting", {
-    p_studio_id: studio.id, p_owner_user_id: owner, p_version: TURN_ON_TEXTS.version, p_words: [...TURN_ON_TEXTS.lines, TURN_ON_TEXTS.agreement].join(" "),
+  expect(issued.selected).toEqual(["2-hour reminders"]);
+  expect(m.rpc).toHaveBeenCalledExactlyOnceWith("enroll_canadian_texting", {
+    p_studio_id: studio.id, p_owner_user_id: owner, p_expected_revision: legacy.revision,
+    p_expected_settings: { confirmation: false, day: false, hours: true, waitlist: false },
+    p_version: "shared_texting_agreement_v3", p_words: [...CANADIAN_OPENING.lines, CANADIAN_OPENING.agreement].join(" "),
   });
 });
 it.each([[{ role: "practitioner", user_id: "user-2" }], [{ role: "owner", user_id: null }]])("%j is refused before any service-role client exists", async (practitioner) => {
@@ -98,9 +101,18 @@ it.each(["controlled", "general"] as const)("records the exact %s offer for the 
   expect(await turnOnTextsAction(offer.proof)).toEqual({ message: null });
   expect(m.rpc).toHaveBeenCalledExactlyOnceWith("enroll_canadian_texting", {
     p_owner_user_id: owner, p_studio_id: studio.id, p_expected_revision: policy.revision,
+    p_expected_settings: { confirmation: false, day: false, hours: true, waitlist: false },
     p_version: CANADIAN_ENROLLMENT.version, p_words: [...CANADIAN_ENROLLMENT.lines, CANADIAN_ENROLLMENT.agreement].join(" "),
   });
 });
+
+it.each(["send_confirmation_sms", "send_24h_sms_reminders", "send_2h_sms_reminders", "send_waitlist_invitation_sms"] as const)(
+  "a legacy invitation must be reviewed again after changing %s", async key => {
+    const changed = { ...studio, [key]: key !== "send_2h_sms_reminders" };
+    expect((await turnOnTextsAction(canadianOffer(changed, owner, legacy).proof)).message).toContain("offer has changed");
+    expect(m.rpc).not.toHaveBeenCalled();
+  },
+);
 
 it("refuses a switched owner, studio, revision, mode, selection or missing proof before writing", async () => {
   m.policy.mockResolvedValue(managed);

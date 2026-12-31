@@ -29,7 +29,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.guard_us_number_purchase_binding()')) is distinct from '6336d1ffb78ad8b47edeea28aa80b8db' then
     raise exception '0732: unexpected guard_us_number_purchase_binding definition' using errcode = '23514';
   end if;
-  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from 'e6d0e95e5d9031cfecddc55c60420485' then
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from '137839ef21942a8c8b0aaeb54a2c4fb2' then
     raise exception '0732: unexpected allow_studio_number_purchase definition' using errcode = '23514';
   end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_studio_texts(text,integer)')) is distinct from '888dea9f46c886aad68b70b8c2deca42' then

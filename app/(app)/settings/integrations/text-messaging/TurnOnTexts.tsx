@@ -4,10 +4,9 @@ import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { PendingButton } from "@/components/pending-button";
 import { Card } from "@/components/ui/card";
-import { CANADIAN_ENROLLMENT } from "@/lib/sms/canadian-enrollment-copy";
+import { CANADIAN_ENROLLMENT, CANADIAN_OPENING } from "@/lib/sms/canadian-enrollment-copy";
 import { TEXTING_HREF } from "@/lib/sms/texting-overview";
 import type { CanadianOffer } from "./canadian-offer";
-import { TURN_ON_TEXTS } from "@/lib/sms/shared-texting";
 import { turnOnTextsAction } from "./turn-on-actions";
 
 const SMS_TERMS = "SMS Terms";
@@ -24,17 +23,17 @@ export function TurnOnTexts({ offer }: { offer: CanadianOffer }) {
       return { message: "We couldn’t confirm the change. Reload to check your text settings." };
     }
   }, { message: null });
-  const terms = offer.managed ? CANADIAN_ENROLLMENT : TURN_ON_TEXTS;
+  const terms = offer.managed ? CANADIAN_ENROLLMENT : CANADIAN_OPENING;
   const [before, after] = terms.agreement.split(SMS_TERMS);
   return (
     <Card as="section" aria-labelledby="turn-on-texts" data-testid="turn-on-texts" className="flex flex-col gap-4">
       <h2 id="turn-on-texts" className="text-base font-semibold">Text your clients</h2>
       <div className="flex flex-col gap-2 text-sm">
-        {offer.managed && (
-          <p className="font-medium">
-            {offer.selected.length ? "Your current choices are " + offer.selected.join(", ") + "." : "All text types are off. Choose them after you turn on texts."}
-          </p>
-        )}
+        <p className="font-medium">
+          {offer.selected.length
+            ? "Your current choices are " + offer.selected.join(", ") + "."
+            : offer.managed ? "All text types are off. Choose them after you turn on texts." : "All text types are off."}
+        </p>
         {terms.lines.map((line) => <p key={line}>{line}</p>)}
         <p className="text-fg-muted">
           {before}

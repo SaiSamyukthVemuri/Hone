@@ -22,6 +22,8 @@ import { readUsTextingEntitlement } from "@/lib/sms/us-texting-entitlement";
 import { usOwnerAccess, type UsSetupAccess } from "@/lib/sms/us-texting-access";
 import { planForHeldNumber, planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { pathForNumber } from "@/lib/sms/texting-setup-view";
 import { readStudioSmsCountry } from "@/lib/sms/studio-country";
 import { accountForSetup, studioStatusReader, studioTwilioAccount } from "@/lib/sms/studio-twilio";
 import { honeRegistrationOpen, sameAccount, sendingOpen, statusReadsOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
@@ -48,6 +50,7 @@ import { syncStudioCampaignBinding, tellHone } from "@/lib/sms/campaign-binding-
 import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
+import { shownAgreement } from "./setup-agreement";
 import { ownNumberErrors } from "./setup-fields";
 import { openTollFreeForm } from "@/lib/sms/toll-free-form";
 import { saveTextChoice } from "@/lib/sms/text-choice";
@@ -70,9 +73,11 @@ const ACCOUNT_REFUSAL = { busy: "account_busy", stopped: "account_stopped", unav
 
 type SetupRequest = "select" | "connect" | "retry" | "verify" | Parameters<typeof pickerSearchInputs>[1];
 
-async function context(request: SetupRequest): Promise<ActionContext | PickerActionState> {
+const REVIEW_AGREEMENT = "Reload to review your studio, number and current SMS Terms before continuing.";
+
+async function context(request: SetupRequest, form?: FormData): Promise<ActionContext | PickerActionState> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  if (practitioner.role !== "owner" || !practitioner.user_id) {
+  if (practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id || practitioner.studio_id !== studio.id) {
     return { ok: false, message: pickerMessage({ ok: false, reason: "not_owner" }) };
   }
   const admin = createAdminClient();
@@ -83,7 +88,8 @@ async function context(request: SetupRequest): Promise<ActionContext | PickerAct
   ]);
   const confirmedCountry = jurisdiction.ok ? jurisdiction.jurisdiction.country : null;
   // Security: every own-number action starts here, so a refused country reaches no provider, claim or code.
-  if (!ownNumberPath(confirmedCountry)) {
+  const currentPath = ownNumberPath(confirmedCountry);
+  if (!currentPath) {
     return { ok: false, message: pickerMessage({ ok: false, reason: confirmedCountry ? "own_number_not_offered" : "country_not_confirmed" }) };
   }
   const kind = pickerProviderKind(process.env);
@@ -103,6 +109,45 @@ async function context(request: SetupRequest): Promise<ActionContext | PickerAct
   };
   const refused = pickerRefusal({ actor, provider: kind });
   if (refused) return { ok: false, message: pickerMessage({ ok: false, reason: refused }) };
+  const recovered: Pick<PickerContext, "savedRetry" | "recoverLocal"> = {};
+  if (request === "select" || request === "connect" || request === "retry") {
+    const changed = { ok: false, message: REVIEW_AGREEMENT } as const;
+    if (!form || typeof form.getAll !== "function" || typeof form.get !== "function") return changed;
+    const owner = practitioner.user_id;
+    const number = normalizePhoneForSms(text(form, "phoneNumber"));
+    const country = text(form, "country").trim().toUpperCase();
+    if (request !== "retry" && (!number || form.getAll("phoneNumber").length !== 1 ||
+        form.getAll("country").length > 1 || (country && country !== confirmedCountry))) return changed;
+    const fresh = request !== "retry" && pathForNumber(number) === currentPath &&
+      shownAgreement(form, studio.id, owner, currentPath, null);
+    // Security: a second tab must not replace the identity of a claim that has already started.
+    if (fresh && (!sender.ok || (sender.sender !== null && sender.sender.status !== "off" && sender.sender.status !== "released"))) {
+      return changed;
+    }
+    if (!fresh) {
+      if (request === "connect" || !sender.ok || !sender.sender) return changed;
+      const recovery = await readOwnSenderRecovery(admin, sender, studio.id, owner);
+      if (!recovery || recovery.attempt.country !== confirmedCountry) return changed;
+      const attempt = recovery.attempt;
+      const path = pathForNumber(attempt.phoneNumber);
+      if ((access && path !== currentPath) || !shownAgreement(form, studio.id, owner, path, attempt)) return changed;
+      if (request === "retry") {
+        if (attempt.method !== "saved" || !recovery.messagingServiceSid) return changed;
+        recovered.savedRetry = {
+          senderId: sender.sender.id, phoneNumber: attempt.phoneNumber, messagingServiceSid: recovery.messagingServiceSid,
+        };
+      } else {
+        if (attempt.method !== "claimed" || attempt.phoneNumber !== number) return changed;
+        const senderId = sender.sender.id;
+        recovered.recoverLocal = async () => ({ senderId, phoneNumber: attempt.phoneNumber, areaCode: attempt.areaCode });
+      }
+    }
+    const ticks = consent(form);
+    if (!ticks.testText || !ticks.clientsOptIn ||
+        form.getAll("consentTestText").length !== 1 || form.getAll("consentClientsOptIn").length !== 1) {
+      return { ok: false, message: pickerMessage({ ok: false, reason: "consent_required" }), fieldErrors: ownNumberErrors(form) };
+    }
+  }
   const limit: PickerContext["rateLimit"] = (action) =>
     limitTokenRoute({
       routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit",
@@ -131,6 +176,7 @@ async function context(request: SetupRequest): Promise<ActionContext | PickerAct
   return {
     admin,
     confirmedCountry,
+    ...recovered,
     // Security: an unreadable sender counts as a held claim, so the claim's write-once rule decides.
     holdsClaim: !sender.ok || (sender.sender !== null && CLAIM_BOUND.has(sender.sender.status)),
     rateLimit: (action) => action === "refresh" && searchLimit ? Promise.resolve(searchLimit) : limit(action),
@@ -252,20 +298,11 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
 }
 
 export async function selectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
-  const ctx = await context("select");
+  const ctx = await context("select", form);
   if (!("actor" in ctx)) return ctx;
   const refused = await choiceRefused(ctx.admin, ctx.actor.studioId, form);
   if (refused) return refused;
-  const out = await pickerSelect({ ...ctx, recoverLocal: async () => {
-    const { studioId, userId } = ctx.actor;
-    const read = await readOwnStudioSmsSender(await createClient(), studioId);
-    if (!read.ok || !read.sender) return null;
-    const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
-    const attempt = recovery?.attempt;
-    return attempt?.method === "claimed" && attempt.country === "US"
-      ? { senderId: read.sender.id, phoneNumber: attempt.phoneNumber, areaCode: attempt.areaCode }
-      : null;
-  } }, {
+  const out = await pickerSelect(ctx, {
     country: text(form, "country"),
     areaCode: text(form, "areaCode").trim() || null,
     phoneNumber: text(form, "phoneNumber"),
@@ -285,7 +322,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
 }
 
 export async function connectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
-  const ctx = await context("connect");
+  const ctx = await context("connect", form);
   if (!("actor" in ctx)) return ctx;
   return connectNumber(ctx, form, {
     country: text(form, "country"),
@@ -295,25 +332,16 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
 }
 
 export async function retrySavedSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
-  const ctx = await context("retry");
+  const ctx = await context("retry", form);
   if (!("actor" in ctx)) return ctx;
   if (!ctx.provider) return { ok: false, message: pickerMessage({ ok: false, reason: "not_available" }) };
-  const { studioId, userId } = ctx.actor;
-  const refused = await choiceRefused(ctx.admin, studioId, form);
+  if (!ctx.savedRetry || !ctx.confirmedCountry) return { ok: false, message: REVIEW_AGREEMENT };
+  const refused = await choiceRefused(ctx.admin, ctx.actor.studioId, form);
   if (refused) return refused;
-  const read = await readOwnStudioSmsSender(await createClient(), studioId);
-  const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
-  if (!read.ok || !read.sender || !recovery?.messagingServiceSid || recovery.attempt.method !== "saved") {
-    return { ok: false, message: "This sender setup is no longer available to retry. Reload to see its current status." };
-  }
-  const savedRetry = {
-    senderId: read.sender.id, phoneNumber: recovery.attempt.phoneNumber,
-    messagingServiceSid: recovery.messagingServiceSid,
-  };
-  return connectNumber({ ...ctx, savedRetry }, form, {
-    country: recovery.attempt.country,
-    phoneNumber: recovery.attempt.phoneNumber,
-    messagingServiceSid: recovery.messagingServiceSid,
+  return connectNumber(ctx, form, {
+    country: ctx.confirmedCountry,
+    phoneNumber: ctx.savedRetry.phoneNumber,
+    messagingServiceSid: ctx.savedRetry.messagingServiceSid,
   });
 }
 

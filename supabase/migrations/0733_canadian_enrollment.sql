@@ -124,9 +124,10 @@ $$;
 revoke all on function public.canadian_enrollment_state(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.canadian_enrollment_state(uuid) to service_role;
 
--- Record the owner's agreement once. Neither individual message settings nor client consent change.
+-- Check the exact switch snapshot after locking. v3 reproduces the opening defaults
+-- only in legacy mode. Managed v2 never changes switches. Neither changes client consent.
 create function public.enroll_canadian_texting(
-  p_studio_id uuid, p_owner_user_id uuid, p_expected_revision uuid, p_version text, p_words text
+  p_studio_id uuid, p_owner_user_id uuid, p_expected_revision uuid, p_version text, p_words text, p_expected_settings jsonb
 ) returns text
 language plpgsql security definer set search_path = pg_catalog, pg_temp
 set lock_timeout = '5s'
@@ -134,14 +135,18 @@ as $$
 declare
   w public.shared_texting_switch%rowtype;
   v_state text;
+  v_settings jsonb;
 begin
   if p_studio_id is null or p_owner_user_id is null or p_expected_revision is null
-     or p_version is distinct from 'shared_texting_agreement_v2'
+     or p_version is null or p_version not in ('shared_texting_agreement_v2', 'shared_texting_agreement_v3')
+     or jsonb_typeof(p_expected_settings) is distinct from 'object'
      or p_words is null or p_words !~ '[^[:space:]]' or char_length(p_words) > 2000 then
     return 'invalid_input';
   end if;
   select s.* into strict w from public.shared_texting_switch s where s.only_row for share;
-  if w.enrollment_mode = 'legacy' or not w.is_open then return 'not_open'; end if;
+  if not w.is_open or (w.enrollment_mode = 'legacy') <> (p_version = 'shared_texting_agreement_v3') then
+    return 'not_open';
+  end if;
   if w.enrollment_revision <> p_expected_revision then return 'changed'; end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('studio_shared_texting:' || p_studio_id::text, 0));
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('studio_sms_pause:' || p_studio_id::text, 0));
@@ -150,13 +155,20 @@ begin
   if not found then return 'not_owner'; end if;
   select r.state into v_state from public.shared_texting_state(p_studio_id) r;
   if v_state is distinct from 'off' then return coalesce(v_state, 'invalid_input'); end if;
+  select jsonb_build_object('confirmation', s.send_confirmation_sms, 'day', s.send_24h_sms_reminders,
+                            'hours', s.send_2h_sms_reminders, 'waitlist', s.send_waitlist_invitation_sms)
+    into v_settings from public.studios s where s.id = p_studio_id for update;
+  if not found or p_expected_settings is distinct from v_settings then return 'changed'; end if;
   insert into public.studio_shared_texting_agreements(studio_id, agreed_by, version, words)
     values (p_studio_id, p_owner_user_id, p_version, p_words);
+  if w.enrollment_mode = 'legacy' then
+    update public.studios set send_confirmation_sms = true, send_24h_sms_reminders = true where id = p_studio_id;
+  end if;
   return 'turned_on';
 end;
 $$;
-revoke all on function public.enroll_canadian_texting(uuid,uuid,uuid,text,text) from public, anon, authenticated, service_role;
-grant execute on function public.enroll_canadian_texting(uuid,uuid,uuid,text,text) to service_role;
+revoke all on function public.enroll_canadian_texting(uuid,uuid,uuid,text,text,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.enroll_canadian_texting(uuid,uuid,uuid,text,text,jsonb) to service_role;
 
 -- Before configuration, keep the 0663 automatic defaults and owner button. Afterward only a bound offer can enroll.
 create or replace function public.start_texts_of_new_canadian_studio()

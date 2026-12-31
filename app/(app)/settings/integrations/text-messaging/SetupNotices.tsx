@@ -109,7 +109,7 @@ export function NotApprovedYet({ refusal }: { refusal: Refusal }) {
           <p>Twilio, our messaging provider, did not approve this request.</p>
           {reasons.length > 0 ? <Reasons reasons={reasons} /> : null}
           <p>You can&apos;t correct this here. Hone has been told and is looking into it. We&apos;ll notify you when there is a next step.</p>
-          <p>Email reminders still go out.</p>
+          <p>Your email settings stay the same.</p>
         </div>
         {guidance.length > 0 ? <div><TwilioGuidance codes={guidance} /></div> : null}
         <DecidedByTwilio codes={codes} />

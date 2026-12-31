@@ -32,7 +32,9 @@ async function submitSetup(_previous: Answer, { path, saved, form }: Submission)
 
 const VALIDATE = { dedicated: verifiedMobileErrors, toll_free: ownNumberErrors } as const;
 
-export function SetupFlow({ path, step: openAt, country, prefill, texts = null, resume: resumeProp = null }: {
+export function SetupFlow({ path, step: openAt, country, agreement, recoveryAgreement, prefill, texts = null, resume: resumeProp = null }: {
+  agreement: string;
+  recoveryAgreement: string | null;
   path: SetupPath;
   step: 1 | 2;
   country: "US" | "CA";
@@ -162,6 +164,7 @@ export function SetupFlow({ path, step: openAt, country, prefill, texts = null, 
                 </fieldset>
               ) : null}
               {texts ? <TextKindsFields choice={texts} /> : null}
+              <input type="hidden" name="setupAgreement" value={resume ? recoveryAgreement ?? "" : agreement} />
               <ConsentFields path={path} ticks={ticks[path] ?? {}} onTick={(next) => setTicks({ ...ticks, [path]: next })} errors={form.errors} clear={clear} />
               <LearnMore items={consentDisclosures(path)} />
               {refusal}

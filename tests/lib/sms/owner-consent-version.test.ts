@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
 import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
 import { consentDisclosures, consentNotes, SETUP_CONSENT, SMS_TERMS_UPDATED, type SetupPath } from "@/lib/sms/setup-consent";
+import { CANADIAN_OPENING } from "@/lib/sms/canadian-enrollment-copy";
 import { TURN_ON_TEXTS } from "@/lib/sms/shared-texting";
 
 const RECORDED: Record<SetupPath, { version: string; clientsOptIn: string; second: string }> = {
@@ -13,7 +14,7 @@ const PATHS = Object.keys(RECORDED) as SetupPath[];
 
 describe("HON-250: an owner consent's version names exactly one wording", () => {
   it("each path has its own version, new since the wording changed", () => {
-    expect(PATHS.map((path) => RECORDED[path].version)).toEqual(["sms_sender_owner_consent_v10", "sms_sender_owner_consent_v11"]);
+    expect(PATHS.map((path) => RECORDED[path].version)).toEqual(["sms_sender_owner_consent_v10", "sms_sender_owner_consent_v12"]);
   });
 
   it.each(PATHS)("%s: the record is every word the owner was shown, within the writer's limit", (path) => {
@@ -53,13 +54,32 @@ describe("HON-250: an owner consent's version names exactly one wording", () => 
     expect(RECORDED[path].clientsOptIn).toContain(`(SMS Terms last updated ${SMS_TERMS_UPDATED}.)`);
   });
 
+  it("records the limits for the new toll-free terms without promising email or automatic service", () => {
+    expect(RECORDED.toll_free.second).toContain("Approval alone does not turn on texts.");
+    expect(RECORDED.toll_free.second).toContain("The sponsored pilot covers only the appointment texts in your agreement.");
+    expect(RECORDED.toll_free.second).not.toMatch(/still go out|automatically/i);
+    expect(RECORDED.toll_free.clientsOptIn).toContain("client portal");
+    expect(RECORDED.toll_free.version).not.toBe("sms_sender_owner_consent_v11");
+  });
+
   it("the second statement says what is particular to each number", () => {
     expect(RECORDED.dedicated.second).toMatch(/one test text to my mobile.*Message and data rates may apply.*once the phone carrier approves.*must be your own/);
-    expect(RECORDED.toll_free.second).toMatch(/No texts go to clients until the phone carrier approves.*no test text.*still go out by email/);
+    expect(RECORDED.toll_free.second).toMatch(/No texts go to clients until the phone carrier approves.*no test text.*Your email settings stay the same/);
     expect(RECORDED.toll_free.second).not.toMatch(/shared/i);
   });
 
-  it("an existing studio that turns on the shared number agrees to who gets texts, STOP for every studio, the SMS Terms and no marketing, and waits for nobody", () => {
+  it("the Canadian opening explains both switches without promising delivery by email", () => {
+    const words = [...CANADIAN_OPENING.lines, CANADIAN_OPENING.agreement].join(" ");
+    expect(CANADIAN_OPENING.version).toBe("shared_texting_agreement_v3");
+    for (const said of [/booking confirmations and 24-hour reminders/, /email settings stay the same/,
+      /names your studio/, /STOP to this number stops texts from every studio/, /separate personal choice/,
+      /accept the SMS Terms/, /never for marketing/]) expect(words).toMatch(said);
+    expect(words).toContain("last updated " + SMS_TERMS_UPDATED);
+    expect(words).not.toMatch(/still go out|keeps getting email/i);
+    expect(words.length).toBeLessThanOrEqual(2000);
+  });
+
+  it("retains the original v1 wording for historical agreements", () => {
     const words = [...TURN_ON_TEXTS.lines, TURN_ON_TEXTS.agreement].join(" ");
     expect(TURN_ON_TEXTS.version).toBe("shared_texting_agreement_v1");
     for (const said of [/Clients who agreed to texts/, /Everyone else keeps getting email/, /names your studio/, /STOP, texts from every studio on this number stop/, /accept the SMS Terms/, /never for marketing/]) expect(words).toMatch(said);
@@ -92,7 +112,7 @@ describe("HON-250: an owner consent's version names exactly one wording", () => 
     expect(calls).toHaveLength(1);
     expect(calls[0].fn).toBe("record_studio_sms_sender_owner_consent");
     expect(calls[0].args).toMatchObject({
-      p_consent_version: "sms_sender_owner_consent_v11",
+      p_consent_version: "sms_sender_owner_consent_v12",
       p_text_test_text: wording.testText,
       p_text_clients_opt_in: wording.clientsOptIn,
       p_action: "connect",

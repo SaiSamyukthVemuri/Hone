@@ -477,7 +477,7 @@ begin
            and g.recorded_at >= v_accept.recorded_at and r.provisioning_claim_at between g.recorded_at and v_now
            and exists (select 1 from public.studio_sms_sender_owner_consents c
                         where c.studio_id = r.studio_id and c.owner_user_id = g.owner_user_id
-                          and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v11'
+                          and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v12'
                           and c.consented_at between g.recorded_at and r.provisioning_claim_at)
            and not exists (select 1 from public.us_texting_number_orders x
                             where x.claim_key = r.provisioning_claim_key and x.lease_generation <> 1)
@@ -493,7 +493,7 @@ begin
              and exists (select 1 from public.studio_sms_identities i
                           join public.studio_sms_sender_owner_consents c on c.id = i.consent_id and c.studio_id = i.studio_id
                          where i.studio_id = r.studio_id and c.owner_user_id = g.owner_user_id
-                           and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v11'
+                           and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v12'
                            and c.consented_at > greatest(r.released_at, r.provisioning_claim_at, o.settled_at)
                            and c.consented_at <= v_now)))
       )
@@ -1506,7 +1506,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.withdraw_us_sms_pilot(uuid,uuid,uuid)'))
        is distinct from '786915f011cf2083c0dc90637ce5753c' then raise exception '0740: unexpected withdraw_us_sms_pilot definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_texting_entitlement(uuid,text,uuid)'))
-       is distinct from '1ce676df545001291c478e6d36864654' then raise exception '0740: unexpected us_texting_entitlement definition'; end if;
+       is distinct from '6de08bf9612e5c954dca73e9b73b2d9f' then raise exception '0740: unexpected us_texting_entitlement definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_scoped_studio_texts(text,integer,text)'))
        is distinct from '2c7dd31e178da0c8b98679dc2bdca38f' then raise exception '0740: unexpected reserve_scoped_studio_texts definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_studio_texts(text,integer)'))

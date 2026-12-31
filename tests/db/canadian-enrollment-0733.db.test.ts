@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enrollCanadianTexting, readCanadianEnrollment } from "@/lib/sms/canadian-enrollment";
-import { CANADIAN_ENROLLMENT } from "@/lib/sms/canadian-enrollment-copy";
+import { CANADIAN_ENROLLMENT, CANADIAN_OPENING } from "@/lib/sms/canadian-enrollment-copy";
 import { ACCEPTED_PLAN_SQL, OPEN_CANADA_SQL, TURN_ON_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { adminQuery, asRole, closePool, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx, rpcOver } from "./helpers/deploy-first";
@@ -88,12 +88,45 @@ async function configureAndVerify(q: UserQuery, mode: Mode, studios: Studio[] = 
 }
 
 async function enroll(q: UserQuery, s: Studio, expected?: string, user = s.user) {
+  const { confirmation, day, hours, waitlist } = (await flags(q, [s]))[0]!;
   return enrollCanadianTexting(over(q), {
+    settings: { confirmation, day, hours, waitlist },
     studioId: s.id, ownerUserId: user, revision: expected ?? await revision(q), version: CANADIAN_ENROLLMENT.version,
   });
 }
 
 describe("0733 Canadian shared sender enrollment", () => {
+  it.each(["legacy", "controlled", "general"] as const)("checks all fresh choices under lock in %s mode", mode => isolated(async q => {
+    const s = await make(q);
+    const other = await make(q);
+    if (mode !== "legacy") await configureAndVerify(q, "controlled", [s, other]);
+    if (mode === "general") await configureAndVerify(q, "general");
+    await open(q);
+    const stamp = await revision(q);
+    const terms = mode === "legacy" ? CANADIAN_OPENING : CANADIAN_ENROLLMENT;
+    const commit = (settings: typeof off, version: string = terms.version, actor = s.user, rev = stamp) =>
+      enrollCanadianTexting(over(q), { studioId: s.id, ownerUserId: actor, settings, version, revision: rev });
+    expect(await commit(off, mode === "legacy" ? CANADIAN_ENROLLMENT.version : CANADIAN_OPENING.version)).toBe("not_open");
+    expect(await commit(off, terms.version, other.user)).toBe("not_owner");
+    expect(await commit(off, terms.version, s.user, randomUUID())).toBe("changed");
+    for (const key of ["confirmation", "day", "hours", "waitlist"]) {
+      expect(await commit({ ...off, [key]: true })).toBe("changed");
+    }
+    await q("update public.studios set send_2h_sms_reminders = true where id = $1", [s.id]);
+    expect(await commit(off)).toBe("changed");
+    expect(await records(q, [s, other])).toEqual([]);
+    const current = { ...off, hours: true };
+    expect(await flags(q, [s])).toEqual([{ id: s.id, ...current }]);
+    expect(await commit(current)).toBe("turned_on");
+    expect(await commit(current)).toBe("on");
+    expect(await flags(q, [s])).toEqual([{ id: s.id, ...current,
+      confirmation: mode === "legacy", day: mode === "legacy" }]);
+    expect(await flags(q, [other])).toEqual([{ id: other.id, ...off }]);
+    expect(await records(q, [s, other])).toEqual([{
+      studio_id: s.id, agreed_by: s.user, version: terms.version, words: [...terms.lines, terms.agreement].join(" "),
+    }]);
+  }));
+
   it("preserves live 0663 authorizations without inventing agreements for an unstarted studio", () => isolated(async (q) => {
     const manual = await make(q);
     const old = await make(q);
@@ -153,7 +186,7 @@ describe("0733 Canadian shared sender enrollment", () => {
     expect(await enroll(q, unknown)).toBe("not_canadian");
     expect((await q(TURN_ON_SQL, [s.id])).rows).toEqual([{ result: "not_open" }]);
     for (const [v, w] of [["shared_texting_agreement_v1", words], [CANADIAN_ENROLLMENT.version, "  "]]) {
-      expect((await q("select public.enroll_canadian_texting($1,$2,$3,$4,$5) as r", [s.id, s.user, offered, v, w])).rows)
+      expect((await q("select public.enroll_canadian_texting($1,$2,$3,$4,$5,$6) as r", [s.id, s.user, offered, v, w, off])).rows)
         .toEqual([{ r: "invalid_input" }]);
     }
     await pause(q, s, true);
@@ -206,10 +239,10 @@ describe("0733 Canadian shared sender enrollment", () => {
     await configureAndVerify(q, "controlled", selected);
     expect(await grouped()).toEqual([{ state: "not_open", n: 90 }, { state: "off", n: 10 }]);
     const pressAll = async () => (await q(`with answers as materialized (
-       select public.enroll_canadian_texting(p.studio_id, p.user_id, $2, $3, $4) as answer from public.practitioners p
+       select public.enroll_canadian_texting(p.studio_id, p.user_id, $2, $3, $4, $5) as answer from public.practitioners p
        where p.studio_id = any($1::uuid[]) and p.role = 'owner' and p.active)
        select answer, count(*)::int as n from answers group by answer order by answer`,
-    [ids(studios), await revision(q), CANADIAN_ENROLLMENT.version, words])).rows;
+    [ids(studios), await revision(q), CANADIAN_ENROLLMENT.version, words, off])).rows;
     expect(await pressAll()).toEqual([{ answer: "not_open", n: 90 }, { answer: "turned_on", n: 10 }]);
     expect((await records(q, studios)).map((row) => row.studio_id).sort()).toEqual(ids(selected).sort());
     await configureAndVerify(q, "general");

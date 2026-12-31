@@ -11,3 +11,15 @@ export const CANADIAN_ENROLLMENT = {
   ],
   agreement: `By turning on texts you accept the SMS Terms, last updated ${SMS_TERMS_UPDATED}. You only text clients who agreed, and never for marketing.`,
 } as const;
+
+// Constraint: the opening offer also starts two reminder settings. Keep its words separate from v2.
+export const CANADIAN_OPENING = {
+  version: "shared_texting_agreement_v3",
+  lines: [
+    CANADIAN_ENROLLMENT.lines[0],
+    "Turning on texts enables booking confirmations and 24-hour reminders. Your other text and email settings stay the same.",
+    CANADIAN_ENROLLMENT.lines[2],
+    CANADIAN_ENROLLMENT.lines[3],
+  ],
+  agreement: CANADIAN_ENROLLMENT.agreement,
+} as const;

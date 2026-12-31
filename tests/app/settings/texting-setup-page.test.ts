@@ -108,7 +108,7 @@ describe("the texting setup page", () => {
     arrange();
     const html = await render();
     expect(view(html)).toBe("closed");
-    expect(html).toContain("Text setup isn't open for your studio yet. Email reminders still go out.");
+    expect(html).toContain("Text setup isn't open for your studio yet. Your email settings stay the same.");
     expect(html).not.toMatch(/<button|<input|shared number/i);
   });
   it.each([["CA", true], ["CA", false], ["US", true], ["US", false]] as const)("a new studio in %s (setup open: %s) is never told that texts already go out, or from which number", async (country, open) => {
@@ -144,7 +144,7 @@ describe("the texting setup page", () => {
       expect(card(html)).toBe("unreadable");
     } else {
       expect(view(html)).toBe("closed");
-      expect(html).toContain("Texts come with a Hone plan. Email reminders still go out.");
+      expect(html).toContain("Texts come with a Hone plan. Your email settings stay the same.");
     }
   });
   it("a held number and shared Canadian routing do not use the initial purchase check", async () => {
@@ -172,7 +172,15 @@ describe("the texting setup page", () => {
     const html = await render();
     expect(view(html)).toBe("turn_on");
     expect(html).toContain('data-testid="turn-on-texts"');
-    for (const said of ["Clients who agreed to texts get booking confirmations and 24-hour reminders.", "Each text names your studio.", "texts from every studio on this number stop"]) expect(html).toContain(said);
+    for (const said of [
+      "Turning on texts enables booking confirmations and 24-hour reminders.",
+      "Your other text and email settings stay the same.",
+      "Clients must agree to appointment texts themselves.",
+      "Waitlist texts require a separate personal choice.",
+      "Each text names your studio.",
+      "A STOP to this number stops texts from every studio using it.",
+    ]) expect(html).toContain(said);
+    expect(html).not.toContain("Everyone else keeps getting email.");
     expect(html).toMatch(/<a href="\/sms-terms"[^>]*>SMS Terms<\/a>/);
     expect([...html.matchAll(/<button[^>]*>/g)]).toHaveLength(1);
     expect(html).not.toMatch(/<input(?![^>]*type="hidden")|setup-progress|request|approv/i);
@@ -181,7 +189,7 @@ describe("the texting setup page", () => {
     m.shared.mockReturnValue("no_plan");
     const html = await render();
     expect(view(html)).toBe("closed");
-    expect(html).toContain("Texts come with a Hone plan. Email reminders still go out.");
+    expect(html).toContain("Texts come with a Hone plan. Your email settings stay the same.");
     expect(html).toContain('href="/settings/subscription"');
     expect(html).not.toContain("<button");
   });
@@ -234,7 +242,7 @@ describe("the texting setup page", () => {
     m.recovery.mockResolvedValue({ attempt: { phoneNumber: "+16045550102", country: "CA", areaCode: null, method: "saved" }, messagingServiceSid: "MG" + "a".repeat(32) });
     const html = await render();
     expect(html).toContain('data-testid="setup-stopped"');
-    expect(html).toContain("Setup stopped, and Hone has to finish it. You don't need to do anything. Email reminders still go out.");
+    expect(html).toContain("Setup stopped, and Hone has to finish it. You don't need to do anything. Your email settings stay the same.");
     expect(html).not.toMatch(/reload/i);
     expect(html).not.toMatch(/<button|<input/);
   });

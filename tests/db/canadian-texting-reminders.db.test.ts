@@ -272,11 +272,13 @@ describe("a Canadian studio's reminders, by the job that sends them", () => {
       const name = "Harbour Studio";
       await givePlan(studio);
       await adminQuery(`update public.studios set name=$2, timezone=$3, buffer_minutes=0,
+        send_confirmation_sms=false, send_waitlist_invitation_sms=false,
         send_24h_sms_reminders=true, send_2h_sms_reminders=true where id=$1`, [studioId, name, MIDDAY_ZONE]);
       const admin = createAdminClient();
       expect(await readCanadianEnrollment(admin, studioId)).toEqual({ mode: "general", state: "off", revision: policy.revision });
       expect(await enrollCanadianTexting(admin, {
         studioId, ownerUserId: userId, revision: policy.revision, version: CANADIAN_ENROLLMENT.version,
+        settings: { confirmation: false, day: true, hours: true, waitlist: false },
       })).toBe("turned_on");
       expect(await textingState(studio)).toEqual({ state: "on", by_itself: true });
 

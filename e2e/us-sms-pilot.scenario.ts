@@ -283,7 +283,7 @@ async function newPilot(page: Page) {
     [studioId,owner,pilotSender]);
   if (claim?.result !== "claimed") throw new Error("Synthetic sender claim failed.");
   expect(await sql(`select result from public.record_studio_sms_sender_owner_consent(
-    $1,$2,'sms_sender_owner_consent_v11','Synthetic carrier disclosure','Synthetic opt in',true,true,
+    $1,$2,'sms_sender_owner_consent_v12','Synthetic carrier disclosure','Synthetic opt in',true,true,
     'select','Fixture','help@harness.local')`, [studioId,owner])).toEqual([{ result: "recorded" }]);
   const lease = [studioId,claim.claim_key,claim.lease_generation];
   expect(await sql("select answer from public.allow_studio_number_purchase($1,$2,$3,true)",lease))

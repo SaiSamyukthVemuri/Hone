@@ -12,7 +12,7 @@ begin
 end;
 $$;
 
-drop function public.enroll_canadian_texting(uuid,uuid,uuid,text,text);
+drop function public.enroll_canadian_texting(uuid,uuid,uuid,text,text,jsonb);
 drop function public.canadian_enrollment_state(uuid);
 drop function public.configure_canadian_enrollment(text,uuid[],uuid,uuid);
 

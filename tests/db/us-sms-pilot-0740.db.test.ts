@@ -118,7 +118,7 @@ async function claim(q: UserQuery, s: Studio) {
 
 async function selectConsent(q: UserQuery, s: Studio) {
   const result = await q(`select result from public.record_studio_sms_sender_owner_consent(
-    $1,$2,'sms_sender_owner_consent_v11','Synthetic carrier disclosure','Synthetic opt in',true,true,
+    $1,$2,'sms_sender_owner_consent_v12','Synthetic carrier disclosure','Synthetic opt in',true,true,
     'select','Fixture','help@harness.local')`, [s.id,s.owner]);
   expect(result.rows).toEqual([{ result: "recorded" }]);
 }
@@ -244,7 +244,10 @@ describe("0740 Canadian reminder route after the shared reservation", () => {
         expect(configured.rows[0]!.revision).toBeTruthy();
         await q(OPEN_CANADA_SQL);
         expect((await q(`select public.enroll_canadian_texting($1,$2,enrollment_revision,'shared_texting_agreement_v2',
-          'Synthetic owner agreement') as result from public.shared_texting_switch`,[s.id,s.owner])).rows)
+          'Synthetic owner agreement',
+          jsonb_build_object('confirmation', t.send_confirmation_sms, 'day', t.send_24h_sms_reminders,
+            'hours', t.send_2h_sms_reminders, 'waitlist', t.send_waitlist_invitation_sms)) as result
+          from public.shared_texting_switch join public.studios t on t.id=$1`,[s.id,s.owner])).rows)
           .toEqual([{ result: "turned_on" }]);
         await q("update public.texting_limit_settings set studio_day_parts=1");
         const reminder = await preparedReminder(q,s,from);

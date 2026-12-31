@@ -53,7 +53,11 @@ const errorOf = (input: HTMLInputElement) => {
 };
 const heading = () => host.querySelector("h3")!;
 const shownStep = () => host.querySelector("[data-setup-step]")?.getAttribute("data-setup-step");
-const flow = (over: Partial<Parameters<typeof SetupFlow>[0]> = {}) => createElement(SetupFlow, { path: "dedicated", step: 1, country: "CA", prefill: PREFILL, ...over });
+const agreement = "a".repeat(64);
+const recoveryAgreement = "b".repeat(64);
+const flow = (over: Partial<Parameters<typeof SetupFlow>[0]> = {}) => createElement(SetupFlow, {
+  path: "dedicated", step: 1, country: "CA", prefill: PREFILL, agreement, recoveryAgreement, ...over,
+});
 const sentBy = (action: typeof calls.select) => Object.fromEntries(action.mock.calls.at(-1)![1] as FormData);
 const visible = () => {
   const copy = host.cloneNode(true) as HTMLElement;
@@ -104,6 +108,12 @@ describe("what the owner agrees to", () => {
     await show(flow({ path, country }));
     await press("Find numbers");
     await press("Continue");
+    const data = new FormData(host.querySelector<HTMLFormElement>('form[data-picker-step="confirm"]')!);
+    expect(data.getAll("consentVersion")).toEqual([SETUP_CONSENT[path].version]);
+    expect(data.getAll("setupAgreement")).toEqual([agreement]);
+    expect(field("consentVersion").type).toBe("hidden");
+    expect(field("setupAgreement").type).toBe("hidden");
+    for (const key of ["studioId", "ownerId", "ownerUserId", "user_id", "studio_id"]) expect(data.has(key)).toBe(false);
     const boxes = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(boxes.map((b) => [b.name, b.checked, b.required])).toEqual([["consentClientsOptIn", false, true], [second, false, true]]);
     expect(boxes.map((b) => b.closest("label")!.textContent)).toEqual([SETUP_CONSENT[path].clientsOptIn.statement, SETUP_CONSENT[path].second.statement]);
@@ -173,6 +183,7 @@ describe("an own local number, with the mobile check", () => {
     await press("Request approval");
     expect(sentBy(calls.select)).toMatchObject({
       phoneNumber: "+16045550102", country: "CA", testDestination: MOBILE, testVerificationId: "v1", smsDisplayName: "Maple Studio", consentClientsOptIn: "yes", consentTestText: "yes",
+      consentVersion: SETUP_CONSENT.dedicated.version, setupAgreement: agreement,
     });
     expect(shownStep()).toBe("2");
     expect(host.querySelector('[role="alert"]')!.textContent).toBe("Number setup did not finish.");
@@ -249,7 +260,10 @@ describe("the studio's own number", () => {
     await tick("consentClientsOptIn");
     await tick("consentTestText");
     await press("Continue");
-    expect(sentBy(calls.select)).toMatchObject({ consentClientsOptIn: "yes", consentTestText: "yes", phoneNumber: TOLL_FREE.phoneNumber });
+    expect(sentBy(calls.select)).toMatchObject({
+      consentClientsOptIn: "yes", consentTestText: "yes", phoneNumber: TOLL_FREE.phoneNumber,
+      consentVersion: SETUP_CONSENT.toll_free.version, setupAgreement: agreement,
+    });
     expect(host.textContent).not.toContain("Request submitted");
     expect(calls.refresh).toHaveBeenCalledTimes(1);
   });
@@ -264,7 +278,9 @@ describe("the studio's own number", () => {
     await tick("consentTestText");
     await press("Continue");
     expect(action).toHaveBeenCalledTimes(1);
-    expect(sentBy(action)).toMatchObject({ phoneNumber: TOLL_FREE.phoneNumber });
+    expect(sentBy(action)).toMatchObject({
+      phoneNumber: TOLL_FREE.phoneNumber, consentVersion: SETUP_CONSENT.toll_free.version, setupAgreement: recoveryAgreement,
+    });
     expect((method === "saved" ? calls.select : calls.retry)).not.toHaveBeenCalled();
   });
   it("a resumed number that was taken leaves the owner a way forward", async () => {
@@ -276,6 +292,12 @@ describe("the studio's own number", () => {
     expect(visible()).not.toContain("Finish setting up");
     expect(host.textContent).toContain("That number was just taken.");
     expect(button("Find numbers")).toBeTruthy();
+    expect(sentBy(calls.select).setupAgreement).toBe(recoveryAgreement);
+    finds(OTHER_TOLL_FREE);
+    await press("Find numbers");
+    await press("Continue");
+    expect(field("setupAgreement").value).toBe(agreement);
+    expect(field("consentVersion").value).toBe(SETUP_CONSENT.toll_free.version);
   });
   it("a chosen number that was taken goes from the list, the others stay, and none is picked silently", async () => {
     calls.select.mockResolvedValue({ ok: false, message: "That number was just taken, choose another.", taken: TOLL_FREE.phoneNumber });

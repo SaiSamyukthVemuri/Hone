@@ -114,10 +114,10 @@ async function claim(q: UserQuery, s: Studio,
   return { sender: row.sender_id, key: row.claim_key, generation: row.lease_generation, account, number };
 }
 
-async function confirm(q: UserQuery, s: Studio) {
+async function confirm(q: UserQuery, s: Studio, version = "sms_sender_owner_consent_v12") {
   const { rows } = await q(`select result from public.record_studio_sms_sender_owner_consent(
-    $1,$2,'sms_sender_owner_consent_v11','Synthetic carrier disclosure','Synthetic opt in',true,true,
-    'select','Fixture','help@harness.local')`, [s.id, s.owner]);
+    $1,$2,$3,'Synthetic carrier disclosure','Synthetic opt in',true,true,
+    'select','Fixture','help@harness.local')`, [s.id, s.owner, version]);
   expect(rows).toEqual([{ result: "recorded" }]);
 }
 
@@ -170,8 +170,10 @@ async function checkCanadianFleet(q: UserQuery, listed: Studio, metered: Studio[
   const words = [...CANADIAN_ENROLLMENT.lines, CANADIAN_ENROLLMENT.agreement].join(" ");
   const revision = (await q("select enrollment_revision from public.shared_texting_switch")).rows[0]!.enrollment_revision as string;
   const enroll = async (group: Studio[], actors = owners(group)) => (await q(`with answers as materialized (
-      select public.enroll_canadian_texting(s.id,s.actor,$3,$4,$5) as answer
-      from unnest($1::uuid[],$2::uuid[]) s(id,actor))
+      select public.enroll_canadian_texting(s.id,s.actor,$3,$4,$5,
+        jsonb_build_object('confirmation', t.send_confirmation_sms, 'day', t.send_24h_sms_reminders,
+          'hours', t.send_2h_sms_reminders, 'waitlist', t.send_waitlist_invitation_sms)) as answer
+      from unnest($1::uuid[],$2::uuid[]) s(id,actor) join public.studios t on t.id = s.id)
     select answer,count(*)::int as n from answers group by answer`, [ids(group), actors, revision, version, words])).rows;
   expect(await enroll(us)).toEqual([{ answer: "not_canadian", n: 20 }]);
   expect(await enroll(metered, otherOwners(metered))).toEqual([{ answer: "not_owner", n: 79 }]);
@@ -181,7 +183,10 @@ async function checkCanadianFleet(q: UserQuery, listed: Studio, metered: Studio[
   vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", listed.id);
   try {
     expect(await readCanadianEnrollment(admin, listed.id)).toBeNull();
-    expect(await enrollCanadianTexting(admin, { studioId: listed.id, ownerUserId: listed.owner, revision, version })).toBe("invalid_input");
+    expect(await enrollCanadianTexting(admin, {
+      studioId: listed.id, ownerUserId: listed.owner, revision, version,
+      settings: { confirmation: false, day: false, hours: false, waitlist: false },
+    })).toBe("invalid_input");
     expect(await readCanadianEnrollment(admin, first.id)).toEqual({ mode: "general", state: "off", revision });
   } finally {
     vi.unstubAllEnvs();
@@ -408,6 +413,22 @@ describe("0732 US enrollment and payment are separate decisions", () => {
 });
 
 describe("0732 last checks on the number, approval and parts", () => {
+  it("retains the old decision but requires the current terms before a new number order", () => inRolledBackTx(async (q) => {
+    const s = await make(q);
+    const c = await claim(q, s);
+    await decide(q, 0, "all");
+    await decide(q, 1, "provision_all");
+    await sponsor(q, 2, s, await agreement(q, s));
+    await confirm(q, s, "sms_sender_owner_consent_v11");
+    expect(await purchase(q, s, c)).toBe("no_plan");
+    expect((await q("select 1 from public.studio_number_purchases where studio_id=$1", [s.id])).rows).toEqual([]);
+    await confirm(q, s);
+    expect(await purchase(q, s, c)).toBe("allowed");
+    expect(await purchase(q, s, c)).toBe("reconcile");
+    const rows = await q("select consent_version from public.studio_sms_sender_owner_consents where studio_id=$1 order by consent_version", [s.id]);
+    expect(rows.rows).toEqual([{ consent_version: "sms_sender_owner_consent_v11" }, { consent_version: "sms_sender_owner_consent_v12" }]);
+  }));
+
   it("binds the actor and claim again, including repeated purchases and operator limits", () => inRolledBackTx(async (q) => {
     const s = await make(q);
     const other = await make(q);

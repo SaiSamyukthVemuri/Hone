@@ -444,7 +444,7 @@ begin
       select 1 from public.studio_sms_identities i join public.studio_sms_sender_owner_consents c
         on c.id = i.consent_id and c.studio_id = i.studio_id
        where i.studio_id = p_studio_id and i.sms_help_contact_confirmed_by = v_owner and c.owner_user_id = v_owner
-         and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v11'
+         and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v12'
          and c.accepted_test_text and c.accepted_clients_opt_in
     ) or coalesce(public.us_texting_entitlement(p_studio_id, 'purchase', v_owner), '') not in ('paid','sponsored') then
       return query select 'no_plan'::text, null::integer, null::integer;
@@ -672,7 +672,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.guard_us_number_purchase_binding()')) is distinct from '6336d1ffb78ad8b47edeea28aa80b8db' then
     raise exception '0732: unexpected guard_us_number_purchase_binding definition' using errcode = '23514';
   end if;
-  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from 'e6d0e95e5d9031cfecddc55c60420485' then
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from '137839ef21942a8c8b0aaeb54a2c4fb2' then
     raise exception '0732: unexpected allow_studio_number_purchase definition' using errcode = '23514';
   end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_studio_texts(text,integer)')) is distinct from '888dea9f46c886aad68b70b8c2deca42' then

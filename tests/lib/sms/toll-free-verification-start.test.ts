@@ -58,7 +58,8 @@ describe("starting a toll-free verification inside Hone", () => {
     for (const r of ["not_owner", "no_waiting_number", "invalid_input", "provisioning_off", "not_configured", "rate_limited", "in_review", "approved", "with_hone", "unavailable"] as const) {
       expect(verificationStartMessage(r).length).toBeGreaterThan(10);
     }
-    expect(verificationStartMessage("unavailable")).toContain("email reminders still go out");
+    expect(verificationStartMessage("unavailable")).toContain("Your email settings stay the same.");
+    expect(verificationStartMessage("unavailable")).not.toMatch(/still go out/i);
   });
 });
 

@@ -34,15 +34,18 @@ const NOT_SENDING: Record<Exclude<CardStatus, "on">, string> = {
   closed: "Saved text settings",
   unreadable: "Texting couldn't be checked. Reload to try again.",
 };
-const LIMIT_END = { limit_day: "Texts start again by tomorrow.", limit_month: "Contact Hone support to raise the limit." } as const;
+const LIMIT_END = {
+  limit_day: "Check your daily limit again tomorrow.",
+  limit_month: "Contact Hone support to review your monthly limit.",
+} as const;
 
 function limitNote(status: CardStatus, texts: TextSwitches, emails: EmailSwitches): string | null {
   if (status !== "limit_day" && status !== "limit_month") return null;
   const textOnly = STUDIO_TEXTS.filter(({ key, email }) => texts[key] && !emails[email]).map(({ label }) => label.toLowerCase());
   const now = textOnly.length === 0
-    ? "Emails still go out."
-    : `You send these only as texts, so they are not sent now: ${textOnly.join(", ")}. Turn on email for them too, and they go out by email.`;
-  return `Hone has been told. ${now} ${LIMIT_END[status]}`;
+    ? "Your email settings stay the same."
+    : "These are set to text only and cannot go out now. Check your email settings for " + textOnly.join(", ") + ".";
+  return now + " " + LIMIT_END[status];
 }
 
 const OWN_NUMBER: Record<OwnNumberProgress["state"], string> = {

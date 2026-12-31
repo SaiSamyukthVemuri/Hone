@@ -125,6 +125,7 @@ export function ConsentFields({ path, ticks, onTick, errors, clear }: { path: Se
   return (
     <fieldset className="flex flex-col">
       <legend className="sr-only">Please confirm</legend>
+      <input type="hidden" name="consentVersion" value={consent.version} />
       {boxes.map(([name, statement]) => (
         <SetupCheckbox
           key={name}

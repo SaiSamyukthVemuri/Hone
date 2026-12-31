@@ -107,7 +107,7 @@ describe("Twilio asks for a correction", () => {
       "Your number isn't approved yet",
       "The way you described collecting client consent doesn't match the example you provided.",
       "You can't correct this here. Hone has been told and is looking into it. We'll notify you when there is a next step.",
-      "Email reminders still go out.",
+      "Your email settings stay the same.",
       SUPPORTING,
     ]));
     expect(h).not.toMatch(/<button|Please update|contact hone/i);

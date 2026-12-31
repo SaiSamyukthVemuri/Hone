@@ -66,10 +66,14 @@ describe("the wording", () => {
     expect(mail.text).toContain("https://hone.example/settings/integrations/text-messaging");
     expect(mail.text).not.toMatch(/reminder/i);
   });
-  it.each(["setup", "correction"] as const)("the %s reminder says that emails go on, how often it comes and how to stop it", (step) => {
-    const { text } = build({ kind: "reminder", step });
-    expect(text).toMatch(/Email reminders (still )?go out/);
-    expect(text).toContain("at most three times");
-    expect(text).toContain("stop it on the same page");
+  it.each(["setup", "correction"] as const)("the %s reminder explains email settings, frequency and how to stop it in both formats", (step) => {
+    const { text, html } = build({ kind: "reminder", step });
+    for (const body of [text, html]) {
+      expect(body).toContain("Your email settings stay the same.");
+      expect(body).not.toMatch(/Email reminders (still )?go out/);
+      expect(body).toContain("at most three times");
+      expect(body).toContain("stop it on the same page");
+      expect(body).toContain(step === "correction" ? "needs corrected details" : "your next step");
+    }
   });
 });

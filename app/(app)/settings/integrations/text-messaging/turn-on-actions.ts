@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { enrollCanadianTexting, readCanadianEnrollment } from "@/lib/sms/canadian-enrollment";
-import { CANADIAN_ENROLLMENT } from "@/lib/sms/canadian-enrollment-copy";
-import { turnOnSharedTexting, type TurnOnResult } from "@/lib/sms/shared-texting";
+import { CANADIAN_ENROLLMENT, CANADIAN_OPENING } from "@/lib/sms/canadian-enrollment-copy";
+import type { TurnOnResult } from "@/lib/sms/shared-texting";
 import { ownerCanTurnOnTexts } from "@/lib/sms/texting-overview-read";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -44,10 +44,19 @@ export async function turnOnTextsAction(proof: string): Promise<{ message: strin
     if (policy.state !== "on") {
       if (policy.state !== "off") return { message: policy.state === "unreadable" || policy.state === "not_available" ? REFUSED.failed : REFUSED[policy.state] };
       if (!await ownerCanTurnOnTexts(admin, studio.id)) return { message: NOT_OPEN };
-      const owner = { studioId: studio.id, ownerUserId: practitioner.user_id };
-      const result = policy.mode === "legacy"
-        ? await turnOnSharedTexting(admin, owner)
-        : await enrollCanadianTexting(admin, { ...owner, revision: policy.revision, version: CANADIAN_ENROLLMENT.version });
+      const terms = policy.mode === "legacy" ? CANADIAN_OPENING : CANADIAN_ENROLLMENT;
+      const result = await enrollCanadianTexting(admin, {
+        studioId: studio.id,
+        ownerUserId: practitioner.user_id,
+        revision: policy.revision,
+        version: terms.version,
+        settings: {
+          confirmation: studio.send_confirmation_sms === true,
+          day: studio.send_24h_sms_reminders === true,
+          hours: studio.send_2h_sms_reminders === true,
+          waitlist: studio.send_waitlist_invitation_sms === true,
+        },
+      });
       if (result === "changed") return { message: CHANGED };
       if (result !== "turned_on" && result !== "on") return { message: REFUSED[result] };
     }

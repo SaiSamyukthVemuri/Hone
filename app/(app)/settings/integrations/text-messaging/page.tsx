@@ -16,7 +16,7 @@ import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
-import { NUMBER_SELECTION_HELD } from "@/lib/sms/sender-picker-copy";
+import { NUMBER_SELECTION_HELD, type PickerResume } from "@/lib/sms/sender-picker-copy";
 import { numberInScope, studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { businessFormOpen, ownNumberServiceOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
@@ -35,6 +35,7 @@ import { OwnerSmsRenewals } from "./OwnerSmsRenewals";
 import { ReminderEmails } from "./ReminderEmails";
 import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
 import { SetupFlow } from "./SetupFlow";
+import { setupAgreement } from "./setup-agreement";
 import { SetupProgress } from "./SetupProgress";
 import { TextKindsCard } from "./TextKinds";
 import { TextingSettingsCard } from "./TextingSettingsCard";
@@ -44,7 +45,7 @@ import { TollFreeVerification, type BusinessDetails, type CorrectionToSend } fro
 
 const SETUP_NOTICE = {
   setting_up: "Your number is still being set up. Check back in a few minutes.",
-  setup_failed: "Setup stopped, and Hone has to finish it. You don't need to do anything. Email reminders still go out.",
+  setup_failed: "Setup stopped, and Hone has to finish it. You don't need to do anything. Your email settings stay the same.",
 } as const;
 
 const CHECKED_STATUSES: ReadonlySet<string> = new Set(["awaiting_verification", "active"]);
@@ -151,6 +152,17 @@ export default async function TextMessagingSetupPage() {
   const showOffControls = managed && hasSavedChoices && view.kind !== "ready"
     && (view.kind !== "stopped" || view.reason === "setup_failed" || view.reason === "setting_up");
 
+  const ownerId = practitioner.user_id;
+  function setupForm(path: ReturnType<typeof pathForNumber>, resume: PickerResume | null) {
+    const agreement = setupAgreement(studio.id, ownerId, path);
+    const recoveryAgreement = resume ? setupAgreement(studio.id, ownerId, path, resume) : null;
+    return (
+      <SetupFlow key={recoveryAgreement ?? agreement} path={path} step={resume ? 2 : 1}
+        agreement={agreement} recoveryAgreement={recoveryAgreement} country={country} prefill={prefill}
+        texts={view.kind === "setup" ? texts : null} resume={resume} />
+    );
+  }
+
   function content(): ReactNode {
     switch (view.kind) {
       case "closed":
@@ -166,11 +178,11 @@ export default async function TextMessagingSetupPage() {
               <p>Hone doesn&apos;t have your studio&apos;s country yet. Contact Hone support to add it.</p>
             ) : view.reason === "no_plan" ? (
               <p>
-                {managed ? "Texting requires an eligible plan. Your email settings stay the same." : "Texts come with a Hone plan. Email reminders still go out."}{" "}
+                {managed ? "Texting requires an eligible plan. Your email settings stay the same." : "Texts come with a Hone plan. Your email settings stay the same."}{" "}
                 <Link href="/settings/subscription" className={cx("inline-flex min-h-11 items-center rounded-md underline underline-offset-4", FOCUS_RING)}>See your plan</Link>
               </p>
             ) : (
-              <p>Text setup isn&apos;t open for your studio yet. {managed ? "Your email settings stay the same." : "Email reminders still go out."}</p>
+              <p>Text setup isn&apos;t open for your studio yet. Your email settings stay the same.</p>
             )}
           </Card>
         );
@@ -178,9 +190,7 @@ export default async function TextMessagingSetupPage() {
         return offer ? <TurnOnTexts key={offer.proof} offer={offer} /> : null;
       case "setup":
         if (view.step === 3) return <ApprovalForm business={business} />;
-        return view.step === 1
-          ? <SetupFlow key={studio.id} path={view.path} step={1} country={country} prefill={prefill} texts={texts} />
-          : <SetupFlow key={studio.id} path={view.path} step={2} country={country} prefill={prefill} texts={texts} resume={view.resume} />;
+        return setupForm(view.path, view.step === 2 ? view.resume : null);
       case "waiting":
         return (
           <>
@@ -198,9 +208,7 @@ export default async function TextMessagingSetupPage() {
             <TextingSettingsCard key={limited?.proof ?? studio.id} studioId={studio.id} pilot={limited}
               status={view.texting} offOnly={offOnly} shared={shared} number={view.number} initial={switches}
               emails={studio} ownNumber={view.ownNumber} />
-            {view.unfinished ? (
-              <SetupFlow path={pathForNumber(view.unfinished.phoneNumber)} step={2} country={country} prefill={prefill} resume={view.unfinished} />
-            ) : null}
+            {view.unfinished ? setupForm(pathForNumber(view.unfinished.phoneNumber), view.unfinished) : null}
           </>
         );
       case "stopped":

@@ -87,15 +87,15 @@ describe("the texting settings card", () => {
     expect(heading()).toBe(text);
     expect(host.querySelector("[data-step-check]") !== null).toBe(check);
   });
-  it("at a limit, a studio that also emails reads that its emails go on", async () => {
+  it("at a limit, a studio with both channels sees what is enabled without a promise of delivery", async () => {
     await show("limit_day", SOME, { ...EMAILS, send_24h_reminders: false });
-    expect(note()).toBe("Hone has been told. Emails still go out. Texts start again by tomorrow.");
+    expect(note()).toBe("Your email settings stay the same. Check your daily limit again tomorrow.");
     await show("limit_month", SOME);
-    expect(note()).toBe("Hone has been told. Emails still go out. Contact Hone support to raise the limit.");
+    expect(note()).toBe("Your email settings stay the same. Contact Hone support to review your monthly limit.");
   });
   it("at a limit, a studio that only texts reads what is not sent and what to do", async () => {
     await show("limit_day", SOME, { ...EMAILS, send_confirmation_emails: false, send_2h_reminders: false });
-    expect(note()).toBe("Hone has been told. You send these only as texts, so they are not sent now: booking confirmations, 2-hour reminders. Turn on email for them too, and they go out by email. Texts start again by tomorrow.");
+    expect(note()).toBe("These are set to text only and cannot go out now. Check your email settings for booking confirmations, 2-hour reminders. Check your daily limit again tomorrow.");
   });
   it("without a limit there is no such note", async () => {
     for (const status of ["on", "not_live", "paused"] as const) {

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
+import { PICKER_IDLE, type PickerResume } from "@/lib/sms/sender-picker-copy";
+import { SETUP_CONSENT } from "@/lib/sms/setup-consent";
+import { pathForNumber } from "@/lib/sms/texting-setup-view";
+import { setupAgreement } from "@/app/(app)/settings/integrations/text-messaging/setup-agreement";
 import { HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => {
@@ -15,16 +18,16 @@ const m = vi.hoisted(() => {
       reached.push(`${name}.${String(key)}`);
       return answers[`${name}.${String(key)}`] ?? { ok: false, result: "error", reason: "provider_unavailable" };
     } });
-  return { reached, recorder, country: vi.fn(), recovery: vi.fn(), sender: vi.fn(), setup: vi.fn(), told: vi.fn() };
+  return { reached, recorder, identity: vi.fn(), choice: vi.fn(), country: vi.fn(), recovery: vi.fn(), sender: vi.fn(), setup: vi.fn(), told: vi.fn() };
 });
 // Exercise the original allowlist and purchase flow only after an explicit legacy answer.
 vi.mock("@/lib/sms/us-texting-entitlement", () => ({ readUsTextingEntitlement: async () => "legacy" }));
-vi.mock("@/lib/sms/text-choice", () => ({ saveTextChoice: async () => "not_open" }));
+vi.mock("@/lib/sms/text-choice", () => ({ saveTextChoice: m.choice }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: m.country }));
 vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allowed: true }) }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner", user_id: "owner" }, studio: { id: "studio", name: "Maple Studio" } }) }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: m.identity }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/sms/sender-status", async (load) => ({ ...(await load<object>()), readOwnStudioSmsSender: m.sender }));
@@ -44,8 +47,13 @@ vi.mock("@/lib/sms/test-phone-verification", async (load) => ({
 
 const actions = await import("@/app/(app)/settings/integrations/text-messaging/actions");
 const SERVICE = `MG${"a".repeat(32)}`;
-const setup = (phoneNumber: string, country: string) => {
+const attempt = (phoneNumber: string, method: PickerResume["method"]): PickerResume =>
+  ({ phoneNumber, method, country: "US", areaCode: null });
+const setup = (phoneNumber: string, country: string, resume: PickerResume | null = null) => {
   const form = new FormData();
+  const path = pathForNumber(phoneNumber);
+  form.set("consentVersion", SETUP_CONSENT[path].version);
+  form.set("setupAgreement", setupAgreement("studio", "owner", path, resume));
   for (const [key, value] of Object.entries({
     phoneNumber, country, messagingServiceSid: SERVICE, testDestination: "+16045550101", testVerificationId: "v1",
     smsDisplayName: "Maple Studio", helpContact: "help@maple.example", consentTestText: "yes", consentClientsOptIn: "yes",
@@ -60,9 +68,14 @@ const search = (country: string) => {
 
 beforeEach(() => {
   m.reached.length = 0;
+  m.identity.mockReset().mockResolvedValue({
+    practitioner: { role: "owner", active: true, user_id: "owner", studio_id: "studio" },
+    studio: { id: "studio", name: "Maple Studio" },
+  });
+  m.choice.mockReset().mockResolvedValue("not_open");
   m.recovery.mockReset();
   m.told.mockReset();
-  m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: null } });
+  m.sender.mockResolvedValue({ ok: true, sender: null });
   m.setup.mockReset().mockResolvedValue({ ok: true, account: US_STUDIO_ACCOUNT });
   for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC-test");
@@ -77,10 +90,20 @@ const TOLL_FREE = "+18445550123";
 const EVERY_ACTION: [string, () => Promise<{ ok: boolean; message: string | null }>][] = [
   ["search", () => search("")],
   ["search claiming the United States", () => search("US")],
-  ["select a local number", () => actions.selectSenderNumberAction(PICKER_IDLE, setup(LOCAL, ""))],
+  ["select a local number", () => {
+    m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: LOCAL } });
+    const held = attempt(LOCAL, "claimed");
+    m.recovery.mockResolvedValue({ attempt: held, messagingServiceSid: null });
+    return actions.selectSenderNumberAction(PICKER_IDLE, setup(LOCAL, "", held));
+  }],
   ["select a toll-free number", () => actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "US"))],
-  ["connect", () => actions.connectSenderNumberAction(PICKER_IDLE, setup(LOCAL, ""))],
-  ["retry a saved setup", () => actions.retrySavedSenderNumberAction(PICKER_IDLE, setup(LOCAL, ""))],
+  ["connect", () => actions.connectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, ""))],
+  ["retry a saved setup", () => {
+    m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: LOCAL } });
+    const held = attempt(LOCAL, "saved");
+    m.recovery.mockResolvedValue({ attempt: held, messagingServiceSid: SERVICE });
+    return actions.retrySavedSenderNumberAction(PICKER_IDLE, setup(LOCAL, "", held));
+  }],
   ["send a mobile code", () => actions.sendTestNumberCodeAction("+16045550101")],
   ["check a mobile code", () => actions.checkTestNumberCodeAction({ verificationId: "v1", phone: "+16045550101", code: "123456" })],
 ];
@@ -105,26 +128,51 @@ describe("a US studio sets up its own toll-free number, and never a local one", 
   });
   it("stops a stale selection or retry if the displayed setup choices have since closed", async () => {
     for (const run of [actions.selectSenderNumberAction, actions.retrySavedSenderNumberAction]) {
-      const stale = setup(TOLL_FREE, "US");
+      if (run === actions.retrySavedSenderNumberAction) {
+        m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: TOLL_FREE } });
+      }
+      const held = attempt(TOLL_FREE, "saved");
+      m.recovery.mockResolvedValue({ attempt: held, messagingServiceSid: SERVICE });
+      const stale = setup(TOLL_FREE, "US", run === actions.retrySavedSenderNumberAction ? held : null);
       stale.set("textKindsShown", "yes");
       stale.set("send_confirmation_sms", "yes");
       expect(await run(PICKER_IDLE, stale)).toMatchObject({ ok: false, message: expect.stringContaining("Reload") });
     }
+    expect(m.choice).toHaveBeenCalledTimes(2);
     expect(m.reached).toEqual([]);
   });
   it("a number that is held already is announced, so its stored account is used", async () => {
     m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: TOLL_FREE } });
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "US"));
+    const held = attempt(TOLL_FREE, "claimed");
+    m.recovery.mockResolvedValue({ attempt: held, messagingServiceSid: null });
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "US", held));
     expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: true }));
   });
+  it.each(["selecting", "provisioning", "awaiting_verification", "active", "suspended", "error", "releasing"])(
+    "a fresh selection or connection cannot overwrite a sender now in %s", async status => {
+      const earlier = setup(TOLL_FREE, "US");
+      m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status, phone_number: TOLL_FREE } });
+      for (const run of [actions.selectSenderNumberAction, actions.connectSenderNumberAction]) {
+        expect(await run(PICKER_IDLE, earlier)).toMatchObject({ ok: false, message: expect.stringContaining("Reload") });
+      }
+      expect(m.setup).not.toHaveBeenCalled();
+      expect(m.choice).not.toHaveBeenCalled();
+      expect(m.reached).toEqual([]);
+    },
+  );
   it("a number that was given back is not held, so the studio starts on an account of its own", async () => {
     m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "released", phone_number: TOLL_FREE } });
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "US"));
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "US"));
     expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: false }));
   });
   it("a sender that cannot be read counts as a held number, so no new account can come of it", async () => {
     m.sender.mockResolvedValue({ ok: false });
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "US"));
+    expect(await actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "US"))).toMatchObject({
+      ok: false, message: expect.stringContaining("Reload"),
+    });
+    expect(m.setup).not.toHaveBeenCalled();
+    expect(m.reached).toEqual([]);
+    await search("US");
     expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: true }));
   });
   it.each(EVERY_ACTION)("%s with a stopped account: refused, nothing is touched, and Hone really is told", async (_name, run) => {
@@ -144,7 +192,7 @@ describe("a US studio sets up its own toll-free number, and never a local one", 
 describe("a Canadian studio has no number of its own to set up: it asks for Hone's shared one", () => {
   it.each(EVERY_ACTION)("%s: refused in plain words, and no account, claim, code or text comes of it", async (_name, run) => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
-    expect(await run()).toMatchObject({ ok: false, message: "Your studio can't get a number of its own yet. Nothing was set up. Your emails still go out." });
+    expect(await run()).toMatchObject({ ok: false, message: "Your studio can't get a number of its own yet. Nothing was set up. Your email settings stay the same." });
     expect(m.setup).not.toHaveBeenCalled();
     expect(m.reached).toEqual([]);
   });
@@ -180,8 +228,88 @@ describe("a US studio can", () => {
     m.recovery.mockResolvedValue({ attempt: { method: "saved", country: "US", phoneNumber: TOLL_FREE, areaCode: null }, messagingServiceSid: SERVICE });
     for (const run of [actions.connectSenderNumberAction, actions.retrySavedSenderNumberAction]) {
       m.reached.length = 0;
-      await run(PICKER_IDLE, setup(TOLL_FREE, "US"));
+      if (run === actions.retrySavedSenderNumberAction) {
+        m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: TOLL_FREE } });
+      }
+      await run(PICKER_IDLE, setup(TOLL_FREE, "US", run === actions.retrySavedSenderNumberAction ? attempt(TOLL_FREE, "saved") : null));
       expect(m.reached).toContain("consents.record");
     }
+  });
+});
+
+describe("the owner sees the current agreement before a number or a choice can change", () => {
+  const cases = [
+    ["select", actions.selectSenderNumberAction],
+    ["connect", actions.connectSenderNumberAction],
+    ["retry", actions.retrySavedSenderNumberAction],
+    ["claimed", actions.selectSenderNumberAction],
+  ] as const;
+
+  beforeEach(() => {
+    m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "US", currency: "usd" } });
+  });
+
+  it.each(cases)("%s refuses missing, stale, duplicate and wrong-path agreements before preparing an account", async (operation, run) => {
+    const resume = operation === "claimed" || operation === "retry"
+      ? attempt(TOLL_FREE, operation === "claimed" ? "claimed" : "saved") : null;
+    if (resume) m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: TOLL_FREE } });
+    if (resume) m.recovery.mockResolvedValue({ attempt: resume, messagingServiceSid: resume.method === "saved" ? SERVICE : null });
+    for (const change of ["missing", "stale", "duplicate", "wrong path", "missing proof", "duplicate proof", "different owner", "different studio"]) {
+      const form = setup(TOLL_FREE, "US", resume);
+      form.set("textKindsShown", "yes");
+      form.set("send_confirmation_sms", "yes");
+      if (change === "missing") form.delete("consentVersion");
+      if (change === "stale") form.set("consentVersion", "sms_sender_owner_consent_v1");
+      if (change === "duplicate") form.append("consentVersion", SETUP_CONSENT.toll_free.version);
+      if (change === "wrong path") {
+        form.set("consentVersion", SETUP_CONSENT.dedicated.version);
+        form.set("setupAgreement", setupAgreement("studio", "owner", "dedicated", resume));
+      }
+      if (change === "missing proof") form.delete("setupAgreement");
+      if (change === "duplicate proof") form.append("setupAgreement", String(form.get("setupAgreement")));
+      if (change === "different owner") form.set("setupAgreement", setupAgreement("studio", "another", "toll_free", resume));
+      if (change === "different studio") form.set("setupAgreement", setupAgreement("another", "owner", "toll_free", resume));
+      expect(await run(PICKER_IDLE, form), change).toMatchObject({ ok: false, message: expect.stringContaining("Reload") });
+    }
+    expect(m.choice).not.toHaveBeenCalled();
+    expect(m.setup).not.toHaveBeenCalled();
+    expect(m.reached).toEqual([]);
+  });
+
+  it.each(cases)("%s refuses a missing or repeated agreement tick before saving text choices", async (operation, run) => {
+    const resume = operation === "claimed" || operation === "retry"
+      ? attempt(TOLL_FREE, operation === "claimed" ? "claimed" : "saved") : null;
+    if (resume) m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: TOLL_FREE } });
+    if (resume) m.recovery.mockResolvedValue({ attempt: resume, messagingServiceSid: resume.method === "saved" ? SERVICE : null });
+    for (const field of ["consentClientsOptIn", "consentTestText"]) {
+      const form = setup(TOLL_FREE, "US", resume);
+      form.set("textKindsShown", "yes");
+      form.append(field, "no");
+      expect((await run(PICKER_IDLE, form)).ok).toBe(false);
+      form.delete(field);
+      expect(await run(PICKER_IDLE, form)).toMatchObject({ ok: false, fieldErrors: { [field]: expect.any(String) } });
+    }
+    expect(m.choice).not.toHaveBeenCalled();
+    expect(m.setup).not.toHaveBeenCalled();
+    expect(m.reached).toEqual([]);
+  });
+
+  it.each(["inactive", "wrong membership", "studio switched", "owner switched"])("checks the current session when %s", async change => {
+    const form = setup(TOLL_FREE, "US");
+    const id = change === "studio switched" ? "other" : "studio";
+    form.set("textKindsShown", "yes");
+    m.identity.mockResolvedValue({
+      practitioner: {
+        role: "owner", active: change !== "inactive", user_id: change === "owner switched" ? "other" : "owner",
+        studio_id: change === "wrong membership" ? "unrelated" : id,
+      },
+      studio: { id, name: "Maple Studio" },
+    });
+    const result = await actions.selectSenderNumberAction(PICKER_IDLE, form);
+    expect(result.ok).toBe(false);
+    if (change.endsWith("switched")) expect(result.message).toContain("Reload");
+    expect(m.choice).not.toHaveBeenCalled();
+    expect(m.setup).not.toHaveBeenCalled();
+    expect(m.reached).toEqual([]);
   });
 });

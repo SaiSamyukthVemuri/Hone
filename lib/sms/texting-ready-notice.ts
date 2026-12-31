@@ -127,7 +127,7 @@ export function verificationNotice(news: VerificationNews, timeZone: string | nu
     case "approved_checking":
       return { eventType: "texting_update", title: "Your number is approved", body: "Hone could not confirm whether texts are on. Check Text messages in Settings." };
     case "approved_not_sending":
-      return { eventType: "texting_update", title: "Your number is approved", body: "Texts are not on for your studio yet. Your email settings stay the same." };
+      return { eventType: "texting_update", title: "Your number is approved", body: "Texts from this number are not on yet. Your email settings stay the same." };
     case "send_again":
       return { eventType: "texting_needs_changes", title: "You can send your texting request again", body: "Open text messages to request approval for your number." };
     case "refused": {

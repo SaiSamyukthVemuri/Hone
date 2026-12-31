@@ -8,7 +8,8 @@ vi.unmock("@/lib/sms/studio-allowlist");
 const studioId = "22222222-2222-4222-8222-222222222222";
 const ownerUserId = "33333333-3333-4333-8333-333333333333";
 const revision = "44444444-4444-4444-8444-444444444444";
-const offer = { studioId, ownerUserId, revision, version: CANADIAN_ENROLLMENT.version };
+const selected = { confirmation: false, day: false, hours: true, waitlist: false };
+const offer = { studioId, ownerUserId, revision, settings: selected, version: CANADIAN_ENROLLMENT.version };
 const row = { studio_id: studioId, mode: "controlled", state: "off", revision };
 
 function fixture(data: unknown, error: unknown = null) {
@@ -64,6 +65,14 @@ describe("Canadian owner enrollment", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("rejects incomplete or mistyped expected settings before asking to enroll", async () => {
+    const { db, rpc } = fixture("turned_on");
+    for (const settings of [null, {}, { ...selected, hours: "true" }, { ...selected, unreviewed: true }]) {
+      expect(await enrollCanadianTexting(db, { ...offer, settings: settings as unknown as typeof selected })).toBe("invalid_input");
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("records the displayed agreement without accepting message flags, contact data or replacement words", async () => {
     const { db, rpc } = fixture("turned_on");
     const submitted = { ...offer, words: "other", send_confirmation_sms: true };
@@ -75,6 +84,7 @@ describe("Canadian owner enrollment", () => {
       p_studio_id: studioId,
       p_owner_user_id: ownerUserId,
       p_expected_revision: revision,
+      p_expected_settings: selected,
       p_version: "shared_texting_agreement_v2",
       p_words: words,
     }]]);
