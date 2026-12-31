@@ -340,6 +340,18 @@ describe("operator imports keep different clients’ histories separate", () => 
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/data rows 1, 3/i) });
   });
 
+  it.each([
+    ["phone", ambiguous[0], "Riley Demo,,2025550107,,Neck", "Riley Demo,,,,Neck"],
+    ["email", ambiguous[1], "Riley Demo,SHARED@example.invalid,,,Neck", "Riley Demo,,,,Neck"],
+  ])("imports both people once the shared %s is cleared as the error advises", async (label, { text }, before, after) => {
+    authUser.email = OPERATOR;
+    expect(await previewImportAction(text)).toMatchObject({ ok: false, error: expect.stringContaining("clear the shared email or phone") });
+    expect(text).toContain(before);
+    expect(await confirmImportAction(text.replace(before, after), "spreadsheet")).toMatchObject({
+      ok: true, summary: { clientsCreated: 3, memoriesCreated: 3 },
+    });
+  });
+
   it("limits the error to the first eight row numbers for a large group", async () => {
     authUser.email = OPERATOR;
     const text = [

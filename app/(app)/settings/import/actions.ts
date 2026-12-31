@@ -148,7 +148,7 @@ function sourceIdentityFailure(groups: PlannedGroup[]): ImportFailure | null {
   const more = rows.length > 8 ? ` and ${rows.length - 8} more` : "";
   return {
     ok: false,
-    error: `Data rows ${numbers}${more} share contact details but have different names or birth dates. Verify who owns each visit. Leave unresolved rows out of this batch and preview again. Nothing was imported.`,
+    error: `Data rows ${numbers}${more} share contact details but have different names or birth dates. Check who each visit belongs to. If they are different people, keep both in the file, clear the shared email or phone on one person’s rows, and preview again. Nothing was imported.`,
   };
 }
 
