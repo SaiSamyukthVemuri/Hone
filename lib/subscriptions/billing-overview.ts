@@ -60,7 +60,7 @@ function monthlyRate(sub: Stripe.Subscription, env: SubscriptionEnv): PlanPrice 
   const known = planPriceOf(price.id, env);
   if (!known || price.unit_amount !== known.amount) return null;
   const decimal = price.unit_amount_decimal;
-  return decimal == null || decimal.replace(/\.0+$/, "") === String(known.amount) ? known : null;
+  return decimal == null || decimal.toString().replace(/\.0+$/, "") === String(known.amount) ? known : null;
 }
 
 export async function readBillingProfile(stripe: Stripe, customerId: string, subscriptionId: string, live: boolean, env: SubscriptionEnv = {}) {

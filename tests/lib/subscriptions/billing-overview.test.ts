@@ -65,6 +65,17 @@ describe("owner billing overview", () => {
     expect(details).toMatchObject({ monthly: amount, monthlyPlan: plan });
     expect(JSON.stringify(details)).not.toContain(id);
   });
+  it.each([
+    ["3900.00", 3900], ["3900.000000000001", null], ["3899.999999999999", null],
+  ] as const)("checks SDK decimal %s without losing sub-cent differences", async (raw, expected) => {
+    const item = { ...monthlyItem, price: { ...monthlyItem.price, unit_amount_decimal: Stripe.Decimal.from(raw) } };
+    vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve).mockResolvedValue({
+      ...sub, items: { data: [item], has_more: false },
+    });
+    expect(await profile()).toMatchObject({
+      monthly: expected, monthlyPlan: expected === null ? null : "solo", renews: 1900000000, hasMethod: true,
+    });
+  });
   it("requires a price registered to one plan and available in the active catalog", async () => {
     const item = { ...monthlyItem, price: { ...monthlyItem.price, id: "price_now", unit_amount: 4900, unit_amount_decimal: "4900" } };
     vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve).mockResolvedValue({
