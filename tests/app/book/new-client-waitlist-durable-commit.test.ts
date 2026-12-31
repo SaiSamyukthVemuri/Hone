@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const textScope = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sms/client-sms-scope", () => ({ readClientSmsScope: textScope }));
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { execSync } from "node:child_process";
@@ -187,6 +189,7 @@ const UNCONFIRMED =
   "We couldn't confirm your waitlist request. Please contact the studio before submitting again.";
 let errSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  textScope.mockReset().mockResolvedValue("ordinary");
   reset();
   setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
   setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
@@ -258,6 +261,15 @@ describe("the database is the commit point", () => {
   });
 });
 describe("0208 — the SMS answer is the visitor's own, and explicit", () => {
+  it.each(["closed", { confirmations: true, reminder_24h: true, reminder_2h: true }])(
+    "keeps a stale Yes email-only when waitlist texts are unavailable under %j", async scope => {
+      textScope.mockResolvedValue(scope);
+      expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }))).toEqual({ ok: true });
+      await flushPostResponse();
+      expect(rpcCalls.map(c => c.args.p_sms_consent)).toEqual([false]);
+      expect(sends.map((s) => s.namespace)).toEqual(["studio", "client"]);
+    },
+  );
   it("a Yes reaches the command as `p_sms_consent: true`, with every other field unchanged", async () => {
     expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }))).toEqual({
       ok: true,

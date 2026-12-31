@@ -164,6 +164,7 @@ declare
   v_changed_clients uuid[] := '{}';
   v_changed_entries uuid[] := '{}';
   v_held integer := 0;
+  v_phone_held boolean := false;
   v_at timestamptz;
   v_hash bytea;
   v_previous public.sms_stop_holds%rowtype;
@@ -318,71 +319,88 @@ begin
     v_result := 'held';
   end if;
   if v_previous.proof_digest is not null then
-    return jsonb_build_object('result', v_result, 'held',
-      case when v_result = 'held' then cardinality(v_clients) + cardinality(v_entries) else 0 end,
-      'clients', 0, 'prospects', 0, 'assigned', v_assigned, 'audit_failed', false);
-  end if;
-
-  if v_result = 'held' then
-    v_at := clock_timestamp();
-    -- Existing opt-outs are immutable. Never turn one into evidence for this message.
-    while exists (
-      select 1 from public.clients c where c.id = any(v_clients)
-        and date_trunc('milliseconds', c.sms_opted_out_at) = date_trunc('milliseconds', v_at)
-      union all
-      select 1 from public.new_client_waitlist_entries e where e.id = any(v_entries)
-        and date_trunc('milliseconds', e.sms_opted_out_at) = date_trunc('milliseconds', v_at)
-    ) loop
-      v_at := v_at + interval '1 millisecond';
-    end loop;
-  end if;
-
-  with stamped as (
-    update public.clients c set sms_opted_out_at = v_at, sms_opt_out_source = 'twilio_stop'
-     where c.id = any(v_clients) and c.sms_opted_out_at is null returning c.id
-  ) select array(select id from stamped) into v_changed_clients;
-  v_changed_entries := array(select stamped_id from public.suppress_waitlist_prospects(v_entries, v_at));
-  if exists (select 1 from public.clients c where c.id = any(v_clients) and c.sms_opted_out_at is null)
-     or exists (select 1 from public.new_client_waitlist_entries e where e.id = any(v_entries) and e.sms_opted_out_at is null) then
-    raise exception 'incomplete STOP stamp' using errcode = '23514';
-  end if;
-
-  if v_result = 'held' then
-    -- Without a usable key or SID the hold stays unlinked. An unknown assignment
-    -- can be suppressed but can never supply the missing positive proof on retry.
-    insert into public.sms_stop_holds(message_sid, held_at, client_id, entry_id, proof_key_id, proof_digest, proof_phone_digest)
-      select case when v_hash is not null then v_sid end, v_at, locked.client_id, locked.entry_id,
-             case when v_hash is not null then p_active_key_id end,
-             public.sms_stop_hold_proof(v_sid, v_hash, coalesce(v_assignment, '["unassigned"]'::jsonb), v_at,
-                                        locked.client_id, locked.entry_id),
-             pg_catalog.sha256(pg_catalog.convert_to('hone:sms-held-phone:v1:' || v_sid, 'UTF8') || v_hash)
-        from (
-          select unnest(v_clients) as client_id, null::uuid as entry_id
-          union all
-          select null::uuid, unnest(v_entries)
-        ) locked;
-    get diagnostics v_held = row_count;
-    if v_held <> cardinality(v_clients) + cardinality(v_entries) then
-      raise exception 'incomplete STOP hold' using errcode = '23514';
+    if v_result = 'held' then
+      v_held := cardinality(v_clients) + cardinality(v_entries);
     end if;
+  else
+    if v_result = 'held' then
+      v_at := clock_timestamp();
+      -- Existing opt-outs are immutable. Never turn one into evidence for this message.
+      while exists (
+        select 1 from public.clients c where c.id = any(v_clients)
+          and date_trunc('milliseconds', c.sms_opted_out_at) = date_trunc('milliseconds', v_at)
+        union all
+        select 1 from public.new_client_waitlist_entries e where e.id = any(v_entries)
+          and date_trunc('milliseconds', e.sms_opted_out_at) = date_trunc('milliseconds', v_at)
+      ) loop
+        v_at := v_at + interval '1 millisecond';
+      end loop;
+    end if;
+
+    with stamped as (
+      update public.clients c set sms_opted_out_at = v_at, sms_opt_out_source = 'twilio_stop'
+       where c.id = any(v_clients) and c.sms_opted_out_at is null returning c.id
+    ) select array(select id from stamped) into v_changed_clients;
+    v_changed_entries := array(select stamped_id from public.suppress_waitlist_prospects(v_entries, v_at));
+    if exists (select 1 from public.clients c where c.id = any(v_clients) and c.sms_opted_out_at is null)
+       or exists (select 1 from public.new_client_waitlist_entries e where e.id = any(v_entries) and e.sms_opted_out_at is null) then
+      raise exception 'incomplete STOP stamp' using errcode = '23514';
+    end if;
+
+    if v_result = 'held' then
+      -- Without a usable key or SID the hold stays unlinked. An unknown assignment
+      -- can be suppressed but can never supply the missing positive proof on retry.
+      insert into public.sms_stop_holds(message_sid, held_at, client_id, entry_id, proof_key_id, proof_digest, proof_phone_digest)
+        select case when v_hash is not null then v_sid end, v_at, locked.client_id, locked.entry_id,
+               case when v_hash is not null then p_active_key_id end,
+               public.sms_stop_hold_proof(v_sid, v_hash, coalesce(v_assignment, '["unassigned"]'::jsonb), v_at,
+                                          locked.client_id, locked.entry_id),
+               pg_catalog.sha256(pg_catalog.convert_to('hone:sms-held-phone:v1:' || v_sid, 'UTF8') || v_hash)
+          from (
+            select unnest(v_clients) as client_id, null::uuid as entry_id
+            union all
+            select null::uuid, unnest(v_entries)
+          ) locked;
+      get diagnostics v_held = row_count;
+      if v_held <> cardinality(v_clients) + cardinality(v_entries) then
+        raise exception 'incomplete STOP hold' using errcode = '23514';
+      end if;
+    end if;
+
+    -- Same masked audit as the earlier route. An audit failure cannot roll back a STOP.
+    begin
+      insert into public.audit_logs(studio_id, actor_id, action, entity_type, entity_id, metadata)
+        select s.studio_id, null, 'sms_opt_out', s.entity_type, s.id,
+          jsonb_build_object('source','twilio_stop','suppression_scope','phone_wide','twilio_message_sid',v_sid,
+            'to',coalesce(left(v_sender,2) || '***' || right(v_sender,2),'(no phone)'))
+        from (
+          select c.studio_id, 'client' as entity_type, c.id from public.clients c where c.id = any(v_changed_clients)
+          union all
+          select e.studio_id, 'new_client_waitlist_entry', e.id from public.new_client_waitlist_entries e where e.id = any(v_changed_entries)
+        ) s;
+    exception when others then
+      v_audit_failed := true;
+    end;
   end if;
 
-  -- Same masked audit as the earlier route. An audit failure cannot roll back a STOP.
-  begin
-    insert into public.audit_logs(studio_id, actor_id, action, entity_type, entity_id, metadata)
-      select s.studio_id, null, 'sms_opt_out', s.entity_type, s.id,
-        jsonb_build_object('source','twilio_stop','suppression_scope','phone_wide','twilio_message_sid',v_sid,
-          'to',coalesce(left(v_sender,2) || '***' || right(v_sender,2),'(no phone)'))
-      from (
-        select c.studio_id, 'client' as entity_type, c.id from public.clients c where c.id = any(v_changed_clients)
-        union all
-        select e.studio_id, 'new_client_waitlist_entry', e.id from public.new_client_waitlist_entries e where e.id = any(v_changed_entries)
-      ) s;
-  exception when others then
-    v_audit_failed := true;
-  end;
+  -- A row count alone cannot show whether a hold follows the original phone.
+  -- Check the persisted proof under its own key, including on a rotated-key retry.
+  if v_held > 0 and v_sid is not null and p_phone_hashes is not null then
+    begin
+      select count(*) = v_held into v_phone_held
+        from public.sms_stop_holds h
+        join public.sms_phone_hash_set(p_phone_hashes) x on x.h_key_id = h.proof_key_id
+       where h.message_sid = v_sid and h.proof_phone_digest = pg_catalog.sha256(
+               pg_catalog.convert_to('hone:sms-held-phone:v1:' || v_sid, 'UTF8') || x.h_hash)
+         and not exists (select 1 from public.sms_keyword_events k where k.message_sid = v_sid and k.kind = 'stop');
+    exception when others then
+      -- Escalate an unreadable proof without undoing any row holds.
+      v_phone_held := false;
+    end;
+  end if;
   return jsonb_build_object('result', v_result, 'held', v_held, 'clients', cardinality(v_changed_clients),
-                            'prospects', cardinality(v_changed_entries), 'assigned', v_assigned, 'audit_failed', v_audit_failed);
+                            'prospects', cardinality(v_changed_entries), 'assigned', v_assigned, 'audit_failed', v_audit_failed)
+         || case when v_result = 'held' then jsonb_build_object('phone_held', v_phone_held) else '{}'::jsonb end;
 end;
 $$;
 revoke all on function public.record_signed_sms_keyword(text, text, text, text, text, text, boolean, jsonb, text, text[]) from public, anon, authenticated, service_role;

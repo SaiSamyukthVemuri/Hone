@@ -88,6 +88,7 @@ async function pay(q: UserQuery, s: Studio) {
   await q("select public.apply_hone_billing_invoice($1,$2,$3,'studio',$4,$5,$6,'initial_paid',now())",
     ["evt_" + id, id, s.owner, "cus_" + id, "sub_" + id, "in_" + id]);
   expect((await q("select state from public.hone_signup_attempts where id=$1", [id])).rows).toEqual([{ state: "paid" }]);
+  return id;
 }
 
 async function claim(q: UserQuery, s: Studio) {
@@ -139,7 +140,7 @@ async function keyword(q: UserQuery, sender: string | null, to: string, kind: "s
 
 async function preparedReminder(
   q: UserQuery, s: Studio, sender: string, kind: "reminder_2h" | "reminder_24h" = "reminder_2h",
-  to = randomNanpTestNumber("555"),
+  to = randomNanpTestNumber("555"), wording: string | null = "appointment_sms_consent_v4",
 ) {
   const client = randomUUID();
   const appointment = randomUUID();
@@ -148,6 +149,10 @@ async function preparedReminder(
   await q("update public.studios set timezone='UTC' where id=$1", [s.id]);
   await q(`insert into public.clients(id,studio_id,name,phone,sms_consent_at,sms_consent_source)
     values ($1,$2,'Synthetic pilot reminder',$3,now(),'public_booking')`, [client,s.id,to]);
+  if (wording !== null) {
+    expect((await q(`select public.record_sms_consent($1,$2,$3,array['appointment_reminders']::public.sms_consent_purpose[],
+      'Synthetic personal agreement to appointment reminders',$4) as n`, [s.id,client,to,wording])).rows).toEqual([{ n: 1 }]);
+  }
   await q(`insert into public.services(id,studio_id,name,default_duration_minutes,price_cents,active)
     values ($1,$2,'Synthetic service',30,0,true)`, [service,s.id]);
   await q(`insert into public.appointments
@@ -172,6 +177,31 @@ async function preparedReminder(
   const state = async (tx = q) => (await tx(`select state from public.appointment_reminder_deliveries
     where appointment_id=$1 and channel='sms' and kind=$2`, [appointment,kind])).rows[0]!.state;
   return { appointment, client, to, old, handoff, state };
+}
+
+async function managed(q: UserQuery, funding: "paid" | "sponsored", period = "2 hours") {
+  const s = await enabled(q);
+  const payment = funding === "paid" ? await pay(q,s) : null;
+  if (funding === "sponsored") {
+    const agreement = await q(`insert into public.hone_studio_agreements (
+        studio_id, version, state, plan, practitioner_limit, receptionist_limit, arrangement, list_price_minor, statement,
+        text_version, basis, sent_at, accepted_at, accepted_by, accepted_email, terms_version, privacy_version,
+        created_by, created_by_email)
+      select $1,1,'accepted','studio',3,1,'complimentary',9900,
+        '{"headline":"Fixture","rows":[],"sentences":[]}'::jsonb,'fixture','owner_accepted',now(),now(),u.id,u.email,
+        public.current_terms_version(),public.current_privacy_version(),gen_random_uuid(),'operator@harness.local'
+        from auth.users u where u.id=$2 returning id`, [s.id,s.owner]);
+    expect((await q(`select public.record_us_texting_decision(5,'sponsor',gen_random_uuid(),$1,'synthetic-operator',
+      $2,$3,clock_timestamp()+$4::interval)::integer n`, [s.id,s.owner,agreement.rows[0]!.id,period])).rows).toEqual([{ n: 6 }]);
+  }
+  const c = await claim(q,s);
+  await selectConsent(q,s);
+  expect(await c.buy()).toBe("allowed");
+  await c.park();
+  await c.approve();
+  expect(await c.activate()).toBe("activated");
+  expect(await entitlement(q,s,"send")).toBe(funding);
+  return { s, payment, ...c };
 }
 
 async function accepted(q: UserQuery, period = "2 hours") {
@@ -201,6 +231,110 @@ async function refused(q: UserQuery, command: string, code = "23514") {
   await q("rollback to savepoint pilot_refused");
   await q("release savepoint pilot_refused");
 }
+
+const clientScope = async (q: UserQuery, id: string | null) =>
+  (await q("select public.client_sms_scope($1) as r", [id])).rows[0]!.r;
+
+describe("0740 client purpose restrictions", () => {
+  const subset = { confirmations: true, reminder_24h: false, reminder_2h: true };
+
+  it("limits only the enrolled studio without treating an offer as an active number", () => inRolledBackTx(async (q) => {
+    const s = await enabled(q);
+    const ca = await studio(q,"CA");
+    const other = await studio(q);
+    expect(await clientScope(q,null)).toBe("closed");
+    expect(await clientScope(q,randomUUID())).toBe("closed");
+    expect(await clientScope(q,s.id)).toBe("ordinary");
+    expect(await record(q,s,"offer")).toBe("offered");
+    expect(await clientScope(q,s.id)).toBe("closed");
+    expect(await accept(q,s)).toBe("accepted");
+    expect(await clientScope(q,s.id)).toBe("closed");
+    expect(await clientScope(q,ca.id)).toBe("ordinary");
+    expect(await clientScope(q,other.id)).toBe("ordinary");
+    expect(await withdraw(q,s)).toBe("revoked");
+    expect(await clientScope(q,s.id)).toBe("closed");
+  }));
+
+  it("intersects an active owner's selection with current switches and never reserves capacity for a read", () => inRolledBackTx(async (q) => {
+    const { s, account } = await active(q);
+    expect(await clientScope(q,s.id)).toEqual(subset);
+    await q("update public.studios set send_confirmation_sms=false where id=$1",[s.id]);
+    expect(await clientScope(q,s.id)).toEqual({ ...subset, confirmations: false });
+    await q("update public.studios set send_2h_sms_reminders=false where id=$1",[s.id]);
+    expect(await clientScope(q,s.id)).toBe("closed");
+    await q("update public.studios set send_2h_sms_reminders=true,send_confirmation_sms=true where id=$1",[s.id]);
+    expect(await clientScope(q,s.id)).toEqual(subset);
+    expect((await q("select count(*)::int as n from public.us_sms_pilot_events where studio_id=$1 and action='reserve'",[s.id])).rows)
+      .toEqual([{ n: 0 }]);
+    expect(await reserve(q,account,"appointment_confirmation",3)).toBe("open");
+    expect(await clientScope(q,s.id)).toEqual(subset);
+    expect(await reserve(q,account,"appointment_reminder_2h")).toBe("open");
+    expect(await clientScope(q,s.id)).toBe("closed");
+  }));
+
+  it("closes offers on an inbound hold, pause, unverifiable owner, loss of eligibility or withdrawal", () => inRolledBackTx(async (q) => {
+    const { s, account } = await active(q);
+    await q("update public.studio_twilio_accounts set inbound_unchecked_at=clock_timestamp() where account_sid=$1",[account]);
+    expect(await clientScope(q,s.id)).toBe("closed");
+    await q("update public.studio_twilio_accounts set inbound_unchecked_at=null where account_sid=$1",[account]);
+    expect(await clientScope(q,s.id)).toEqual(subset);
+    await q("select public.set_studio_sms_pause($1,true,'fixture','synthetic pause')",[s.id]);
+    expect(await clientScope(q,s.id)).toBe("closed");
+    await q("select public.set_studio_sms_pause($1,false,'fixture','synthetic resume')",[s.id]);
+    await q("update auth.users set email_confirmed_at=null where id=$1",[s.owner]);
+    expect(await clientScope(q,s.id)).toBe("closed");
+    await q("update auth.users set email_confirmed_at=now() where id=$1",[s.owner]);
+    await decide(q,5,"exclude",s.id);
+    expect(await clientScope(q,s.id)).toBe("closed");
+    await decide(q,6,"include",s.id);
+    expect(await clientScope(q,s.id)).toEqual(subset);
+    expect(await withdraw(q,s)).toBe("revoked");
+    expect(await clientScope(q,s.id)).toBe("closed");
+    expect(await reserve(q,account)).toBe("not_on");
+  }));
+
+  it("keeps appointment change delivery disabled and lets the owner turn stale settings off", () => inRolledBackTx(async (q) => {
+    const s = await enabled(q);
+    await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: s.owner, role: "authenticated" })]);
+    const changes = async (on: boolean | null) =>
+      (await q("select public.owner_appointment_change_sms($1,$2,$2) as r",[s.id,on])).rows[0]!.r;
+    expect(await changes(true)).toEqual({ cancellations: true, reschedules: true });
+    expect(await record(q,s,"offer")).toBe("offered");
+    expect(await changes(null)).toEqual({ cancellations: false, reschedules: false });
+    await q("savepoint blocked_owner_change");
+    await expect(changes(true)).rejects.toMatchObject({ code: "42501" });
+    await q("rollback to savepoint blocked_owner_change");
+    await q("release savepoint blocked_owner_change");
+    expect(await changes(false)).toEqual({ cancellations: false, reschedules: false });
+    expect((await q("select cancellations,reschedules from public.appointment_change_sms_settings where studio_id=$1",[s.id])).rows)
+      .toEqual([{ cancellations: false, reschedules: false }]);
+  }));
+
+  it("keeps existing appointment change consent withdrawable while refusing stale portal offers", () => inRolledBackTx(async (q) => {
+    const { s, phone } = await active(q);
+    const { client } = await preparedReminder(q,s,phone);
+    const session = randomUUID();
+    await q(`insert into public.client_portal_sessions (id,studio_id,client_id,session_token_hash,expires_at,scope)
+      values ($1,$2,$3,encode(sha256(convert_to($1::uuid::text,'UTF8')),'hex'),now()+interval '1 hour','full')`,
+      [session,s.id,client]);
+    await q("insert into public.appointment_change_sms_settings(studio_id,cancellations,reschedules) values($1,true,true)",[s.id]);
+    await q(`insert into public.appointment_change_sms_choices(studio_id,client_id,accepted,contact_revision,
+      authority,sender_tag,wording_version,wording_text)
+      values ($1,$2,true,gen_random_uuid(),repeat('a',64),repeat('b',64),'appointment_changes_v1','Synthetic prior choice')`,
+      [s.id,client]);
+    const state = async () => (await q("select public.appointment_change_sms_consent($1,$2,$3,'status') as r",
+      [s.id,client,session])).rows[0]!.r;
+    const before = await state();
+    expect(before).toEqual({ accepting: false, withdrawal: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const revoke = async () => (await q("select public.appointment_change_sms_consent($1,$2,$3,'withdraw',p_revision=>$4) as r",
+      [s.id,client,session,before.withdrawal])).rows[0]!.r;
+    expect(await revoke()).toBe(true);
+    expect(await revoke()).toBeNull();
+    expect(await state()).toEqual({ accepting: false, withdrawal: null });
+    expect((await q("select accepted from public.appointment_change_sms_choices where client_id=$1 order by seq",[client])).rows)
+      .toEqual([{ accepted: true },{ accepted: false }]);
+  }));
+});
 
 describe("0740 authority and the owner receipt", () => {
   it("only a named US member may receive one strictly bounded offer and no other account inherits it", () => inRolledBackTx(async (q) => {
@@ -322,6 +456,7 @@ describe("0740 authority and the owner receipt", () => {
     expect(await c.activate()).toBe("activated");
     expect(await entitlement(q,s,"send")).toBe("paid");
     expect(await reserve(q,c.account,"appointment_confirmation",2)).toBe("open");
+    expect(await clientScope(q,s.id)).toBe("ordinary");
     expect(await permitted(q,c.account)).toBe(true);
     expect(await legacy(q,c.account)).toBe("open");
     expect((await q("select parts from public.studio_texting_days where account_sid=$1",[c.account])).rows).toEqual([{ parts: 3 }]);
@@ -542,23 +677,101 @@ describe("0740 operational gates and the final lock", () => {
       expect(await reminder.handoff(shared)).toBe(true);
     }));
 
-  it("preserves old paid and Canadian workers with earlier, unrelated history but refuses a new opaque STOP", () =>
+  it("requires sender evidence on both paid and Canadian SMS, preserving unrelated history while vetoing a new STOP", () =>
     inRolledBackTx(async (q) => {
-      const s = await enabled(q);
-      await pay(q,s);
+      const { s, phone, account } = await managed(q,"paid");
       const ca = await studio(q,"CA");
       const sender = "+14165550194";
       await keyword(q,sender,randomNanpTestNumber("555"),"stop");
-      const older = await preparedReminder(q,s,sender);
+      const paid = await preparedReminder(q,s,phone);
       const shared = await preparedReminder(q,ca,sender);
-      expect(await older.old()).toBe(true);
+      expect(await reserve(q,account,"appointment_reminder_2h")).toBe("open");
+      expect(await paid.old()).toBe(false);
+      expect(await shared.old()).toBe(false);
+      expect(await paid.state()).toBe("prepared");
+      expect(await shared.state()).toBe("prepared");
+      expect(await paid.handoff()).toBe(true);
       await q("savepoint before_stop");
       await keyword(q,sender,shared.to,"stop");
       expect(await shared.old()).toBe(false);
+      expect(await shared.handoff(sender)).toBe(false);
       expect(await shared.state()).toBe("prepared");
       await q("rollback to savepoint before_stop");
-      expect(await shared.old()).toBe(true);
+      expect(await shared.old()).toBe(false);
+      expect(await shared.handoff(sender)).toBe(true);
     }));
+
+  it.each(["paid","sponsored"] as const)("rechecks the approved %s sender and funding after reserving the last part", funding =>
+    inRolledBackTx(async (q) => {
+      const { s, phone, account, payment } = await managed(q,funding);
+      const reminder = await preparedReminder(q,s,phone,"reminder_24h");
+      await q("update public.texting_limit_settings set studio_day_parts=1");
+      expect(await reserve(q,account,"appointment_reminder_24h")).toBe("open");
+      expect(await permitted(q,account,"appointment_reminder_24h")).toBe(true);
+      expect(await reminder.handoff("over",q,"+18335550193")).toBe(false);
+      await q("savepoint funded");
+      if (funding === "paid") {
+        await q("update public.hone_signup_attempts set canceled_at=now() where id=$1", [payment]);
+      } else {
+        await decide(q,6,"revoke",s.id);
+      }
+      expect(await permitted(q,account,"appointment_reminder_24h")).toBe(false);
+      expect(await reminder.handoff()).toBe(false);
+      expect(await reminder.state()).toBe("prepared");
+      await q("rollback to savepoint funded");
+      expect(await reminder.handoff()).toBe(true);
+      expect(await reminder.handoff()).toBe(false);
+      expect(await reminder.state()).toBe("pending");
+      expect((await q("select parts from public.studio_texting_days where account_sid=$1",[account])).rows).toEqual([{ parts: 1 }]);
+    }));
+
+  it("vetoes an ordinary sponsor expiry during the phone lock wait", () =>
+    inRolledBackTx(async (q) => {
+      const { s, phone, account } = await managed(q,"sponsored","2 seconds");
+      const reminder = await preparedReminder(q,s,phone);
+      expect(await reserve(q,account,"appointment_reminder_2h")).toBe("open");
+      const row = (await q(`select expires_at::text as expiry, pg_backend_pid() as pid
+        from public.us_texting_decisions where studio_id=$1 and action='sponsor'`,[s.id])).rows[0]!;
+      await q("set local lock_timeout='8s'");
+      let pending: Promise<boolean> | undefined;
+      try {
+        await adminTx(async (other) => {
+          await other("select pg_advisory_xact_lock(hashtextextended('sms_keyword:' || $1::text,0))",[reminder.to]);
+          expect(await permitted(q,account,"appointment_reminder_2h")).toBe(true);
+          pending = reminder.handoff();
+          for (let i=0; i<150; i++) {
+            const waiting = await other("select pg_backend_pid()=any(pg_blocking_pids($1)) as blocked",[row.pid]);
+            if (waiting.rows[0]!.blocked) {
+              await other("select pg_sleep(greatest(0,extract(epoch from ($1::timestamptz-clock_timestamp())))::double precision+0.03)",[row.expiry]);
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve,10));
+          }
+          throw new Error("The sponsored handoff did not wait for the phone lock");
+        });
+      } finally {
+        if (pending) expect(await pending).toBe(false);
+      }
+      expect(await entitlement(q,s,"send")).toBe("sponsor_expired");
+      expect(await reminder.state()).toBe("prepared");
+      expect((await q("select parts from public.studio_texting_days where account_sid=$1",[account])).rows).toEqual([{ parts: 1 }]);
+    }));
+
+  it.each(["appointment_sms_consent_v2","appointment_sms_consent_v4"] as const)(
+    "requires personal reminder consent even if another client agreed and preserves %s through formatting changes", wording =>
+      inRolledBackTx(async (q) => {
+        const s = await studio(q,"CA");
+        const sender = "+14165550194";
+        const r = await preparedReminder(q,s,sender,"reminder_2h",undefined,wording);
+        const other = await preparedReminder(q,s,sender,"reminder_24h",r.to,null);
+        expect(await other.handoff(sender)).toBe(false);
+        expect((await q(`select public.record_sms_consent($1,$2,$3,array['appointment_confirmations']::public.sms_consent_purpose[],
+          'Synthetic confirmation only',$4) as n`,[s.id,other.client,r.to,wording])).rows).toEqual([{ n: 1 }]);
+        expect(await other.handoff(sender)).toBe(false);
+        expect(await other.state()).toBe("prepared");
+        await q("update public.clients set phone=$2 where id=$1",[r.client,r.to.slice(2)]);
+        expect(await r.handoff(sender)).toBe(true);
+      }));
 
   it("refuses a fresh unexplained STOP stamp on both handoff contracts and a keyed unknown sender", () =>
     inRolledBackTx(async (q) => {
@@ -643,12 +856,14 @@ describe("0740 operational history", () => {
     await expect(asRole(role,(q) => q("delete from public.us_sms_pilot_events"))).rejects.toMatchObject({ code: "42501" });
     if (role === "service_role") {
       expect(await asRole(role,(q) => read(q,s))).toEqual({ state: "unavailable" });
+      expect(await asRole(role,(q) => clientScope(q,s.id))).toBe("closed");
       expect(await asRole(role,(q) => accept(q,s))).toBe("denied");
       expect(await asRole(role,(q) => withdraw(q,s))).toBe("denied");
       expect(await asRole(role,(q) => reserve(q,sid("AC")))).toBe("unknown_account");
       expect(await asRole(role,(q) => permitted(q,sid("AC")))).toBe(false);
     } else {
       await expect(asRole(role,(q) => read(q,s))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role,(q) => clientScope(q,s.id))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role,(q) => accept(q,s))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role,(q) => withdraw(q,s))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role,(q) => reserve(q,sid("AC")))).rejects.toMatchObject({ code: "42501" });
@@ -669,6 +884,7 @@ describe("0740 operational history", () => {
     const scoped = await handoffPin();
     expect(scoped).toHaveLength(1);
     await q(down);
+    expect((await q("select to_regprocedure('public.client_sms_scope(uuid)') as f")).rows).toEqual([{ f: null }]);
     expect(await handoffPin()).toEqual([]);
     expect((await q(`select to_regclass('public.us_sms_pilot_events') as journal,
       to_regprocedure('public.reserve_scoped_studio_texts(text,integer,text)') as f`)).rows).toEqual([{ journal: null, f: null }]);
@@ -681,7 +897,18 @@ describe("0740 operational history", () => {
     ]);
     const ordinary = await studio(q);
     expect(await saveKinds(q,ordinary)).toBe("saved");
+    const ca = await studio(q,"CA");
+    const previous = await preparedReminder(q,ca,"+14165550194");
+    expect(await previous.old()).toBe(true);
+    expect(await previous.old()).toBe(false);
+    expect(await previous.state()).toBe("pending");
+    const prepared = await preparedReminder(q,ca,"+14165550194","reminder_24h");
     await q(up);
+    expect(await previous.handoff()).toBe(false);
+    expect(await prepared.old()).toBe(false);
+    expect(await prepared.state()).toBe("prepared");
+    expect(await prepared.handoff("+14165550194")).toBe(true);
+    expect(await prepared.state()).toBe("pending");
     expect((await kinds(q,ordinary)).chosen).toEqual({ send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true });
     expect(await bodies()).toEqual(before);
     expect(await handoffPin()).toEqual(scoped);

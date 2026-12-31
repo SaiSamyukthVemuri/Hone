@@ -26,10 +26,12 @@ const SENDER_SHOWN = "(604) 555-0142";
 
 const db = {
   state: {} as Record<string, unknown>,
+  scope: "ordinary" as unknown,
   emailOnly: "recorded" as unknown,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   rpc(fn: string, args: Record<string, unknown> = {}) {
     db.calls.push({ fn, args });
+    if (fn === "client_sms_scope" && args.p_studio_id === STUDIO) return Promise.resolve({ data: db.scope, error: null });
     if (fn === "waitlist_sms_reconsent_entry") {
       const hit = args.p_studio_id === STUDIO && (args.p_entry_id === ENTRY || args.p_invitation_id === "inv-1");
       return Promise.resolve({ data: hit ? [{ entry_id: ENTRY, phone: STORED, sms_consent: true }] : [], error: null });
@@ -59,6 +61,7 @@ beforeEach(() => {
   process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
   Object.assign(process.env, SMS_HASH_TEST_ENV);
   db.state = { ...base };
+  db.scope = "ordinary";
   db.emailOnly = "recorded";
   db.calls = [];
 });
@@ -131,6 +134,14 @@ describe("the answer is identical whether or not the phone is suppressed", () =>
 });
 
 describe("choosing email only", () => {
+  it("still lets a client withdraw by a current link during a scope read outage", async () => {
+    const t = token();
+    db.scope = null;
+    expect(await loadWaitlistReconsent(db, readStudio, t, NOW)).toEqual({ state: "email_only", studioName: "Glow Studio" });
+    expect(await chooseWaitlistEmailOnly({ db, readStudio, now: NOW }, t, { renderedVersion: WAITLIST_SMS_RECONSENT_VERSION })).toEqual({ ok: true });
+    expect(db.calls.filter((c) => c.fn === "record_waitlist_sms_email_only")).toHaveLength(1);
+    expect(db.calls.map((c) => c.fn)).not.toContain("begin_waitlist_sms_reconsent");
+  });
   it("stores texts off for this entry, with the wording shown, keyed by the link", async () => {
     const t = token();
     expect(await chooseWaitlistEmailOnly({ db, readStudio, now: NOW }, t, { renderedVersion: WAITLIST_SMS_RECONSENT_VERSION })).toEqual({ ok: true });

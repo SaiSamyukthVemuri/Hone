@@ -22,7 +22,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean)'))
        is distinct from '2df3126c3e751d150f7e0291566c164c' then raise exception '0740: unexpected begin_appointment_reminder_handoff definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])'))
-       is distinct from '6bbe1246ecd67b2d3ecdf7f03eb80fff' then raise exception '0740: unexpected SMS handoff definition'; end if;
+       is distinct from '12367a1421581ab19bdb500a7d5f4e8b' then raise exception '0740: unexpected SMS handoff definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.scoped_studio_text_still_permitted(text,text)'))
        is distinct from '16efdec593ed38c55b75395456403405' then raise exception '0740: unexpected scoped_studio_text_still_permitted definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_sms_pilot_immutable()'))
@@ -45,6 +45,120 @@ begin
        is distinct from 'f14bf18ae76b0d235a28042f01d1050f' then raise exception '0740: unexpected reserve_studio_texts definition'; end if;
 end;
 $$;
+do $$
+begin
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.client_sms_scope(uuid)'))
+     is distinct from 'ad4e43b4e91b1bda482a071c35ba9b9f' then raise exception '0740: unexpected client_sms_scope definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.owner_appointment_change_sms(uuid,boolean,boolean)'))
+     is distinct from 'f604549f8c9fb21d41dd04b52626c98f' then raise exception '0740: unexpected owner_appointment_change_sms definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.appointment_change_sms_consent(uuid,uuid,uuid,text,text,jsonb,text[],text,text,text,text,text)'))
+     is distinct from '6a65ad34de721ba42c8f0b61a86767b6' then raise exception '0740: unexpected appointment_change_sms_consent definition'; end if;
+end;
+$$;
+
+create or replace function public.owner_appointment_change_sms(
+  p_studio_id uuid, p_cancellations boolean default null, p_reschedules boolean default null
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  s public.appointment_change_sms_settings;
+begin
+  if auth.uid() is null or public.is_studio_owner(p_studio_id) is not true then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  if p_cancellations is not null or p_reschedules is not null then
+    insert into public.appointment_change_sms_settings as t (studio_id,cancellations,reschedules)
+      values (p_studio_id,coalesce(p_cancellations,false),coalesce(p_reschedules,false))
+      on conflict (studio_id) do update set
+        cancellations = coalesce(p_cancellations,t.cancellations),
+        reschedules = coalesce(p_reschedules,t.reschedules),
+        cancellation_epoch = case when p_cancellations <> t.cancellations then gen_random_uuid() else t.cancellation_epoch end,
+        reschedule_epoch = case when p_reschedules <> t.reschedules then gen_random_uuid() else t.reschedule_epoch end;
+  end if;
+  select * into s from public.appointment_change_sms_settings where studio_id = p_studio_id;
+  return jsonb_build_object('cancellations',coalesce(s.cancellations,false),'reschedules',coalesce(s.reschedules,false));
+end $$;
+
+create or replace function public.appointment_change_sms_consent(
+  p_studio_id uuid, p_client_id uuid, p_session_id uuid, p_action text,
+  p_phone text default null, p_phone_hashes jsonb default null, p_key_ids text[] default null,
+  p_sender_tag text default null, p_name text default null, p_revision text default null,
+  p_version text default null, p_wording text default null
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  v_current public.appointment_change_sms_choices;
+  v_switch public.appointment_change_sms_settings;
+  v_contact uuid;
+  v_authority text;
+  v_revision text;
+  v_words text;
+  v_enabled boolean;
+begin
+  if p_action is null or p_action not in ('status','offer','agree','withdraw') then return null; end if;
+  if p_action in ('offer','agree') then
+    if p_phone is null or p_sender_tag is null or p_sender_tag !~ '^[0-9a-f]{64}$'
+       or p_name is null or char_length(p_name) not between 1 and 30 or btrim(p_name)='' or p_name ~ '[[:cntrl:]]'
+       then return null; end if;
+    perform pg_advisory_xact_lock(hashtextextended('sms_keyword:'||p_phone,0));
+  end if;
+  perform 1 from public.clients c where c.id=p_client_id and c.studio_id=p_studio_id and c.archived_at is null for update;
+  if not found then return null; end if;
+  perform 1 from public.client_portal_sessions ps join public.studios s on s.id=ps.studio_id
+   where ps.id=p_session_id and ps.client_id=p_client_id and ps.studio_id=p_studio_id
+     and ps.revoked_at is null and ps.scope='full' and ps.expires_at > clock_timestamp()
+     and coalesce(to_jsonb(s)->>'client_portal_enabled','true')='true'
+     and coalesce(to_jsonb(s)->>'studio_managed_appointments','false')='false'
+   for share of ps,s;
+  if not found then return null; end if;
+  select coalesce((select revision from public.sms_renewal_revisions where client_id=p_client_id),p_client_id) into v_contact;
+  select * into v_current from public.appointment_change_sms_choices
+   where studio_id=p_studio_id and client_id=p_client_id order by seq desc limit 1;
+  if v_current.accepted is true then
+    v_revision := encode(sha256(convert_to(jsonb_build_array('withdraw',p_session_id,v_current.id)::text,'UTF8')),'hex');
+  end if;
+  if p_action='status' then
+    return jsonb_build_object('withdrawal',v_revision,'accepting',exists(
+      select 1 from public.appointment_change_sms_settings where studio_id=p_studio_id and (cancellations or reschedules)));
+  end if;
+  if p_action='withdraw' then
+    if v_revision is null or p_revision is distinct from v_revision then return null; end if;
+    insert into public.appointment_change_sms_choices(studio_id,client_id,accepted,contact_revision)
+      values (p_studio_id,p_client_id,false,v_contact);
+    return 'true'::jsonb;
+  end if;
+  select * into v_switch from public.appointment_change_sms_settings
+   where studio_id=p_studio_id and (cancellations or reschedules) for share;
+  if not found then return null; end if;
+  v_authority := public.appointment_change_sms_authority(p_studio_id,p_client_id,p_phone,p_phone_hashes,p_key_ids);
+  if v_authority is null then return null; end if;
+  v_words := 'I agree to texts from '||p_name||' through Hone when my appointment is cancelled or rescheduled. '
+          || 'One text per change. Message and data rates may apply. Reply STOP to opt out or HELP for help. '
+          || 'Optional. You can book without agreeing.';
+  v_revision := encode(sha256(convert_to(jsonb_build_array('appointment_changes_v1',p_session_id,v_current.id,
+    v_switch.cancellation_epoch,v_switch.reschedule_epoch,v_authority,p_sender_tag,v_words)::text,'UTF8')),'hex');
+  v_enabled := coalesce(v_current.accepted and v_current.authority=v_authority and v_current.sender_tag=p_sender_tag,false);
+  if p_action='offer' then
+    return jsonb_build_object('version','appointment_changes_v1','wording',v_words,'revision',v_revision,'enabled',v_enabled);
+  end if;
+  if v_enabled or p_revision is distinct from v_revision or p_version is distinct from 'appointment_changes_v1'
+     or p_wording is distinct from v_words then return null; end if;
+  insert into public.appointment_change_sms_choices(studio_id,client_id,accepted,contact_revision,authority,sender_tag,wording_version,wording_text)
+    values (p_studio_id,p_client_id,true,v_contact,v_authority,p_sender_tag,p_version,v_words);
+  return 'true'::jsonb;
+end $$;
+
+drop function public.client_sms_scope(uuid);
+do $$
+begin
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.owner_appointment_change_sms(uuid,boolean,boolean)'))
+     is distinct from 'df100422be39983e6ac490e97bf3cd0d' then raise exception '0740: unexpected owner_appointment_change_sms definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.appointment_change_sms_consent(uuid,uuid,uuid,text,text,jsonb,text[],text,text,text,text,text)'))
+     is distinct from 'dad776c0c85a834725f72a6e6294adc4' then raise exception '0740: unexpected appointment_change_sms_consent definition'; end if;
+  if to_regprocedure('public.client_sms_scope(uuid)') is not null then
+    raise exception '0740: client SMS scope already present';
+  end if;
+end;
+$$;
+
 create or replace function public.us_texting_entitlement(p_studio_id uuid, p_stage text, p_owner_user_id uuid)
 returns text language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
 declare

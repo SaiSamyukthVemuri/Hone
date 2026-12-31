@@ -17,7 +17,11 @@ const deps = (facts: SmsPermissionFacts | null, senderOk = true) => ({
   sender: (async () => (senderOk ? { ok: true, source: "studio", account: { owner: "legacy" }, messagingServiceSid: "MG1", senderE164: A } : { ok: false, reason: "no_active_sender" })) as never,
   facts: (async () => (facts ? { ok: true, facts } : { ok: false })) as never,
 });
-const context = (needed = true) => ({ rpc: vi.fn(async () => ({ data: needed ? { revision: REVISION } : null, error: null })) });
+const context = (needed = true) => ({
+  rpc: vi.fn(async (fn: string) => ({
+    data: fn === "client_sms_scope" ? "ordinary" : needed ? { revision: REVISION } : null, error: null,
+  })),
+});
 const state = (facts: SmsPermissionFacts | null, senderOk = true, needed = true) =>
   readClientTextConsentState(context(needed) as never, STUDIO.id, clientRow, deps(facts, senderOk));
 describe("the chart's text-consent state", () => {

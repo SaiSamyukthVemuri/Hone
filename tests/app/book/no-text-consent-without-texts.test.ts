@@ -5,6 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { NewClientWaitlistForm } from "@/app/book/[slug]/NewClientWaitlistForm";
 import { PublicBookForm } from "@/app/book/[slug]/PublicBookForm";
 import { HELD_WAITLIST_SMS_NOTICE_LINES, heldConsentText } from "@/lib/sms/shared-number-hold";
+import { bookingSmsOffer } from "@/lib/sms/client-sms-availability";
+import { appointmentSmsConsentText, smsConsentShown, WAITLIST_SMS_NOTICE_LINES } from "@/lib/sms/appointment-sms-copy";
 import type { Service } from "@/lib/types/database";
 
 const calls = vi.hoisted(() => ({ book: vi.fn(), join: vi.fn() }));
@@ -65,6 +67,45 @@ it.each([["that texts", TEXT], ["that can't text", null]] as const)("the booking
     const sent = calls.book.mock.calls[0]![0] as FormData;
     expect([sent.get("sms_consent"), sent.has("sms_consent_version")]).toEqual(smsConsentText ? ["true", true] : ["false", false]);
   });
+});
+
+it("shows only the current appointment offer and resets an earlier checkbox without losing booking progress", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const offer = (confirmations: boolean) => bookingSmsOffer({
+    consent: appointmentSmsConsentText("Test Studio"), waitlistLines: WAITLIST_SMS_NOTICE_LINES, offered: true, held: false,
+  }, { confirmations, reminder_24h: false, reminder_2h: !confirmations });
+  const render = (confirmations: boolean) => act(async () => {
+    const { consent, waitlistLines } = offer(confirmations);
+    root.render(createElement(PublicBookForm, {
+      slug: "test-studio", studioName: "Test Studio", studioAddress: null, services, stepsFirst: false,
+      smsConsentText: consent, waitlistSmsLines: waitlistLines,
+      defaultDate: "2026-12-13", minDate: "2026-12-13", maxDate: "2026-12-21",
+    }));
+  });
+  try {
+    await render(true);
+    await press(host, "I’m a new client");
+    await press(host, "10:00 AM");
+    const box = () => host.querySelector<HTMLInputElement>("input[name=sms_consent_checkbox]")!;
+    expect(host.textContent).toContain("only booking confirmations by text.");
+    expect(host.textContent).toContain(offer(true).consent.label);
+    expect(box().checked).toBe(false);
+    await act(async () => box().click());
+    expect(box().checked).toBe(true);
+    await render(false);
+    expect(box().checked).toBe(false);
+    expect(host.textContent).toContain("only 2-hour reminders by text.");
+    await act(async () => box().click());
+    await submit(host);
+    expect(calls.book).toHaveBeenCalledOnce();
+    const sent = calls.book.mock.calls[0]![0] as FormData;
+    expect(sent.get("sms_consent")).toBe("true");
+    expect(sent.get("sms_consent_version")).toBe(smsConsentShown(offer(false).consent));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });
 
 it.each([["that texts", HELD_WAITLIST_SMS_NOTICE_LINES], ["that can't text", null]] as const)("the waitlist form of a studio %s", async (_name, smsLines) => {

@@ -66,13 +66,43 @@ afterAll(async () => {
 });
 describe("operator continuity checks against a protected ledger", () => {
   it("counts independent choices through rotation without exporting contact details, and refuses a missing old key", async () => {
+    const first = randomBytes(32).toString("base64");
+    const next = randomBytes(32).toString("base64");
+    const old = { SMS_PHONE_HASH_ACTIVE_KEY: "k1", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: first }) };
+    const both = { SMS_PHONE_HASH_ACTIVE_KEY: "k2", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: first, k2: next }) };
+    const partial = { SMS_PHONE_HASH_ACTIVE_KEY: "k2", SMS_PHONE_HASH_KEYS: JSON.stringify({ k2: next }) };
+    // Constraint: a production inbound writer needs a current snapshot after acquiring
+    // the receipt lock. The continuity reader must keep the same snapshot throughout.
+    // Use real writes, then replay only their synthetic, hash-only rows as reader fixtures.
+    const history: Array<{ sender_e164: string; kind: string; hash_key_id: string;
+      phone_hash: Buffer; source: string; message_sid: string; occurred_at: string }> = [];
+    await rolledBack(async (q) => {
+      expect((await q("show transaction_isolation")).rows[0].transaction_isolation).toBe("read committed");
+      expect(await rec(q, old, A, P, "stop", "SMprotect0001")).toBe("recorded");
+      expect(await rec(q, both, B, P, "stop", "SMprotect0002")).toBe("recorded");
+      expect(await rec(q, both, A, P, "start", "SMprotect0003")).toBe("restored");
+      expect(await rec(q, both, B, P, "start", "SMprotect0004")).toBe("restored");
+      const rows = await q(`select sender_e164,kind,hash_key_id,phone_hash,source,message_sid,occurred_at::text
+        from public.sms_keyword_events where message_sid = any($1::text[]) and phone_e164 is null order by seq`,
+      [["SMprotect0001","SMprotect0002","SMprotect0003","SMprotect0004"]]);
+      expect(rows.rows.map((r) => [r.sender_e164, r.kind, r.hash_key_id])).toEqual([
+        [A, "stop", "k1"], [B, "stop", "k2"], [A, "start", "k2"], [B, "start", "k2"],
+      ]);
+      history.push(...rows.rows);
+    });
     await rolledBack(async (q) => {
       await q("set transaction isolation level repeatable read");
-      const first = randomBytes(32).toString("base64");
-      const next = randomBytes(32).toString("base64");
-      const old = { SMS_PHONE_HASH_ACTIVE_KEY: "k1", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: first }) };
-      const both = { SMS_PHONE_HASH_ACTIVE_KEY: "k2", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: first, k2: next }) };
-      const partial = { SMS_PHONE_HASH_ACTIVE_KEY: "k2", SMS_PHONE_HASH_KEYS: JSON.stringify({ k2: next }) };
+      // A receipt-bearing writer must never run inside the continuity read.
+      await q("savepoint deny_stale");
+      await expect(rec(q, old, A, P, "stop", "SMprotect0001")).rejects.toMatchObject({ code: "55000" });
+      await q("rollback to savepoint deny_stale");
+      const includeEvent = async (position: number) => {
+        const h = history[position]!;
+        await q(`insert into public.sms_keyword_events
+          (sender_e164, kind, hash_key_id, phone_hash, source, message_sid, occurred_at)
+          values ($1,$2,$3,$4,$5,$6,$7::timestamptz)`,
+        [h.sender_e164, h.kind, h.hash_key_id, h.phone_hash, h.source, h.message_sid, h.occurred_at]);
+      };
       const id = randomUUID();
       const neighbor = randomUUID();
       for (const studio of [id, neighbor]) {
@@ -95,7 +125,7 @@ describe("operator continuity checks against a protected ledger", () => {
       expect((await q(continuitySql(request,{}))).rows[0].result).toBeNull();
       expect(await lost(q)).toBeNull();
       expect(await read(q)).toMatchObject({textable:{reminders:0}});
-      expect(await rec(q, old, A, P, "stop", "SMprotect0001")).toBe("recorded");
+      await includeEvent(0);
       expect(await read(q)).toMatchObject({ textable:{reminders:0},not_textable:{stopped:0} });
       expect(await lost(q)).toBeNull();
       for (const number of [P,Q,null]) {
@@ -114,10 +144,10 @@ describe("operator continuity checks against a protected ledger", () => {
       await check(1);
       expect(await neighborRead(q)).toMatchObject({textable:{reminders:0},not_textable:{stopped:0}});
       expect(await lost(q)).toBeNull();
-      expect(await rec(q, both, B, P, "stop", "SMprotect0002")).toBe("recorded");
-      expect(await rec(q, both, A, P, "start", "SMprotect0003")).toBe("restored");
+      await includeEvent(1);
+      await includeEvent(2);
       await check(1);
-      expect(await rec(q, both, B, P, "start", "SMprotect0004")).toBe("restored");
+      await includeEvent(3);
       await check(2);
     });
   });

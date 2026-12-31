@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { INTAKE_STEPS, NONE_VALUE, type Question } from "@/lib/intake/questions";
 import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentText, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 import { FinishSign } from "@/app/book/[slug]/visit/finish/FinishSign";
+import { clientAppointmentText } from "@/lib/sms/client-sms-availability";
 
 const calls = vi.hoisted(() => ({ finish: vi.fn(), save: vi.fn(), submitIntake: vi.fn() }));
 vi.mock("@/app/book/[slug]/visit/finish/actions", () => ({ finishBookingAction: calls.finish }));
@@ -236,6 +237,45 @@ it.each([
     expect(payload.get("referral_source")).toBe(sms ? "instagram" : null);
   } finally {
     act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("first-visit review never carries a checked text choice to a new purpose or phone", async () => {
+  const { host, root, findButton, click } = harness();
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
+  const render = (reminder: boolean, smsFingerprint: string | null) => act(async () => {
+    const smsText = clientAppointmentText(appointmentSmsConsentText("Test studio"), {
+      confirmations: !reminder, reminder_24h: reminder, reminder_2h: false,
+    })!;
+    root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: null, consents: [], policy: null, clientName: "Test client",
+      reminders: null, dueLine: "$0 due today", firstBooking: { smsText, smsFingerprint },
+    }));
+  });
+  const box = () => host.querySelector<HTMLInputElement>('input[name="sms_consent_checkbox"]')!;
+  try {
+    await render(false, "first");
+    expect(box().checked).toBe(false);
+    expect(host.textContent).toContain("only booking confirmations by text.");
+    await click(box());
+    await click(host.querySelector<HTMLInputElement>('input[name="accuracy"]')!);
+    await render(true, "first");
+    expect(host.textContent).toContain("only 24-hour reminders by text.");
+    expect(box().checked).toBe(false);
+    await click(box());
+    await render(true, "second");
+    expect(box().checked).toBe(false);
+    await render(true, null);
+    expect(box()).toBeNull();
+    await click(findButton("Confirm booking"));
+    expect(calls.finish).toHaveBeenCalledOnce();
+    const payload = calls.finish.mock.calls[0][0] as FormData;
+    expect(payload.get("sms_phone_fingerprint")).toBeNull();
+    expect(payload.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD)).toBeNull();
+    expect(payload.get("marketing_analytics_consent")).toBe("false");
+  } finally {
+    await act(async () => root.unmount());
     host.remove();
   }
 });

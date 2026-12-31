@@ -9,14 +9,18 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { appointmentSmsConsentText, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
 
 const f = vi.hoisted(() => ({
+  scope: vi.fn(),
   session: vi.fn(), client: vi.fn(), read: vi.fn(), write: vi.fn(), sender: vi.fn(), wording: vi.fn(),
   suppression: vi.fn(), select: vi.fn(), filters: vi.fn(), preference: vi.fn(), after: vi.fn(), rpc: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/sms/client-sms-scope", () => ({ readClientSmsScope: f.scope }));
 vi.mock("next/server", () => ({ after: f.after }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: f.session }));
 vi.mock("@/app/portal/notification-actions", () => ({ saveReminderChoice: f.preference }));
-vi.mock("@/lib/portal/reminder-preferences", () => ({ loadReminderChoiceState: async () => ({ kind: "ok", choices: { sms_24h: false } }) }));
+vi.mock("@/lib/portal/reminder-preferences", () => ({
+  loadReminderChoiceState: async () => ({ kind: "ok", choices: { sms_24h: false, sms_2h: true }, savedSms: ["sms_2h"] }),
+}));
 vi.mock("@/lib/sms/personal-renewal", () => ({ readPersonalRenewal: f.read, confirmPersonalRenewal: f.write }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: f.suppression }));
 vi.mock("@/lib/sms/shared-number-hold", () => ({ smsWordingShown: f.wording }));
@@ -62,6 +66,7 @@ let host: HTMLElement;
 let root: Root;
 beforeEach(() => {
   vi.resetAllMocks();
+  f.scope.mockResolvedValue("ordinary");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   f.session.mockResolvedValue({ ok: true, session });
@@ -79,6 +84,57 @@ afterEach(() => {
 });
 
 describe("a signed-in client personally renews appointment texts", () => {
+  it("binds the current subset without changing the saved agreement or granting reminder choices", async () => {
+    const grant = { confirmations: true, reminder_24h: false, reminder_2h: false };
+    f.scope.mockResolvedValue(grant);
+    const view = await options();
+    expect(view?.offered).toMatchObject({ sms_24h: false, sms_2h: false });
+    const first = view!.renewal!.proof;
+    const page = await PortalNotifications({ session });
+    act(() => root.render(page));
+    const panel = host.querySelector('[data-testid="portal-sms-renewal"]')!;
+    expect(panel.textContent).toContain("This studio currently offers only booking confirmations by text.");
+    expect(panel.textContent).toContain(text.label);
+    expect(panel.querySelector<HTMLInputElement>("input")!.checked).toBe(false);
+    expect(host.querySelector('[data-reminder="sms_24h"]')).toBeNull();
+    f.scope.mockResolvedValue({ ...grant, confirmations: false, reminder_24h: true });
+    expect((await renewAppointmentTexts(first, true)).ok).toBe(false);
+    expect(f.write).not.toHaveBeenCalled();
+    const fresh = await proof();
+    expect(fresh).not.toBe(first);
+    expect(await renewAppointmentTexts(fresh, true)).toEqual({ ok: true });
+    expect(f.write).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      wordingVersion: text.version, wordingText: smsConsentWording(text),
+    }));
+    expect(f.preference).not.toHaveBeenCalled();
+  });
+
+  it("keeps a one-way off action for explicit saved reminders after the offer closes", async () => {
+    f.scope.mockResolvedValue("closed");
+    f.preference.mockResolvedValueOnce({ ok: false, error: "Try again" }).mockResolvedValueOnce({ ok: true });
+    const page = await PortalNotifications({ session });
+    await act(async () => root.render(page));
+    expect(host.querySelector('[data-testid="portal-sms-renewal"]')).toBeNull();
+    expect(host.querySelector('[data-reminder^="sms_"]')).toBeNull();
+    expect(host.textContent).not.toContain("Turn off my saved 24-hour");
+    const off = () => [...host.querySelectorAll("button")].find((item) => item.textContent?.includes("Turn off my saved 2-hour"));
+    await act(async () => off()!.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("couldn’t confirm");
+    await act(async () => off()!.click());
+    expect(off()).toBeUndefined();
+    expect(host.textContent).toContain("2-hour text reminder preference is off.");
+    expect(f.preference.mock.calls).toEqual([[session.clientId, "sms_2h", false], [session.clientId, "sms_2h", false]]);
+    expect(f.write).not.toHaveBeenCalled();
+  });
+
+  it("withdraws a pending renewal when client text availability closes", async () => {
+    const first = await proof();
+    f.scope.mockResolvedValue("closed");
+    expect((await options())?.renewal).toBeNull();
+    expect((await renewAppointmentTexts(first, true)).ok).toBe(false);
+    expect(f.write).not.toHaveBeenCalled();
+  });
+
   it("shows a masked number, keeps an unchecked choice inert and records the exact offer once without touching preferences", async () => {
     const view = await options();
     expect(view?.renewal?.lastFour).toBe("0112");

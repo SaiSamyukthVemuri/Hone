@@ -31,10 +31,13 @@ export async function PortalNotifications(props: NotificationProps) {
   const { renewal, offered, smsNotice } = options;
   return (
     <PortalNotificationsForm
+      key={clientId}
       clientId={clientId}
       choices={state.choices}
       offered={offered}
       smsNotice={smsNotice}
+      availabilityNote={options.availabilityNote}
+      withdrawOnly={options.restricted ? state.savedSms.filter((key) => !offered[key] || !!smsNotice) : []}
       renewal={<>{session && renewal && <PortalSmsRenewal key={renewal.proof} offer={renewal} />}{changes}</>}
     />
   );

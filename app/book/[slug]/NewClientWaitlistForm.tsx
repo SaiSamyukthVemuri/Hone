@@ -8,8 +8,6 @@ import {
   SMS_CONSENT_ANSWER_FIELD,
   SMS_CONSENT_ANSWER_NO,
   SMS_CONSENT_ANSWER_YES,
-  SMS_JOIN_CONSENT_QUESTION,
-  SMS_OPERATIONAL_CONSENT_DECLINED_NOTE,
 } from "@/lib/waitlist/prospect-sms-consent";
 import {
   NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED,
@@ -89,6 +87,12 @@ export function NewClientWaitlistForm({
 
   // Constraint: null means the studio can't text, so nobody is asked and no consent is recorded.
   const asksAboutTexts = smsLines !== null;
+  const smsOffer = asksAboutTexts ? JSON.stringify([slug, studioName, smsLines]) : null;
+  const [previousSmsOffer, setPreviousSmsOffer] = useState(smsOffer);
+  if (smsOffer !== previousSmsOffer) {
+    setPreviousSmsOffer(smsOffer);
+    setSmsAnswer(null);
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();

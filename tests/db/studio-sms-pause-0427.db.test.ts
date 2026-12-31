@@ -784,6 +784,11 @@ describe("owner decision, 11 Dec 2026: a STOP carries over when a studio moves f
                send_24h_sms_reminders=true, send_2h_sms_reminders=true, send_24h_reminders=true where id=$1`, [C.studioId]);
       await q("update public.clients set phone=$1,email=$2 where id=$3", [phone, email, C.clientId]);
       await q("update public.clients set sms_consent_at=now(),sms_consent_source='public_booking' where id=$1", [C.clientId]);
+      if (channel === "sms") {
+        expect((await q(`select public.record_sms_consent($1,$2,$3,array['appointment_reminders']::public.sms_consent_purpose[],
+          'Synthetic booking permission for reminders','appointment_sms_consent_v2') as n`,
+        [C.studioId,C.clientId,phone])).rows).toEqual([{ n: 1 }]);
+      }
       const appointment = await freshAppointment(q);
       const claim = (await q(
         `select result, generation, claim_token::text, starts_at::text from public.claim_appointment_reminder_v2(
@@ -793,10 +798,12 @@ describe("owner decision, 11 Dec 2026: a STOP carries over when a studio moves f
       expect(claim.result).toBe("claimed");
       const key = [appointment, channel, kind, claim.generation, claim.claim_token, claim.starts_at];
       if (outcome !== "prepared") {
+        const senderDigest = "encode(sha256(convert_to($1::uuid::text||chr(10)||$10::text,'UTF8')),'hex')";
+        const sms = channel === "sms" ? `,${senderDigest},${senderDigest},null,null` : "";
         const dispatched = await q(
           `select public.begin_appointment_reminder_handoff($1,$2,$3,$4,$5,$6,$7,$8,
-             encode(sha256(convert_to($1::uuid::text||chr(10)||$9::text,'UTF8')),'hex'),'UTC',false) as ok`,
-          [...key, C.studioId, C.clientId, channel === "sms" ? phone : email],
+             encode(sha256(convert_to($1::uuid::text||chr(10)||$9::text,'UTF8')),'hex'),'UTC',false${sms}) as ok`,
+          [...key, C.studioId, C.clientId, ...(channel === "sms" ? [phone, sh] : [email])],
         );
         expect(dispatched.rows[0]!.ok).toBe(true);
         if (outcome !== "pending") {

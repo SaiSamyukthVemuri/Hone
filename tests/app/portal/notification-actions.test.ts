@@ -4,6 +4,7 @@ import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const fake = vi.hoisted(() => ({
+  scope: vi.fn(),
   session: vi.fn(),
   rpc: vi.fn(),
   suppression: vi.fn(),
@@ -13,6 +14,7 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/sms/client-sms-scope", () => ({ readClientSmsScope: fake.scope }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: fake.session }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: fake.suppression }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -36,6 +38,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 
 describe("portal reminder preferences", () => {
   beforeEach(() => {
+    fake.scope.mockReset().mockResolvedValue("ordinary");
     fake.session.mockResolvedValue({ ok: true, session: { studioId: "s", clientId: "c" } });
     fake.suppression.mockResolvedValue({ ok: true, suppressed: false });
     fake.client.sms_opted_out_at = null;
@@ -52,6 +55,27 @@ describe("portal reminder preferences", () => {
       studio_id: "s", client_id: "c", reminder: "sms_24h", enabled: true, updated_at: expect.any(String),
     });
     expect(fake.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks covered reminders while keeping email and opt-outs independent", async () => {
+    const grant = { confirmations: true, reminder_24h: false, reminder_2h: true };
+    fake.scope.mockResolvedValue(grant);
+    expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(false);
+    expect((await saveReminderChoice("c", "sms_2h", true)).ok).toBe(false);
+    fake.scope.mockResolvedValueOnce("closed").mockRejectedValueOnce(new Error("scope unavailable"));
+    expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(false);
+    expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(false);
+    expect(fake.upsert).not.toHaveBeenCalled();
+    expect(fake.scope).toHaveBeenLastCalledWith(expect.anything(), "s");
+    fake.scope.mockResolvedValue({ ...grant, reminder_24h: true });
+    expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(true);
+    fake.scope.mockResolvedValue("closed");
+    expect((await saveReminderChoice("c", "sms_24h", true)).ok).toBe(false);
+    expect((await saveReminderChoice("c", "email_24h", true)).ok).toBe(true);
+    expect((await saveReminderChoice("c", "sms_24h", false)).ok).toBe(true);
+    expect(fake.upsert.mock.calls.map(([, r]) => [r.reminder, r.enabled])).toEqual([
+      ["sms_24h", true], ["email_24h", true], ["sms_24h", false],
+    ]);
   });
 
   it.each([

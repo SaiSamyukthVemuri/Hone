@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { smsWordingShown } from "@/lib/sms/shared-number-hold";
+import { bookingSmsOffer, readClientAvailability } from "@/lib/sms/client-sms-availability";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -83,7 +84,11 @@ export default async function PublicBookingPage({
   ).length;
 
   const publicAdmission = await getNewClientAdmissionMode(studio);
-  const smsWording = await smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio));
+  const [wording, scope] = await Promise.all([
+    smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio)),
+    readClientAvailability(admin, studio.id),
+  ]);
+  const smsWording = bookingSmsOffer(wording, scope);
 
   const bookable = isPubliclyBookable({
     activeServicesCount: services.length,

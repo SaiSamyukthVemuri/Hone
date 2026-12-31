@@ -24,6 +24,7 @@ export function AppointmentSmsConsent({
         className="mt-1 h-4 w-4 flex-none"
       />
       <span>
+        {text.availability && <span className="mb-1 block font-medium">{text.availability}</span>}
         <span className="block">{text.label}</span>
         <span className="mt-1 block text-[12px]" style={{ color: "#6B6B6B" }}>
           {text.lines.map((line) => (

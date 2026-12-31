@@ -17,6 +17,7 @@ const E164 = "+16045550199";
 const NOW = new Date("2026-12-06T12:00:00Z");
 const db = {
   rpc(fn: string, args: Record<string, unknown> = {}) {
+    if (fn === "client_sms_scope" && args.p_studio_id === STUDIO) return Promise.resolve({ data: "ordinary", error: null });
     if (fn === "waitlist_sms_reconsent_entry") {
       const hit = args.p_studio_id === STUDIO;
       return Promise.resolve({ data: hit ? [{ entry_id: ENTRY, phone: STORED, sms_consent: true }] : [], error: null });

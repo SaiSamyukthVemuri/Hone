@@ -97,6 +97,14 @@ export function FinishSign({
   const [signature, setSignature] = useState("");
   const [notes, setNotes] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
+  const smsOffer = firstBooking?.smsFingerprint
+    ? JSON.stringify([firstBooking.smsFingerprint, smsConsentShown(firstBooking.smsText)])
+    : null;
+  const [previousSmsOffer, setPreviousSmsOffer] = useState(smsOffer);
+  if (smsOffer !== previousSmsOffer) {
+    setPreviousSmsOffer(smsOffer);
+    setSmsConsent(false);
+  }
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [referralSource, setReferralSource] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});

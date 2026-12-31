@@ -9,6 +9,7 @@ import {
   type SmsConsentText,
 } from "./appointment-sms-copy";
 import { optOutConsentCannotUndo, readClientRenewal } from "./client-consent-state";
+import { clientAppointmentText } from "./client-sms-availability";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { confirmPersonalRenewal } from "./personal-renewal";
 import { normalizePhoneForSms } from "./phone";
@@ -45,9 +46,10 @@ async function currentRequest(db: SupabaseClient, studio: StudioRow, client: Cli
   const renewal = await readClientRenewal(db, studio.id, client);
   if (!renewal?.email) return null;
   const studioDisplayName = await resolveStudioSmsName(db, studio);
-  const { consent, offered, held } = await smsWordingShown(db, studio.id, studioDisplayName);
+  const { consent: original, offered, held } = await smsWordingShown(db, studio.id, studioDisplayName);
+  const consent = clientAppointmentText(original, renewal.availability);
   const version = renewal.sender.account.owner === "legacy" ? APPOINTMENT_SMS_CONSENT_VERSION_V2 : APPOINTMENT_SMS_CONSENT_VERSION;
-  if (!offered || consent.version !== version) return null;
+  if (!offered || !consent || consent.version !== version) return null;
   return {
     studioDisplayName,
     held,
@@ -78,11 +80,14 @@ export function smsConsentRequestEmail(
   studioName: string,
   link: string,
   kind: SmsConsentRequestEmailKind = "fresh",
+  availability?: string,
 ): { subject: string; text: string; html: string } {
   const subject = `${studioName} asks: may they text you about your appointments?`;
   const expires = `The link expires in ${SMS_CONSENT_REQUEST_TTL_DAYS} days.`;
   const lines = [
-    `${studioName} would like to send you appointment confirmations and reminders by text message.`,
+    availability
+      ? `${studioName} would like to send you appointment texts. ${availability}`
+      : `${studioName} would like to send you appointment confirmations and reminders by text message.`,
     kind === "fresh"
       ? "They need your agreement to text you under their current wording before any more texts are sent."
       : "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.",
@@ -134,7 +139,9 @@ export async function issueSmsConsentRequest(
     if (!request) return refuse("not_waiting", unavailable);
     const token = generateSmsConsentRequestToken({ ...audit, ...request.binding, issuedAt: args.now });
     const kind = request.state === "needs_fresh_consent" ? "fresh" : "renewal";
-    const message = smsConsentRequestEmail(request.studioDisplayName, `${getRequiredAppOrigin()}/text-consent/${token}`, kind);
+    const message = smsConsentRequestEmail(
+      request.studioDisplayName, `${getRequiredAppOrigin()}/text-consent/${token}`, kind, request.binding.wording.availability,
+    );
     const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
     const sent = await args.send({ to: request.binding.email, ...message, studioIdentity: { displayName: request.studioDisplayName, replyTo: contact } });
     if (sent.ok === true) {

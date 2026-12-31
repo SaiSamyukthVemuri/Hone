@@ -3,8 +3,9 @@ import { isMissingRelationError } from "@/lib/supabase/missing-relation";
 
 export const reminders = ["email_24h", "email_2h", "sms_24h", "sms_2h", "email_rebooking"] as const;
 export type Reminder = typeof reminders[number];
+export type SmsReminder = Extract<Reminder, "sms_24h" | "sms_2h">;
 export type Choices = Record<Reminder, boolean>;
-export type ChoiceState = { kind: "ok"; choices: Choices } | { kind: "not_installed" };
+export type ChoiceState = { kind: "ok"; choices: Choices; savedSms: SmsReminder[] } | { kind: "not_installed" };
 
 const TABLE = "client_reminder_preferences";
 
@@ -27,12 +28,14 @@ export async function loadReminderChoiceState(
     if (error) return isMissingRelationError(error, TABLE) ? { kind: "not_installed" } : null;
     if (!Array.isArray(data)) return null;
     const choices = defaultChoices();
+    const savedSms: SmsReminder[] = [];
     for (const row of data) {
       const key: unknown = row?.reminder;
       if (!isReminder(key) || typeof row.enabled !== "boolean") return null;
       choices[key] = row.enabled;
+      if ((key === "sms_24h" || key === "sms_2h") && row.enabled) savedSms.push(key);
     }
-    return { kind: "ok", choices };
+    return { kind: "ok", choices, savedSms };
   } catch {
     return null;
   }

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { readClientAvailability } from "@/lib/sms/client-sms-availability";
 import {
   getNewClientAdmissionMode,
   newClientAdmissionLegacyBridgeWaitlist,
@@ -155,7 +156,7 @@ async function submitToDurableWaitlist(
   studio: Studio,
   submission: WaitlistSubmission,
   emailFingerprint: string | null,
-  smsConsent: boolean,
+  requestedSms: boolean,
 ): Promise<NewClientWaitlistResult> {
   let admin: ReturnType<typeof createAdminClient>;
   try {
@@ -167,6 +168,7 @@ async function submitToDurableWaitlist(
     return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
   }
 
+  const smsConsent = requestedSms && await readClientAvailability(admin, studio.id) === "ordinary";
   let commandResult: string | null = null;
   let entryId: string | null = null;
   try {

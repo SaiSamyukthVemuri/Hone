@@ -3,7 +3,7 @@
   "migrations": {
     "count": 420,
     "last": "0740_us_sms_pilot.sql",
-    "sha256": "98f73fc150049e11ca9ffe54c0c862e51eb8fabfb69f3ed6e2daffeefeb8e0e8"
+    "sha256": "8581bea30bf2df5429a35b35b55c55c09104c4af8813263569625da7b66c6d17"
   },
   "public": {
     "tables": [
@@ -435,6 +435,7 @@
       "client_note_drafts_guard",
       "client_note_drafts_set_studio_id",
       "client_personal_notes_set_studio_id",
+      "client_sms_scope",
       "clients_clear_awaiting_first_booking",
       "clients_erase_sms_destination",
       "clients_erase_waitlist_decline_answers",

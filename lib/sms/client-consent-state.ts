@@ -3,6 +3,7 @@ import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { rowStopStands, SMS_CONSENT_PURPOSES, smsSendVerdict, stopBlocks } from "./consent-ledger";
 import type { ConsentGateInput } from "./consent-gate";
 import { readPersonalRenewal } from "./personal-renewal";
+import { readClientAvailability } from "./client-sms-availability";
 import { isSmsDestinationInScope, normalizePhoneForSms } from "./phone";
 import { resolveStudioSmsSender, smsDestinationScope } from "./studio-sender";
 
@@ -39,6 +40,8 @@ export async function readClientRenewal(
   try {
     const sender = await deps.sender(admin, studioId);
     if (!sender.ok || !isSmsDestinationInScope(phone, smsDestinationScope(sender))) return null;
+    const availability = await readClientAvailability(admin, studioId);
+    if (availability === "closed" || (availability !== "ordinary" && sender.account.owner !== "hone")) return null;
     const rowStopAt = client.sms_opt_out_source === "twilio_stop" ? (client.sms_opted_out_at ?? null) : null;
     const read = await deps.facts(admin, studioId, phone, rowStopAt);
     if (!read.ok || read.facts.phone !== phone || read.facts.withdrawn || read.facts.keyringGap) return null;
@@ -54,7 +57,7 @@ export async function readClientRenewal(
       return !verdict.ok && verdict.reason === "needs_renewed_consent";
     });
     const state: NonNullable<ClientTextConsentState> = earlier ? "needs_renewed_consent" : "needs_fresh_consent";
-    return { state, revision: context.revision, phone, email, sender };
+    return { state, revision: context.revision, phone, email, sender, availability };
   } catch {
     return null;
   }

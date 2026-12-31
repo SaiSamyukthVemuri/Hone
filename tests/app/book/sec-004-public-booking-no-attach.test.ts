@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const textScope = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sms/client-sms-scope", () => ({ readClientSmsScope: textScope }));
 import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentText, appointmentSmsConsentWording, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
+import { clientAppointmentText } from "@/lib/sms/client-sms-availability";
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -255,6 +258,7 @@ function form(overrides: Record<string, string> = {}): FormData {
 const logged: string[] = [];
 let errSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  textScope.mockReset().mockResolvedValue("ordinary");
   resetTripwires();
   scenario.existingClientOnFile = false;
   scenario.clientStudioId = STUDIO_ID;
@@ -366,6 +370,44 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r.ok && r.smsConsentNotSaved).toBe(false);
     expect(rpcCalls).not.toContain("record_sms_consent");
     expect(consentLedgerCalls).toEqual([]);
+  });
+  it("keeps the appointment without a stamp or ledger write when the displayed SMS offer changes", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    for (const scope of ["closed", { confirmations: true, reminder_24h: false, reminder_2h: false }]) {
+      textScope.mockResolvedValue(scope);
+      consentLedgerCalls.length = 0;
+      const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: CONSENT_SHOWN }));
+      expect(r.ok).toBe(true);
+      expect(r.ok && r.smsConsentNotSaved).toBe(true);
+      expect(newClientConsentAt).toBeNull();
+      expect(consentLedgerCalls).toEqual([]);
+    }
+  });
+  it("checks the exact limited offer, keeping v4 intact and refusing a stale or expanded choice", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    const limited = { confirmations: true, reminder_24h: false, reminder_2h: false };
+    const shown = smsConsentShown(clientAppointmentText(appointmentSmsConsentText("Waitlisted Studio"), limited)!);
+    const optIn = () => publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: shown }));
+    consentLedgerCalls.length = 0;
+    for (const scope of ["ordinary", "closed", { ...limited, reminder_2h: true }]) {
+      textScope.mockResolvedValue(scope);
+      expect(await optIn()).toMatchObject({ ok: true, smsConsentNotSaved: true });
+      expect(newClientConsentAt).toBeNull();
+      expect(consentLedgerCalls).toEqual([]);
+    }
+    textScope.mockResolvedValueOnce(limited).mockResolvedValueOnce("closed");
+    expect(await optIn()).toMatchObject({ ok: true, smsConsentNotSaved: true });
+    expect(consentLedgerCalls).toEqual([]);
+    textScope.mockResolvedValue(limited);
+    expect(await optIn()).toMatchObject({ ok: true, smsConsentNotSaved: false });
+    expect(newClientConsentAt).toEqual(expect.any(String));
+    expect(consentLedgerCalls).toHaveLength(1);
+    expect(consentLedgerCalls[0]).toMatchObject({
+      p_wording_text: appointmentSmsConsentWording("Waitlisted Studio"),
+      p_wording_version: APPOINTMENT_SMS_CONSENT_VERSION,
+      p_purposes: ["appointment_confirmations", "appointment_reminders"],
+      p_source: "public_booking",
+    });
   });
   it("SMS box ticked: one ledger call, both purposes, the exact wording and version, before the SMS", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };

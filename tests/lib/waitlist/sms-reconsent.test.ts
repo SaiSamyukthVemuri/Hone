@@ -22,6 +22,7 @@ type State = { paused: boolean; nonce_used: boolean; email_only: boolean };
 const db = {
   phone: STORED as string | null,
   consent: true,
+  scope: "ordinary" as unknown,
   state: { paused: false, nonce_used: false, email_only: false } as State | null,
   begin: "ok" as unknown,
   record: "recorded" as unknown,
@@ -30,6 +31,7 @@ const db = {
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   rpc(fn: string, args: Record<string, unknown> = {}) {
     db.calls.push({ fn, args });
+    if (fn === "client_sms_scope" && args.p_studio_id === STUDIO) return Promise.resolve({ data: db.scope, error: null });
     if (fn === "waitlist_sms_reconsent_entry") {
       const hit = db.phone !== null && args.p_studio_id === STUDIO && (args.p_entry_id === ENTRY || args.p_invitation_id === "inv-1");
       return Promise.resolve({ data: hit ? [{ entry_id: ENTRY, phone: db.phone, sms_consent: db.consent }] : [], error: null });
@@ -58,6 +60,7 @@ beforeEach(() => {
   process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
   db.state = { paused: false, nonce_used: false, email_only: false };
   db.consent = true;
+  db.scope = "ordinary";
   db.begin = "ok";
   db.record = "recorded";
   db.senders = [{ messaging_service_sid: `MG${"1".repeat(32)}`, phone_number: SENDER }];
@@ -135,6 +138,23 @@ describe("the record, after the provider approved the code", () => {
     expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target!)).toBe("refused");
     expect(db.calls.map((c) => c.fn)).not.toContain("record_waitlist_sms_reconsent");
   });
+  it("checks a stale waitlist offer at each step, including after a code has been approved", async () => {
+    const t = token();
+    const authorization = { capability: t, studioId: STUDIO };
+    const target = await reconsentCheckResolver(db, readStudio, NOW, SENDER_SHOWN)(authorization);
+    expect(target).toMatchObject({ entryId: ENTRY, storedPhone: STORED });
+    for (const scope of ["closed", null, { confirmations: true, reminder_24h: true, reminder_2h: true }]) {
+      db.scope = scope;
+      expect(await offerWaitlistReconsentLink(db, { studioId: STUDIO, entryId: ENTRY }, NOW)).toBeNull();
+      expect(await loadWaitlistReconsent(db, readStudio, t, NOW)).toEqual({ state: "email_only", studioName: "Glow Studio" });
+      expect(await reconsentStartResolver(db, readStudio, NOW, SENDER_SHOWN)(authorization)).toBeNull();
+      expect(await reconsentCheckResolver(db, readStudio, NOW, SENDER_SHOWN)(authorization)).toBeNull();
+      expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target!)).toBe("refused");
+    }
+    expect(db.calls.map((c) => c.fn)).not.toContain("begin_waitlist_sms_reconsent");
+    expect(db.calls.map((c) => c.fn)).not.toContain("record_waitlist_sms_reconsent");
+  });
+
   it("stores the exact wording and version, and is the only thing an approval does", async () => {
     const t = token();
     const target = await reconsentCheckResolver(db, readStudio, NOW, SENDER_SHOWN)({ capability: t, studioId: STUDIO });

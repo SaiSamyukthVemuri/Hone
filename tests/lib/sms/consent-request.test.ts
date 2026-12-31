@@ -24,6 +24,49 @@ afterEach(() => {
 });
 
 describe("the practitioner's request", () => {
+  it("binds the offered text types to the email, page and approval without rewriting the consent", async () => {
+    const scope = { confirmations: false, reminder_24h: false, reminder_2h: true };
+    const db = fakeAdmin({ client: client(), scope });
+    const { token, emails } = await emailedLink(db);
+    const page = await loadSmsConsentRequest(db, token, NOW);
+    if (!page.ok) throw new Error("Expected an available renewal");
+    const note = "This studio currently offers only 2-hour reminders by text.";
+    expect(page.text.availability).toContain(note);
+    for (const body of [emails[0]!.text, emails[0]!.html]) {
+      expect(body).toContain(note);
+      expect(body).not.toContain("appointment confirmations and reminders by text message");
+    }
+    const input = { ticked: true, shown: smsConsentShown(page.text) };
+    expect((await confirmSmsConsentRequest(db, token, ACCEPT, NOW)).ok).toBe(false);
+    for (const changed of ["ordinary", "closed", { ...scope, confirmations: true }]) {
+      db.rows.scope = changed;
+      expect(await loadSmsConsentRequest(db, token, NOW)).toEqual({ ok: false });
+      expect((await confirmSmsConsentRequest(db, token, input, NOW)).ok).toBe(false);
+    }
+    expect(db.writes).toEqual([]);
+    db.rows.scope = scope;
+    expect(await confirmSmsConsentRequest(db, token, input, NOW)).toEqual({ ok: true });
+    expect(db.writes).toHaveLength(1);
+    expect(db.writes[0]).toMatchObject({
+      p_wording_version: page.text.version, p_wording_text: smsConsentWording(appointmentSmsConsentText(STUDIO.name)),
+    });
+  });
+
+  it("does not offer or send a renewal for missing scope, no eligible purpose or incompatible sender", async () => {
+    const send = vi.fn(async () => ({ ok: true }));
+    for (const rows of [
+      { scope: "closed" }, { scope: null }, { scope: { confirmations: true } }, { unavailable: "client_sms_scope" },
+      { scope: { confirmations: false, reminder_24h: false, reminder_2h: false } },
+      { legacy: true, scope: { confirmations: true, reminder_24h: false, reminder_2h: false } },
+    ]) {
+      const db = fakeAdmin({ client: client(), ...rows });
+      expect(await readClientTextConsentState(db, STUDIO.id, client())).toBeNull();
+      expect((await issueSmsConsentRequest(db, { ...requestArgs, send })).ok).toBe(false);
+      expect(db.writes).toEqual([]);
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("does not ask a client without their own stamp even if another client agreed on that phone", async () => {
     const sent: unknown[] = [];
     const result = await issueSmsConsentRequest(fakeAdmin({ client: client({ sms_consent_at: null }) }), {

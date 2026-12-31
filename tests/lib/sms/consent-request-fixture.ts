@@ -40,6 +40,7 @@ export type RequestRows = {
   sender?: string;
   legacy?: boolean;
   context?: Row | null;
+  scope?: unknown;
   facts?: Row;
   unavailable?: string;
   written?: number;
@@ -81,6 +82,7 @@ export function fakeAdmin(rows: RequestRows = { client: client() }) {
         return ok([{ studio_name: studio.name, display_name: rows.identityName, help_contact: rows.identityName ? "help@maple.example" : null }]);
       }
       if (args.p_studio_id !== studio.id) throw new Error("Unexpected studio");
+      if (fn === "client_sms_scope") return ok(rows.scope === undefined ? "ordinary" : rows.scope);
       if (fn === "resolve_approved_studio_sms_sender") return ok([{ messaging_service_sid: "MG" + "7".repeat(32), phone_number: sender }]);
       if (fn === "studio_sms_sender_account") {
         return ok([{ studio_id: studio.id, account_owner: rows.legacy ? "legacy" : "hone", account_sid: rows.legacy ? null : "AC" + "5".repeat(32),

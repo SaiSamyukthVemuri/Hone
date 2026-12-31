@@ -28,6 +28,7 @@ function bindingTag(input: Binding, key: string) {
   const { phoneE164, email, revision, sender, wording } = input;
   return mac(DOMAIN + "binding:" + JSON.stringify([
     phoneE164, email, revision, sender, wording.version, smsConsentWording(wording), wording.terms.href, wording.terms.label,
+    ...(wording.availability ? [wording.availability] : []),
   ]), key);
 }
 

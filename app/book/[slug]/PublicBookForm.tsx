@@ -206,6 +206,12 @@ export function PublicBookForm({
   const [notes, setNotes] = useState("");
   const [referralSource, setReferralSource] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
+  const smsOffer = smsConsentText ? JSON.stringify([slug, smsConsentShown(smsConsentText)]) : null;
+  const [previousSmsOffer, setPreviousSmsOffer] = useState(smsOffer);
+  if (smsOffer !== previousSmsOffer) {
+    setPreviousSmsOffer(smsOffer);
+    setSmsConsent(false);
+  }
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Confirmation | null>(null);

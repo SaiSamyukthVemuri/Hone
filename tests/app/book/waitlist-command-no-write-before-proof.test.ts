@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/sms/client-sms-scope", () => ({ readClientSmsScope: async () => "ordinary" }));
 import { appointmentSmsConsentText, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";

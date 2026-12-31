@@ -2,6 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_V2, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { readPersonalRenewal } from "@/lib/sms/personal-renewal";
+import { clientAppointmentText, readClientAvailability } from "@/lib/sms/client-sms-availability";
+import type { ClientSmsScope } from "@/lib/sms/client-sms-scope";
 import { isSmsDestinationInScope, isTextablePhone, normalizePhoneForSms } from "@/lib/sms/phone";
 import { smsWordingShown } from "@/lib/sms/shared-number-hold";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
@@ -14,7 +16,9 @@ export type RenewalOffer = { proof: string; lastFour: string; text: SmsConsentTe
 export type RenewalClient = TextClient & { email: string | null };
 export const RENEWAL_CLIENT_COLUMNS = `${TEXT_CLIENT_COLUMNS},email`;
 
-export async function readPortalSmsRenewal(admin: SupabaseClient, session: PortalSession, client: RenewalClient) {
+export async function readPortalSmsRenewal(
+  admin: SupabaseClient, session: PortalSession, client: RenewalClient, availability?: ClientSmsScope,
+) {
   const { studioId, clientId } = session;
   const phone = normalizePhoneForSms(client.phone);
   if (!phone || !isTextablePhone(phone) || !client.sms_consent_at || client.archived_at ||
@@ -32,11 +36,13 @@ export async function readPortalSmsRenewal(admin: SupabaseClient, session: Porta
   const wording = await smsWordingShown(admin, studioId, resolveStudioSmsName(admin, { id: studioId, name: studio.data.name }));
   const version = sender.account.owner === "hone" ? APPOINTMENT_SMS_CONSENT_VERSION : APPOINTMENT_SMS_CONSENT_VERSION_V2;
   if (!wording.offered || wording.consent.version !== version) return null;
+  const text = clientAppointmentText(wording.consent, availability ?? await readClientAvailability(admin, studioId));
+  if (!text) return null;
 
   const proof = hashToken(JSON.stringify([
     "portal-appointment-texts", session.id, studioId, clientId, phone, scope.email,
-    context.revision, sender.senderE164, wording.consent,
+    context.revision, sender.senderE164, text,
   ]));
-  const offer: RenewalOffer = { proof, lastFour: phone.slice(-4), text: wording.consent };
+  const offer: RenewalOffer = { proof, lastFour: phone.slice(-4), text };
   return { offer, scope: { ...scope, revision: context.revision } };
 }

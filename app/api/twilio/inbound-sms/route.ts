@@ -282,7 +282,7 @@ export async function POST(req: Request): Promise<Response> {
   const stop = { sender: to, phone: from, kind: "stop" as const, messageSid };
   const signed = await recordSignedSmsKeyword(admin, { ...stop, account });
   if (signed.result === "error") {
-    const incomplete = !signed.held;
+    const incomplete = signed.phoneHeld !== true;
     if (incomplete && account.owner === "hone") await noteUncheckedInbound(account.accountSid);
     logError("twilio_inbound_stop_record_failed", { messageSid, held: signed.held });
     try {
@@ -290,7 +290,7 @@ export async function POST(req: Request): Promise<Response> {
         severity: incomplete ? "critical" : "warning",
         event: "twilio_inbound_stop_record_failed",
         message: incomplete
-          ? "An inbound STOP could not be confirmed. Check the original MessageSid before any further texts."
+          ? "The hold on the original phone could not be confirmed. Verify the inbound STOP before any further texts."
           : "An inbound STOP is held. A verified retry must match the original number, sender and contacts.",
         route: "/api/twilio/inbound-sms",
         safeDetails: { twilio_message_sid: messageSid, held: signed.held },

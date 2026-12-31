@@ -65,6 +65,7 @@ import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
 import { smsConsentTextSeen, studioTextingName } from "@/lib/sms/shared-number-hold";
+import { matchingScopedText, readClientAvailability, smsAvailabilityStillCurrent } from "@/lib/sms/client-sms-availability";
 import { isTextablePhone, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
@@ -672,9 +673,11 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   };
 
   // Security: the client row says yes to texts only for the words the client saw.
-  const smsTextSeen = smsConsent
+  const availability = smsConsent ? await readClientAvailability(admin, studio.id) : "closed";
+  const smsTextSeen = availability === "ordinary"
     ? smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))
-    : null;
+    : availability === "closed" ? null
+    : matchingScopedText(availability, formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
   let resolvedClientId: string | null = null;
   const NO_CLIENT_RESOLVED = "__transport_failed__";
   let clientName: string;
@@ -710,6 +713,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           submittedDigits.length > 0 &&
           submittedDigits === storedDigits
         ) {
+          if (invitedCommand && !await smsAvailabilityStillCurrent(admin, studio.id, smsTextSeen)) return;
           const stamp = await stampPublicBookingConsent(admin, existingClient.id, new Date().toISOString());
           if (stamp.result === "error") {
             logInternalBookingError("public_booking_sms_consent_update_failed", {
@@ -1203,6 +1207,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   ) {
     const consentClientId = committedClientId;
     smsConsentSaved = await postCommit("public_booking_sms_consent_ledger_threw", false, async () => {
+      if (!await smsAvailabilityStillCurrent(admin, studio.id, smsTextSeen)) return false;
       const recorded = await recordSmsConsent(admin, {
         studioId: studio.id,
         clientId: consentClientId,

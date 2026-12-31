@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Client } from "pg";
+import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
+import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
@@ -20,6 +22,16 @@ const START = Date.parse("2031-09-16T10:00:00Z");
 const CHANNELS: Channel[] = ["email", "sms"];
 const slot = (c: Channel, k: Kind) => `${c === "sms" ? "sms_" : ""}${k}`;
 
+const destination = (channel: Channel) => channel === "sms" ? "+16045550171" : "reminders@harness.invalid";
+const bindConsent = async (clientId: string) => {
+  const result = await adminQuery(
+    `select public.record_sms_consent($1,$2,$3,array['appointment_reminders']::public.sms_consent_purpose[],
+      'Synthetic personal agreement to reminder texts','appointment_sms_consent_v4','practitioner_requested') as n`,
+    [B.studioId, clientId, destination("sms")],
+  );
+  expect(result.rows).toEqual([{ n: 1 }]);
+};
+
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -30,6 +42,7 @@ beforeEach(async () => {
   );
   await adminQuery("update public.clients set phone='+16045550171', email='reminders@harness.invalid' where id=$1", [B.clientId]);
   await adminQuery("update public.clients set sms_consent_at=now(), sms_consent_source='practitioner' where id=$1", [B.clientId]);
+  await bindConsent(B.clientId);
   await seedStudioWideOpenAllWeek(B.studioId);
   serviceId = (await adminQuery(
     `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
@@ -114,11 +127,21 @@ async function clients(n: number): Promise<Client[]> {
 }
 const closeAll = (cs: Client[]) => Promise.all(cs.map((c) => c.end().catch(() => undefined)));
 
-const destination = (channel: Channel) => channel === "sms" ? "+16045550171" : "reminders@harness.invalid";
 async function handoff(id: string, c: Channel, k: Kind, cl: Claim, q: Client | null = null, recipient = destination(c)) {
-  const sql = `select public.begin_appointment_reminder_handoff($1,$2,$3,$4,$5,$6,$7,$8,$9,'UTC',false) as ok`;
-  const digest = createHash("sha256").update(id + "\n" + recipient).digest("hex");
-  const args = [id, c, k, cl.generation, cl.claim_token, cl.starts_at, B.studioId, B.clientId, digest];
+  const digest = (value: string) => createHash("sha256").update(id + "\n" + value).digest("hex");
+  const args: unknown[] = [id, c, k, cl.generation, cl.claim_token, cl.starts_at, B.studioId, B.clientId, digest(recipient)];
+  let sms = "";
+  if (c === "sms") {
+    const ring = ledgerPhoneArgs(destination("sms"), {
+      SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }),
+      SMS_PHONE_HASH_ACTIVE_KEY: "k2",
+    });
+    if (!ring.ok) throw new Error("Missing synthetic keyring");
+    const sender = digest("+16045550170");
+    args.push(sender, sender, JSON.stringify(ring.args.p_phone_hashes), ring.args.p_key_ids);
+    sms = ",$10,$11,$12::jsonb,$13::text[]";
+  }
+  const sql = `select public.begin_appointment_reminder_handoff($1,$2,$3,$4,$5,$6,$7,$8,$9,'UTC',false${sms}) as ok`;
   const r = q ? await q.query(sql, args) : await adminQuery(sql, args);
   return r.rows[0].ok as boolean;
 }
@@ -490,6 +513,62 @@ describe.each(CHANNELS)("SMS-03 reminder generation (%s)", (channel) => {
 });
 
 describe("SMS-03 channel and interval isolation", () => {
+  it("retires the original client's permission on A to B to A while handoff waits, even with a consenting household member", async () => {
+    const a = await seedAppt();
+    const cl = await claim(a.id, "sms", "reminder_2h", START);
+    expect(cl.result).toBe("claimed");
+    const other = randomUUID();
+    await adminQuery(
+      `insert into public.clients(id,studio_id,name,phone,sms_consent_at,sms_consent_source)
+       values ($1,$2,'Synthetic second client',$3,now(),'public_booking')`,
+      [other, B.studioId, destination("sms")],
+    );
+    await bindConsent(other);
+    const versions = async () => (await adminQuery(
+      `select public.sms_client_consent_version($1,$2,'appointment_reminders',null,$3) as appointment,
+              public.sms_client_consent_version($1,$2,'appointment_reminders',$4,null) as other`,
+      [B.studioId, destination("sms"), a.id, other],
+    )).rows[0];
+    const v4 = "appointment_sms_consent_v4";
+    expect(await versions()).toEqual({ appointment: v4, other: v4 });
+    const [editor, worker] = await clients(2);
+    try {
+      await worker.query("set lock_timeout='8s'");
+      const pid = (await worker.query("select pg_backend_pid() as pid")).rows[0].pid;
+      await editor.query("begin");
+      await editor.query("select pg_advisory_xact_lock(hashtextextended('sms_keyword:' || $1::text,0))", [destination("sms")]);
+      const pending = handoff(a.id, "sms", "reminder_2h", cl, worker);
+      try {
+        let waiting = false;
+        for (let i = 0; i < 150; i++) {
+          const r = await editor.query("select pg_backend_pid()=any(pg_blocking_pids($1)) as waiting", [pid]);
+          if (r.rows[0].waiting) {
+            waiting = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect(waiting).toBe(true);
+        await editor.query("update public.clients set phone='+16045550172' where id=$1", [B.clientId]);
+        await editor.query("update public.clients set phone=$2 where id=$1", [B.clientId, destination("sms")]);
+        await editor.query("commit");
+      } catch (error) {
+        await editor.query("rollback");
+        throw error;
+      } finally {
+        expect(await pending).toBe(false);
+      }
+    } finally {
+      await closeAll([editor, worker]);
+    }
+    expect(await versions()).toEqual({ appointment: "", other: v4 });
+    expect(await evidence(a.id, "sms", "reminder_2h")).toEqual([{ state: "prepared", stamped: false }]);
+    expect(await handoff(a.id, "sms", "reminder_2h", cl)).toBe(false);
+    await bindConsent(B.clientId);
+    expect(await handoff(a.id, "sms", "reminder_2h", cl)).toBe(true);
+    expect(await handoff(a.id, "sms", "reminder_2h", cl)).toBe(false);
+  });
+
   it("email and SMS keep separate history, and the 2h reminder is separate from the 24h reminder", async () => {
     const a = await seedAppt();
     await record(a.id, "email", "reminder_24h", await claim(a.id, "email", "reminder_24h", START), true);

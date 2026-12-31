@@ -24,7 +24,7 @@ export default async function TextConsentPage({ params }: { params: Promise<{ to
               agreement under their current wording first. Nothing changes unless you tick the box and save; until then, appointment
               messages come by email.
             </p>
-            <TextConsentForm token={token} studioName={loaded.studioDisplayName} text={loaded.text} startHelps={!loaded.held} startNumber={startNumber} />
+            <TextConsentForm key={token} token={token} studioName={loaded.studioDisplayName} text={loaded.text} startHelps={!loaded.held} startNumber={startNumber} />
           </>
         ) : (
           <>

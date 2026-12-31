@@ -36,7 +36,8 @@ export function WaitlistTextsForm({
   ready,
 }: {
   token: string;
-  ready: { studioName: string; senderNumber: string; senderProof: string; lastFour: string } | null;
+  ready: { studioName: string; senderNumber: string; senderProof: string; lastFour: string; emailOnly?: false }
+    | { studioName: string; emailOnly: true } | null;
 }) {
   const [state, action, pending] = useActionState(submitWaitlistTextsAction.bind(null, token), initialState);
   const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
@@ -65,18 +66,18 @@ export function WaitlistTextsForm({
     );
   }
 
-  const { studioName, lastFour } = ready;
+  const { studioName } = ready;
   const submittingCode = state.step === "code";
-  const senderNumber = submittingCode ? state.senderNumber : ready.senderNumber;
-  const senderProof = submittingCode ? state.senderProof : ready.senderProof;
+  const senderNumber = submittingCode ? state.senderNumber : ready.emailOnly ? "" : ready.senderNumber;
+  const senderProof = submittingCode ? state.senderProof : ready.emailOnly ? "" : ready.senderProof;
   const error = message(state.error, studioName);
 
   return (
     <div className="flex flex-col gap-10">
-    <section data-testid="waitlist-texts-choice-texts" className="flex flex-col gap-4">
+    {!ready.emailOnly && <section data-testid="waitlist-texts-choice-texts" className="flex flex-col gap-4">
       <h2 className="text-[18px] font-semibold">Get texts</h2>
       <p className="text-[15px] leading-relaxed">{waitlistTextsStartStep(studioName, senderNumber)}</p>
-      <p className="text-[15px] leading-relaxed">If we can send a code, it will go to the number ending in {lastFour}. It is only for this check.</p>
+      <p className="text-[15px] leading-relaxed">If we can send a code, it will go to the number ending in {ready.lastFour}. It is only for this check.</p>
       <label className="flex items-start gap-3 text-[14px] leading-[1.5]">
         <input
           key={state.step}
@@ -145,7 +146,7 @@ export function WaitlistTextsForm({
           {waitlistSmsCodeRequestedMessage(senderNumber)}
         </p>
       )}
-    </section>
+    </section>}
     <section data-testid="waitlist-texts-choice-email" className="flex flex-col gap-4">
       <h2 className="text-[18px] font-semibold">Email only</h2>
       <p className="text-[15px] leading-relaxed">{waitlistEmailOnlyWording(studioName)}</p>

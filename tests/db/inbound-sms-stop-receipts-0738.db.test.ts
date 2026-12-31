@@ -46,7 +46,7 @@ async function signed(
       ...(opt.noKeys ? [null, null, null] : ring(to, opt))],
   );
   await q("reset role");
-  return reply.rows[0]!.r as { result: string; held?: number; clients?: number; prospects?: number };
+  return reply.rows[0]!.r as { result: string; held?: number; phone_held?: boolean; clients?: number; prospects?: number };
 }
 
 async function shared(q: UserQuery): Promise<Sender> {
@@ -139,7 +139,7 @@ describe("0738 · the signed STOP transaction", () => {
     const oldStart = sid();
     expect((await signed(q, sharedNumber, phone(), "stop", sid(), { active: "k2" })).result).toBe("recorded");
     expect(await signed(q, sharedNumber, from, "stop", message, { only: "k1" }))
-      .toEqual({ result: "held", held: 3, clients: 2, prospects: 1, assigned: true, audit_failed: false });
+      .toEqual({ result: "held", held: 3, phone_held: true, clients: 2, prospects: 1, assigned: true, audit_failed: false });
     expect(await state(q, message)).toEqual({ receipts: 0, events: 0, holds: 3, proofs: 3 });
     const stamps = await q(`select h.held_at::text as at, h.proof_key_id as kid,
       h.held_at=coalesce(c.sms_opted_out_at,w.sms_opted_out_at) as exact,
@@ -152,7 +152,10 @@ describe("0738 · the signed STOP transaction", () => {
     expect((await facts(q, other, from)).stamp).toBeNull();
     expect((await facts(q, b, from)).facts.keywords).toContainEqual(expect.objectContaining({ sender: null, stopStands: true }));
     expect((await signed(q, sharedNumber, from, "start", oldStart)).result).toBe("noop");
-    expect((await signed(q, sharedNumber, from, "hold", message)).held).toBe(3);
+    expect(await signed(q, sharedNumber, from, "hold", message))
+      .toMatchObject({ result: "held", held: 3, phone_held: true, clients: 0, prospects: 0 });
+    expect(await signed(q, sharedNumber, from, "hold", message, { active: "k2" }))
+      .toMatchObject({ result: "held", held: 3, phone_held: true, clients: 0, prospects: 0 });
     await refuse(q, () => q("select public.record_sms_keyword($1,$2,'stop',$3,$4::jsonb,$5,$6::text[])",
       [sharedNumber.sender, from, message, ...ring(from)]), "55000");
     await refuse(q, () => signed(q, sharedNumber, from, "stop", message, { only: "k2" }), "P0002");
@@ -222,7 +225,7 @@ describe("0738 · the signed STOP transaction", () => {
     const s = await shared(q);
     const message = sid();
     expect((await signed(q, s, phone(), "stop", sid(), { active: "k2" })).result).toBe("recorded");
-    expect(await signed(q, s, original, "stop", message, { only: "k1" })).toMatchObject({ result: "held", held: 1 });
+    expect(await signed(q, s, original, "stop", message, { only: "k1" })).toMatchObject({ result: "held", held: 1, phone_held: true });
     const blocked = expect.objectContaining({ sender: null, stopStands: true });
     const initial = await facts(q, current, original);
     expect(initial.facts.keywords).toEqual([blocked]);
@@ -245,6 +248,58 @@ describe("0738 · the signed STOP transaction", () => {
     expect((await facts(q, await client(q, unrelated), unrelated)).facts.keywords).toEqual([]);
     expect(await state(q, message)).toEqual({ receipts: 0, events: 0, holds: 1, proofs: 1 });
     await refuse(q, () => q(down), "55000");
+  }));
+
+  it.each(["key", "SID"])("reports a row-only hold without a %s, including when the contact moves", missing =>
+    inRolledBackTx(async (q) => {
+      const original = phone();
+      const changed = phone();
+      const id = await client(q, original);
+      const s = await shared(q);
+      const message = sid();
+      expect(await signed(q, s, original, "stop", missing === "SID" ? null : message, { noKeys: missing === "key" }))
+        .toMatchObject({ result: "held", held: 1, phone_held: false, clients: 1 });
+      expect((await q(`select message_sid, proof_key_id, proof_phone_digest, proof_digest
+        from public.sms_stop_holds where client_id=$1`, [id])).rows)
+        .toEqual([{ message_sid: null, proof_key_id: null, proof_phone_digest: null, proof_digest: null }]);
+      const before = await facts(q, id, original);
+      expect(before.stamp).toBeTruthy();
+      expect(before.facts.keywords).toContainEqual(expect.objectContaining({ sender: null, stopStands: true }));
+      await q("update public.clients set phone=$1 where id=$2", [changed, id]);
+      expect((await facts(q, id, changed)).facts.keywords).toContainEqual(expect.objectContaining({ sender: null, stopStands: true }));
+      const replacement = await client(q, original, second);
+      expect((await facts(q, replacement, original)).facts.keywords).toEqual([]);
+      expect((await signed(q, s, original, "stop", message)).result).toBe("recorded");
+      expect((await facts(q, replacement, original)).facts.keywords)
+        .toContainEqual(expect.objectContaining({ sender: s.sender, stopStands: true }));
+      expect((await facts(q, id, changed)).stamp).toEqual(before.stamp);
+    }));
+
+  it("requires recovery if a failed STOP has no matching subject, but can record the retry before a new contact exists", () =>
+    inRolledBackTx(async (q) => {
+      const s = await shared(q);
+      const from = phone();
+      const message = sid();
+      expect((await signed(q, s, phone(), "stop", sid(), { active: "k2" })).result).toBe("recorded");
+      expect(await signed(q, s, from, "stop", message, { only: "k1" }))
+        .toMatchObject({ result: "held", held: 0, phone_held: false, clients: 0, prospects: 0 });
+      expect(await state(q, message)).toEqual({ receipts: 0, events: 0, holds: 0, proofs: 0 });
+      expect(await signed(q, s, from, "stop", message)).toMatchObject({ result: "recorded", held: 0 });
+      expect((await facts(q, await client(q, from), from)).facts.keywords)
+        .toContainEqual(expect.objectContaining({ sender: s.sender, stopStands: true }));
+    }));
+
+  it("never reports erased evidence as phone coverage after the last subject leaves", () => inRolledBackTx(async (q) => {
+    const from = phone();
+    const s = await shared(q);
+    const id = await client(q, from);
+    const message = sid();
+    expect(await signed(q, s, from, "hold", message)).toMatchObject({ result: "held", held: 1, phone_held: true });
+    await q("delete from public.clients where id=$1", [id]);
+    expect(await state(q, message)).toEqual({ receipts: 0, events: 0, holds: 0, proofs: 0 });
+    expect(await signed(q, s, from, "hold", message)).toMatchObject({ result: "held", held: 0, phone_held: false });
+    expect((await signed(q, s, from, "stop", message)).result).toBe("recorded");
+    expect(await state(q, message)).toEqual({ receipts: 1, events: 1, holds: 0, proofs: 0 });
   }));
 
   it("checks each unresolved proof key even before the first hashed event and retires its key dependency only on exact repair", () => inRolledBackTx(async (q) => {

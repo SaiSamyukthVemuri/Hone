@@ -41,6 +41,16 @@ describe("reminder choices before 0466 is applied", () => {
     }), "s", "c")).toBeNull();
   });
 
+  it("distinguishes an explicit SMS preference from defaults without altering delivery choices", async () => {
+    expect(await loadReminderChoiceState(admin({ data: [], error: null }), "s", "c"))
+      .toEqual({ kind: "ok", choices: DEFAULTS, savedSms: [] });
+    const data = [
+      { reminder: "sms_2h", enabled: true }, { reminder: "sms_24h", enabled: false }, { reminder: "email_24h", enabled: true },
+    ];
+    expect(await loadReminderChoiceState(admin({ data, error: null }), "s", "c"))
+      .toEqual({ kind: "ok", choices: { ...DEFAULTS, sms_24h: false }, savedSms: ["sms_2h"] });
+  });
+
   it("applies saved opt-outs", async () => {
     expect(await loadReminderChoices(admin({ data: [{ reminder: "sms_2h", enabled: false }], error: null }), "s", "c"))
       .toEqual({ ...DEFAULTS, sms_2h: false });

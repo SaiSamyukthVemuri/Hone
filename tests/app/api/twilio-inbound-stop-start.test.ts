@@ -237,12 +237,12 @@ const FROM_E164 = "+16475551234";
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
 const FROM = "+16475551234";
 const TO = "+16045550100";
-const say = (Body: string, MessageSid = "SM1") =>
+const say = (Body: string, MessageSid: string | null = "SM1") =>
   POST(
     new Request("https://hone.care/api/twilio/inbound-sms", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
-      body: new URLSearchParams({ From: FROM, To: TO, Body, MessageSid }).toString(),
+      body: new URLSearchParams({ From: FROM, To: TO, Body, ...(MessageSid === null ? {} : { MessageSid }) }).toString(),
     }) as never,
   );
 beforeEach(() => {
@@ -1082,9 +1082,11 @@ describe("START reply (owner decision, 7 Dec 2026): it says exactly what the STA
 });
 
 describe("0738 signed keyword transaction", () => {
+  afterEach(() => void vi.unstubAllEnvs());
   const ok = (data: unknown) => ({ data, error: null });
-  const held = { result: "held", held: 3, clients: 1, prospects: 1, assigned: true, audit_failed: false };
-  const accepted = { ...held, result: "recorded", held: 0 };
+  const rowOnly = { result: "held", held: 3, clients: 1, prospects: 1, assigned: true, audit_failed: false };
+  const held = { ...rowOnly, phone_held: true };
+  const accepted = { ...rowOnly, result: "recorded", held: 0 };
   const noSeparateWrites = () => {
     expect(h.keywordArgs).toEqual([]);
     expect(h.holdArgs).toEqual([]);
@@ -1130,8 +1132,60 @@ describe("0738 signed keyword transaction", () => {
     expect(h.alerts).toContainEqual(expect.objectContaining({
       severity: "warning", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SM1", held: 3 },
     }));
+    expect(h.calls).not.toContain("rpc:note_unchecked_twilio_inbound");
     expect((await say("STOP")).status).toBe(200);
     expect(h.signedArgs[1]).toEqual(h.signedArgs[0]);
+    noSeparateWrites();
+  });
+  it.each([rowOnly, { ...rowOnly, phone_held: false }, { ...rowOnly, phone_held: "true" },
+    { ...held, held: 0, phone_held: false, clients: 0, prospects: 0 },
+    { ...held, held: 0, clients: 0, prospects: 0 }, { ...held, held: 1 }])(
+    "escalates an unverified, empty or inconsistent phone hold for commercial recovery (%#)", async result => {
+      h.signedReplies.push(ok(result));
+      const response = await say("Stop texting me");
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ ok: false });
+      expect(h.calls).toEqual(["rpc:record_signed_sms_keyword", "rpc:note_unchecked_twilio_inbound"]);
+      expect(h.alerts).toEqual([expect.objectContaining({
+        severity: "critical", event: "twilio_inbound_stop_record_failed",
+        safeDetails: { twilio_message_sid: "SM1", held: result.held },
+      })]);
+      noSeparateWrites();
+    },
+  );
+  it.each(["SID", "keyring", "invalid keyring"])("cannot confirm a phone hold without a usable %s even on a stale positive response", async missing => {
+    if (missing === "keyring") {
+      vi.stubEnv("SMS_PHONE_HASH_KEYS", undefined);
+      vi.stubEnv("SMS_PHONE_HASH_ACTIVE_KEY", undefined);
+    } else if (missing === "invalid keyring") {
+      vi.stubEnv("SMS_PHONE_HASH_KEYS", "{}");
+    }
+    h.signedReplies.push(ok(held));
+    const message = missing === "SID" ? null : "SM1";
+    expect((await say("STOP", message)).status).toBe(500);
+    expect(h.signedArgs[0]).toMatchObject(missing === "SID" ? { p_message_sid: null } : { p_phone_hashes: null });
+    expect(h.calls).toEqual(["rpc:record_signed_sms_keyword", "rpc:note_unchecked_twilio_inbound"]);
+    expect(h.alerts).toEqual([expect.objectContaining({
+      severity: "critical", safeDetails: { twilio_message_sid: message, held: 3 },
+    })]);
+    noSeparateWrites();
+  });
+  it("raises a critical alert for an unlinked shared STOP without requesting another account's recovery", async () => {
+    h.newAccount = false;
+    h.signedReplies.push(ok({ ...rowOnly, phone_held: false }));
+    expect((await say("REVOKE")).status).toBe(500);
+    expect(h.calls).toEqual(["rpc:record_signed_sms_keyword"]);
+    expect(h.alerts).toEqual([expect.objectContaining({ severity: "critical" })]);
+    expect(JSON.stringify(h.alerts)).not.toContain(FROM);
+    noSeparateWrites();
+  });
+  it("escalates an unlinked emergency hold despite an unavailable alert sink", async () => {
+    h.alertThrows = true;
+    h.signedReplies.push("disconnect", ok({ ...rowOnly, phone_held: false }));
+    expect((await say("STOP")).status).toBe(500);
+    expect(h.signedArgs.map(a => a.p_kind)).toEqual(["stop", "hold"]);
+    expect(h.calls).toEqual(["rpc:record_signed_sms_keyword", "rpc:record_signed_sms_keyword", "rpc:note_unchecked_twilio_inbound"]);
+    expect(h.alerts).toEqual([expect.objectContaining({ severity: "critical" })]);
     noSeparateWrites();
   });
   for (const [index, result] of ([ok(held), ok({ result: "duplicate" }), ok(null), "disconnect"] as const).entries()) {
@@ -1140,6 +1194,7 @@ describe("0738 signed keyword transaction", () => {
       expect((await say("STOP")).status).toBe(500);
       expect(h.signedArgs).toHaveLength(2);
       expect(h.signedArgs[1]).toEqual({ ...h.signedArgs[0], p_kind: "hold" });
+      expect(h.alerts).toEqual([expect.objectContaining({ severity: index === 0 ? "warning" : "critical" })]);
       noSeparateWrites();
     });
   }

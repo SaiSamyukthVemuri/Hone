@@ -135,20 +135,25 @@ type SignedInput = { phone: string; messageSid: string | null; account: TwilioAc
 );
 type SignedOutcome =
   | { result: "legacy" | "duplicate" | "ignored" | "restored" | "noop" }
-  | { result: "error"; held: number | null }
+  | { result: "error"; held: number | null; phoneHeld: boolean }
   | { result: "recorded"; assigned: boolean; clients: number; prospects: number; auditFailed: boolean };
 
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
-function signedOutcome(data: unknown, kind: SignedInput["kind"]): SignedOutcome {
-  const failed = { result: "error" as const, held: null };
+function signedOutcome(data: unknown, kind: SignedInput["kind"], canBindPhone: boolean): SignedOutcome {
+  const failed = { result: "error" as const, held: null, phoneHeld: false };
   if (!data || typeof data !== "object" || Array.isArray(data)) return failed;
   const row = data as Record<string, unknown>;
   if (row.result === "duplicate") return { result: "duplicate" };
   if (kind === "start") {
     return row.result === "restored" || row.result === "noop" || row.result === "ignored" ? { result: row.result } : failed;
   }
-  if (row.result === "held" && count(row.held)) return { result: "error", held: row.held };
+  if (row.result === "held" && count(row.held)) {
+    const phoneHeld = canBindPhone && row.phone_held === true && row.held > 0
+      && count(row.clients) && count(row.prospects) && row.clients + row.prospects <= row.held
+      && typeof row.assigned === "boolean" && typeof row.audit_failed === "boolean";
+    return { result: "error", held: row.held, phoneHeld };
+  }
   if (row.result !== "recorded" || row.held !== 0 || !count(row.clients) || !count(row.prospects)
     || typeof row.assigned !== "boolean" || typeof row.audit_failed !== "boolean") return failed;
   return { result: "recorded", assigned: row.assigned, clients: row.clients, prospects: row.prospects, auditFailed: row.audit_failed };
@@ -169,18 +174,19 @@ export async function recordSignedSmsKeyword(admin: SupabaseClient, input: Signe
     p_shared: receiver !== null && isSharedNumber(receiver),
     ...(mode.ok && mode.hashed ? mode.hashed : { p_phone_hashes: null, p_active_key_id: null, p_key_ids: null }),
   };
+  const canBindPhone = /^[A-Za-z0-9]{2,64}$/.test(input.messageSid ?? "") && Boolean(args.p_phone_hashes?.length);
   const write = await rpcAcrossStackSignatures(admin, "record_signed_sms_keyword", [args]);
-  if (write.ok) return signedOutcome(write.data, input.kind);
+  if (write.ok) return signedOutcome(write.data, input.kind, canBindPhone);
   if (write.notApplied) return { result: "legacy" };
   if (input.kind === "stop") {
     // Security: after a lost response this operation can only hold. A committed SID cannot be stamped again.
     const hold = await rpcAcrossStackSignatures(admin, "record_signed_sms_keyword", [{ ...args, p_kind: "hold" }]);
     if (hold.ok) {
-      const result = signedOutcome(hold.data, "stop");
+      const result = signedOutcome(hold.data, "stop", canBindPhone);
       if (result.result === "error") return result;
     }
   }
-  return { result: "error", held: null };
+  return { result: "error", held: null, phoneHeld: false };
 }
 
 export async function recordSmsConsent(

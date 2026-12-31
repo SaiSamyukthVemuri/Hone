@@ -77,6 +77,7 @@ import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { smsConsentTextSeen } from "@/lib/sms/shared-number-hold";
+import { matchingScopedText, readClientAvailability, smsAvailabilityStillCurrent } from "@/lib/sms/client-sms-availability";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
@@ -587,7 +588,12 @@ export async function bookAnotherAppointmentAction(
     const smsFingerprint = formData.get("sms_phone_fingerprint");
     // Security: consent counts only for a wording Hone shows; another version records nothing.
     if (smsFingerprint !== null) {
-      smsTextSeen = smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
+      const availability = await readClientAvailability(admin, studio.id);
+      if (availability === "ordinary") {
+        smsTextSeen = smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
+      } else if (availability !== "closed") {
+        smsTextSeen = matchingScopedText(availability, formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
+      }
     }
     if (smsFingerprint !== null && !smsTextSeen) {
       logRebookError("portal_rebook_sms_consent_version_mismatch", { studioId: studio.id });
@@ -881,6 +887,7 @@ export async function bookAnotherAppointmentAction(
     const agreedPhone = smsPhone;
     const agreedText = smsTextSeen;
     await postCommit("portal_rebook_sms_consent_ledger_threw", undefined, async () => {
+      if (!await smsAvailabilityStillCurrent(admin, studio.id, agreedText)) return;
       const recorded = await recordSmsConsent(admin, {
         studioId: studio.id,
         clientId,

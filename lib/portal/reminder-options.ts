@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { availabilityNote, readClientAvailability } from "@/lib/sms/client-sms-availability";
 import type { Choices } from "./reminder-preferences";
 import type { PortalSession } from "./session";
 import { readPortalSmsRenewal, RENEWAL_CLIENT_COLUMNS, type RenewalClient } from "./sms-renewal";
@@ -7,33 +8,38 @@ import { TEXT_CLIENT_COLUMNS, TEXT_NOTICES, textReminderNotice, type TextClient 
 
 export async function getReminderOptions(admin: SupabaseClient, studioId: string, clientId: string, session?: PortalSession) {
   if (session && (studioId !== session.studioId || clientId !== session.clientId)) return null;
-  const [studio, client, rebooking] = await Promise.all([
+  const [studio, client, rebooking, availability] = await Promise.all([
     admin.from("studios")
       .select("send_24h_reminders,send_2h_reminders,send_24h_sms_reminders,send_2h_sms_reminders")
       .eq("id", studioId).maybeSingle(),
     admin.from("clients").select(session ? RENEWAL_CLIENT_COLUMNS : TEXT_CLIENT_COLUMNS)
       .eq("studio_id", studioId).eq("id", clientId).is("archived_at", null).maybeSingle<TextClient | RenewalClient>(),
     studioSendsRebookingReminders(admin, studioId),
+    readClientAvailability(admin, studioId),
   ]);
   if (studio.error || !studio.data || client.error || !client.data) return null;
   const s = studio.data;
   const offered: Choices = {
     email_24h: s.send_24h_reminders === true,
     email_2h: s.send_2h_reminders === true,
-    sms_24h: s.send_24h_sms_reminders === true,
-    sms_2h: s.send_2h_sms_reminders === true,
+    sms_24h: s.send_24h_sms_reminders === true &&
+      (availability === "ordinary" || (typeof availability === "object" && availability.reminder_24h)),
+    sms_2h: s.send_2h_sms_reminders === true &&
+      (availability === "ordinary" || (typeof availability === "object" && availability.reminder_2h)),
     email_rebooking: rebooking,
   };
   const smsNotice = !offered.sms_24h && !offered.sms_2h
     ? "This studio does not currently offer text reminders."
     : await textReminderNotice(admin, client.data, { studioId, clientId });
   // Constraint: Renewal checks active STOPs under the client lock even when reminder switches are unavailable.
-  const renewal = session && "email" in client.data && smsNotice !== TEXT_NOTICES.unknown
-    ? await readPortalSmsRenewal(admin, session, client.data).then((current) => current?.offer ?? null).catch(() => null)
+  const renewal = availability !== "closed" && session && "email" in client.data && smsNotice !== TEXT_NOTICES.unknown
+    ? await readPortalSmsRenewal(admin, session, client.data, availability).then((current) => current?.offer ?? null).catch(() => null)
     : null;
   return {
     offered,
     renewal,
+    restricted: availability !== "ordinary",
+    availabilityNote: renewal ? null : availabilityNote(availability),
     smsNotice: renewal && smsNotice === TEXT_NOTICES.unverified
       ? "Reload after renewing to review your text reminders."
       : smsNotice,

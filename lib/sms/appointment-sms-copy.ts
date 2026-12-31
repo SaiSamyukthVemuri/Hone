@@ -58,7 +58,7 @@ export const APPOINTMENT_SMS_CONSENT_DISCLOSURE: ReadonlyArray<string> = [
   "Waitlist texts go only to people who also ask for them on the studio's waitlist.",
 ];
 
-export type SmsConsentText = { version: string; label: string; lines: ReadonlyArray<string>; terms: { href: string; label: string } };
+export type SmsConsentText = { version: string; label: string; lines: ReadonlyArray<string>; terms: { href: string; label: string }; availability?: string };
 
 export function appointmentSmsConsentText(studioName: string): SmsConsentText {
   return { version: APPOINTMENT_SMS_CONSENT_VERSION, label: appointmentSmsConsentLabel(studioName), lines: APPOINTMENT_SMS_CONSENT_DISCLOSURE, terms: { href: SMS_TERMS_PATH, label: "Text messaging terms" } };
@@ -66,7 +66,8 @@ export function appointmentSmsConsentText(studioName: string): SmsConsentText {
 
 // Security: the page sends back the sentence it showed, so a studio renamed since then is not taken as seen.
 export function smsConsentShown(text: SmsConsentText): string {
-  return `${text.version} ${text.label}`;
+  const shown = `${text.version} ${text.label}`;
+  return text.availability ? JSON.stringify([shown, text.availability]) : shown;
 }
 
 export function smsConsentWording(text: SmsConsentText): string {
