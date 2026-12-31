@@ -9,11 +9,7 @@ export function readHostedOnlySchema() {
   return JSON.parse(readFileSync(path.join(REPO_ROOT, HOSTED_ONLY_SCHEMA_PATH), "utf8"));
 }
 
-/**
- * Which supported history a database has. "repository" is every migration file and nothing else. "production" is every version the
- * canonical record declares hosted (including the ones without a repository file), plus any declared-pending versions already applied on
- * top, as in a release rehearsal. Anything else is refused by name: an unknown history has no expected schema.
- */
+// Constraint: an unknown migration history has no expected schema, so it is refused by name.
 export function classifyDatabaseHistory(applied, { repo, pending, withoutFile }) {
   const has = new Set(applied);
   const known = new Set([...repo, ...withoutFile]);
@@ -32,7 +28,6 @@ export function classifyDatabaseHistory(applied, { repo, pending, withoutFile })
   );
 }
 
-/** The public tables and functions a database with exactly these versions must have, read from the migration sources. */
 export function expectedSchema(applied, state = getMigrationState(), hostedOnly = readHostedOnlySchema()) {
   const withoutFile = state.hosted_without_repo_file.map((e) => e.version);
   const kind = classifyDatabaseHistory(applied, { repo: state.versions, pending: state.pending_migrations, withoutFile });
