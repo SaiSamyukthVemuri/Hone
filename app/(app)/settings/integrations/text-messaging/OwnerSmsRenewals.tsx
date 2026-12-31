@@ -65,7 +65,7 @@ export function OwnerSmsRenewals({ studioId }: { studioId: string }) {
                 <li key={client.id} data-renewal-status={client.status} className="flex flex-wrap items-center justify-between gap-x-4 py-1">
                   <PendingLink href={`/clients/${client.id}?tab=messages#text-consent`} prefetch={false}
                     className={cx("inline-flex min-h-11 min-w-0 items-center rounded font-medium underline underline-offset-4 [overflow-wrap:anywhere]", FOCUS_RING)}>
-                    {client.name}
+                    {client.displayName}
                   </PendingLink>
                   <span className="text-fg-muted">
                     {labels[client.status]}

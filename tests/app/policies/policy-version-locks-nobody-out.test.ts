@@ -4,7 +4,12 @@ import { appliesAfterNotice, existingAccountsDay, policyDates } from "@/lib/lega
 
 // The files that may name a saved policy version: the export's column list, the types, the owner's agreement and the notice. policy-acceptance.ts
 // asks the database which version it saves now, never which one an account has.
-const MAY_NAME = ["lib/commercial/agreement.ts", "lib/export/resource-registry.ts", "lib/legal/policy-acceptance.ts", "lib/legal/terms-notice-server.ts", "lib/types/database.ts"];
+// The two us-sms-pilot files name the version of the pilot's own agreement (0740), never the version saved with an account.
+const MAY_NAME = [
+  "app/(app)/settings/integrations/text-messaging/us-sms-pilot-actions.ts",
+  "lib/commercial/agreement.ts", "lib/export/resource-registry.ts", "lib/legal/policy-acceptance.ts", "lib/legal/terms-notice-server.ts",
+  "lib/sms/us-sms-pilot.ts", "lib/types/database.ts",
+];
 
 describe("a new version of the Terms", () => {
   const naming = (words: string) =>

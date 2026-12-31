@@ -158,7 +158,12 @@ function admin(studioRow: Record<string, unknown>) {
     practitioner: { display_name: "Synthetic Practitioner" },
   };
   const q = { eq: () => q, maybeSingle: async () => ({ data: row, error: null }) };
-  return { from: () => ({ select: () => q }) } as never;
+  // The database gives one slot for this update email (0736).
+  const rpc = async (name: string) =>
+    name === "claim_client_notice_email"
+      ? { data: { id: "00000000-0000-4000-8000-0000000000c1", recovery: false }, error: null }
+      : { data: null, error: null };
+  return { from: () => ({ select: () => q }), rpc } as never;
 }
 const studioRow = (fields: Record<string, unknown> = {}) => ({
   name: "Synthetic Studio",

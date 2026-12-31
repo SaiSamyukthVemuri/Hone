@@ -9,7 +9,7 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 type Status = "needed" | "current" | "renewed" | "unavailable";
 type RenewalRow = { client_id: string; status: Status; has_email: boolean };
 export type RenewalPage = {
-  clients: { id: string; name: string; status: Status; hasEmail: boolean }[];
+  clients: { id: string; displayName: string; status: Status; hasEmail: boolean }[];
   next: string | null;
 };
 
@@ -46,9 +46,9 @@ export async function readOwnerSmsRenewals(expectedStudioId: string, after: stri
     const byId = new Map(names.data.map((client) => [client.id, clientDisplayName(client)]));
     const clients: RenewalPage["clients"] = [];
     for (const row of page) {
-      const name = byId.get(row.client_id);
-      if (!name) return null;
-      clients.push({ id: row.client_id, name, status: row.status, hasEmail: row.has_email });
+      const displayName = byId.get(row.client_id);
+      if (!displayName) return null;
+      clients.push({ id: row.client_id, displayName, status: row.status, hasEmail: row.has_email });
     }
     return { clients, next: rows.length > PAGE_SIZE ? ids[PAGE_SIZE - 1] : null };
   } catch {

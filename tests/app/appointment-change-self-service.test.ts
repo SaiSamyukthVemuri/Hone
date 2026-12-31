@@ -14,7 +14,7 @@ const f = vi.hoisted(() => ({
   current: vi.fn(), filter: vi.fn(), clear: vi.fn(), reminder: vi.fn(), refresh: vi.fn(), loadChoices: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: f.refresh }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: f.actor }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: f.actor, requirePractitionerWithStudio: f.actor }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: f.ownerRpc }) }));
 vi.mock("@/app/(app)/settings/integrations/text-messaging/text-setting-permission", () => ({ canEnableTextSetting: f.allowed }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: f.session }));

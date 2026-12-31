@@ -177,7 +177,7 @@ export async function deliverInvitation(args: {
       textsReconsentUrl = null;
     }
     const result = await sendWaitlistInvitationEmail({
-      noticeAdmin: createAdminClient(),
+      notice: { admin: createAdminClient(), purpose: "waitlist_invitation" },
       studio: args.studio,
       invitationId: args.invitationId,
       recipientEmail: args.recipientEmail,

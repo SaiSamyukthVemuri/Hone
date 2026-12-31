@@ -135,8 +135,10 @@ async function attempt(
 
 export { attempt as sendOnceWithIdempotencyKey };
 
+export type WaitlistNotice = { admin: SupabaseClient; purpose: "waitlist_join_acknowledgement" | "waitlist_invitation" };
+
 export async function sendWaitlistEmailIdempotent(args: {
-  notice?: { admin: SupabaseClient; purpose: "waitlist_join_acknowledgement" | "waitlist_invitation" };
+  notice?: WaitlistNotice;
   namespace: WaitlistKeyNamespace;
   studioId: string;
   eventScope?: string | null;
@@ -155,7 +157,8 @@ export async function sendWaitlistEmailIdempotent(args: {
       : ((getResendTransport() ??
           (resend as unknown)) as IdempotentEmailTransport | null);
 
-  if (!transport && !args.notice) return localRefusal("not_configured");
+  const unconfigured = localRefusal("not_configured");
+  if (!transport && !args.notice) return unconfigured;
   if (!args.to || !args.to.includes("@")) {
     return localRefusal("invalid_recipient");
   }
@@ -166,7 +169,8 @@ export async function sendWaitlistEmailIdempotent(args: {
     typeof args.eventScope === "string" && args.eventScope.length > 0
       ? args.eventScope
       : null;
-  if ((args.payloadCarriesSecret || args.eventOnlyKey) && !eventScopeValue) {
+  const needsScope = args.payloadCarriesSecret || args.eventOnlyKey || args.notice;
+  if ((needsScope && !eventScopeValue) || (args.notice && args.namespace !== "client")) {
     return localRefusal("missing_event_scope");
   }
 
@@ -194,7 +198,7 @@ export async function sendWaitlistEmailIdempotent(args: {
       );
 
   const handoff = async (): Promise<WaitlistSendOutcome> => {
-    if (!transport) return localRefusal("not_configured");
+    if (!transport) return unconfigured;
     const first = await attempt(transport, payload, idempotencyKey, !!args.notice);
     if (first.status !== "ambiguous" || first.reason === "provider_unknown") return first;
     const second = await attempt(transport, payload, idempotencyKey);
@@ -202,9 +206,8 @@ export async function sendWaitlistEmailIdempotent(args: {
     return { status: "ambiguous", reason: first.reason };
   };
   if (!args.notice) return handoff();
-  if (!eventScopeValue || args.namespace !== "client") return localRefusal("missing_event_scope");
   const { sendWaitlistNotice } = await import("./client-notice");
   return sendWaitlistNotice(args.notice.admin, {
-    studioId: args.studioId, subjectId: eventScopeValue, purpose: args.notice.purpose,
+    studioId: args.studioId, subjectId: eventScopeValue as string, purpose: args.notice.purpose,
   }, payload.to, handoff);
 }
