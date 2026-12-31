@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SharedTextingState } from "@/lib/sms/shared-texting";
 
 const m = vi.hoisted(() => ({
-  us: vi.fn(), canada: vi.fn(), appointmentChanges: vi.fn(), pilot: vi.fn(),
+  us: vi.fn(), canada: vi.fn(), appointmentChanges: vi.fn(), pilot: vi.fn(), switches: vi.fn(),
   country: vi.fn(), smsCountry: vi.fn(), sender: vi.fn(), resolved: vi.fn(), pause: vi.fn(), listed: vi.fn(), own: vi.fn(), reading: vi.fn(),
   recovery: vi.fn(), identity: vi.fn(), subscription: vi.fn(), shared: vi.fn(), profile: vi.fn(), reminders: vi.fn(), createdAt: vi.fn(),
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
     practitioner: { role: "owner", active: true, studio_id: "11111111-1111-4111-8111-111111111111", user_id: "22222222-2222-4222-8222-222222222222", email: "private@owner.example", phone: "+16045550999" },
-    studio: { id: "11111111-1111-4111-8111-111111111111", name: "Maple Studio", timezone: "America/Toronto", created_at: m.createdAt(), postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
+    studio: { id: "11111111-1111-4111-8111-111111111111", name: "Maple Studio", timezone: "America/Toronto", created_at: m.createdAt(), postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true, ...m.switches() },
   }),
 }));
 vi.mock("@/lib/sms/canadian-enrollment", () => ({ readCanadianEnrollment: m.canada }));
@@ -314,6 +314,58 @@ describe("managed texting access", () => {
     state: "offered", grant_id: revision, expires_at: new Date(Date.now() + 86_400_000).toISOString(),
     terms_version: "us_sms_pilot_v1", max_parts: 117, confirmations: false, reminder_24h: false, reminder_2h: false,
   });
+  function reviewing(choices: number, saved = 7) {
+    inCountry("US");
+    m.us.mockResolvedValue("sponsored");
+    m.identity.mockResolvedValue({ displayName: "Spruce", helpContact: "private@support.example" });
+    m.switches.mockReturnValue({
+      send_confirmation_sms: !!(saved & 1), send_24h_sms_reminders: !!(saved & 2),
+      send_2h_sms_reminders: !!(saved & 4), send_waitlist_invitation_sms: true,
+    });
+    m.pilot.mockResolvedValue({ data: {
+      ...grant(), state: "accepted", confirmations: !!(choices & 1),
+      reminder_24h: !!(choices & 2), reminder_2h: !!(choices & 4),
+    }, error: null });
+    ownNumber("awaiting_verification", "not_filed", "+18445550123");
+  }
+
+  it.each([
+    [1, "booking confirmations"], [2, "24-hour reminders"], [3, "booking confirmations and 24-hour reminders"],
+    [4, "2-hour reminders"], [5, "booking confirmations and 2-hour reminders"], [6, "24-hour reminders and 2-hour reminders"],
+    [7, "booking confirmations, 24-hour reminders, and 2-hour reminders"],
+  ] as const)("shows the exact optional consent for receipt %s before filing, without a real opt-in", async (mask, purpose) => {
+    reviewing(mask);
+    const html = await render();
+    const preview = html.split('data-testid="pilot-consent-preview"')[1]!.split("</details>")[0]!;
+    expect(preview).toContain(`This studio currently offers only ${purpose} by text.`);
+    expect(preview).toContain("Changes, cancellations and waitlist texts aren’t included.");
+    expect(preview).toContain(`I agree to receive only ${purpose} by text from Spruce through Hone.`);
+    expect(preview).toContain("Reply STOP to opt out or HELP for help.");
+    expect(preview).toContain("Consent is optional and is not required to book.");
+    expect(preview).toContain('href="/sms-terms"');
+    expect(preview).toContain('href="/privacy#appointment-text-messages"');
+    expect(preview).toMatch(/<input [^>]*disabled/);
+    expect(preview).not.toMatch(/checked=|name=|<form|<button|Maple|@|[0-9]{10}/);
+    expect(html).toContain('data-testid="toll-free-verification"');
+    expect(m.reminders.mock.calls.map(([fn]) => fn)).not.toContain("client_sms_scope");
+  });
+
+  it("narrows the preview to the saved settings and excludes unreadable or unrelated arrangements", async () => {
+    reviewing(5, 6);
+    expect(await render()).toContain("I agree to receive only 2-hour reminders by text from Spruce through Hone.");
+    reviewing(5, 2);
+    expect(await render()).not.toContain("pilot-consent-preview");
+    reviewing(1);
+    m.identity.mockResolvedValueOnce(null).mockResolvedValueOnce({ displayName: "Bad\nname", helpContact: "unusable" });
+    for (let i = 0; i < 2; i++) expect(await render()).not.toContain("pilot-consent-preview");
+    m.us.mockResolvedValueOnce("paid").mockResolvedValueOnce("billing_review");
+    for (let i = 0; i < 2; i++) expect(await render()).not.toContain("pilot-consent-preview");
+    m.pilot.mockResolvedValueOnce({ data: grant(), error: null }).mockResolvedValueOnce({ data: null, error: "held" });
+    for (let i = 0; i < 2; i++) expect(await render()).not.toContain("pilot-consent-preview");
+    inCountry("CA");
+    expect(await render()).not.toContain("pilot-consent-preview");
+  });
+
   it("discards a stale setup preference read for a limited grant while retaining ordinary sponsored choices", async () => {
     inCountry("US");
     m.us.mockResolvedValue("sponsored");

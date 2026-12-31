@@ -192,6 +192,31 @@ describe("US appointment text sponsorship", () => {
     expect(m.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("removes the read-only example on withdrawal or expiry before the next page refresh", async () => {
+    vi.useFakeTimers();
+    try {
+      const current: PilotReceipt = { ...initial, state: "accepted", choices: {
+        confirmations: false, reminder_24h: true, reminder_2h: false,
+      }, expiresAt: new Date(Date.now() + 1_000).toISOString() };
+      const preview = { label: "Only a preview", version: "appointment_sms_pilot_v1_2",
+        lines: ["No action taken"], terms: { href: "/sms-terms", label: "Text messaging terms" } };
+      await act(async () => root.render(createElement(UsSmsPilot, { initial: current, canAccept: false, preview })));
+      const example = () => host.querySelector<HTMLInputElement>("details input");
+      expect(example()?.disabled).toBe(true);
+      expect(example()?.checked).toBe(false);
+      await act(async () => button("End sponsorship").click());
+      expect(example()).toBeNull();
+      await act(async () => button("Go back").click());
+      expect(example()?.disabled).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(1_000); });
+      expect(example()).toBeNull();
+      expect(host.textContent).not.toContain("Only a preview");
+      expect(m.rpc).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("removes the decision controls at expiry even when the owner leaves the offer open", async () => {
     vi.useFakeTimers();
     try {

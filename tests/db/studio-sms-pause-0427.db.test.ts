@@ -799,13 +799,18 @@ describe("owner decision, 11 Dec 2026: a STOP carries over when a studio moves f
       const key = [appointment, channel, kind, claim.generation, claim.claim_token, claim.starts_at];
       if (outcome !== "prepared") {
         const senderDigest = "encode(sha256(convert_to($1::uuid::text||chr(10)||$10::text,'UTF8')),'hex')";
-        const sms = channel === "sms" ? `,${senderDigest},${senderDigest},null,null` : "";
-        const dispatched = await q(
-          `select public.begin_appointment_reminder_handoff($1,$2,$3,$4,$5,$6,$7,$8,
-             encode(sha256(convert_to($1::uuid::text||chr(10)||$9::text,'UTF8')),'hex'),'UTC',false${sms}) as ok`,
-          [...key, C.studioId, C.clientId, ...(channel === "sms" ? [phone, sh] : [email])],
-        );
-        expect(dispatched.rows[0]!.ok).toBe(true);
+        const dispatch = async (prefix: "" | "listed:") => {
+          const sms = channel === "sms" ? `,'${prefix}' || ${senderDigest},${senderDigest},null,null` : "";
+          const dispatched = await q(
+            `select public.begin_appointment_reminder_handoff($1,$2,$3,$4,$5,$6,$7,$8,
+               encode(sha256(convert_to($1::uuid::text||chr(10)||$9::text,'UTF8')),'hex'),'UTC',false${sms}) as ok`,
+            [...key, C.studioId, C.clientId, ...(channel === "sms" ? [phone, sh] : [email])],
+          );
+          return dispatched.rows[0]!.ok;
+        };
+        // A shared sender is not an approved dedicated sender, even with an identical number.
+        if (channel === "sms") expect(await dispatch("")).toBe(false);
+        expect(await dispatch(channel === "sms" ? "listed:" : "")).toBe(true);
         if (outcome !== "pending") {
           const saved = await q("select public.record_appointment_reminder_v2($1,$2,$3,$4,$5,$6,$7,$8,true) as result",
             [...key, outcome === "accepted", outcome === "unknown"]);

@@ -1,8 +1,17 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterAll, describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { enrollCanadianTexting, readCanadianEnrollment } from "@/lib/sms/canadian-enrollment";
+import { CANADIAN_ENROLLMENT } from "@/lib/sms/canadian-enrollment-copy";
+import { recordedConsent } from "@/lib/sms/setup-consent";
+import { resolveStudioSmsSender, smsDestinationScope } from "@/lib/sms/studio-sender";
+import { OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { asRole, closePool, type UserQuery } from "./helpers/harness";
-import { inRolledBackTx } from "./helpers/deploy-first";
+import { inRolledBackTx, rpcOver } from "./helpers/deploy-first";
+
+vi.unmock("@/lib/sms/studio-allowlist");
+vi.unmock("@/lib/sms/studio-country");
 
 const UP = readFileSync("supabase/migrations/0732_us_texting_entitlement.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0732_us_texting_entitlement.down.sql", "utf8");
@@ -56,9 +65,9 @@ async function pay(q: UserQuery, s: Studio): Promise<string> {
   return id;
 }
 
-async function payStudios(q: UserQuery, ids: string[]) {
-  await q(`select public.claim_hone_studio_plan(p.user_id,p.studio_id,'studio',gen_random_uuid(),'Test owner','US')
-    from public.practitioners p where p.studio_id=any($1::uuid[]) and p.role='owner'`, [ids]);
+async function payStudios(q: UserQuery, ids: string[], country: "US" | "CA" = "US") {
+  await q(`select public.claim_hone_studio_plan(p.user_id,p.studio_id,'studio',gen_random_uuid(),'Test owner',$2)
+    from public.practitioners p where p.studio_id=any($1::uuid[]) and p.role='owner'`, [ids, country]);
   const paid = await q(`select public.apply_hone_billing_invoice('evt_'||a.id::text, a.id, a.user_id, 'studio',
     'cus_'||a.id::text, 'sub_'||a.id::text, 'in_'||a.id::text, 'initial_paid', now())
     from public.hone_signup_attempts a where a.target_studio_id=any($1::uuid[]) and a.state='open'`, [ids]);
@@ -132,6 +141,177 @@ async function approve(q: UserQuery, s: Studio, c: NumberClaim, expected = "acti
   expect((await q("select public.activate_verified_studio_sms_sender($1,$2,$3) as r", [s.id, c.sender, c.number])).rows)
     .toEqual([{ r: expected }]);
 }
+
+const ids = (group: Studio[]) => group.map((s) => s.id);
+const owners = (group: Studio[]) => group.map((s) => s.owner);
+const otherOwners = (group: Studio[]) => owners([...group.slice(1), group[0]!]);
+
+// Constraint: use the same transaction for the resolver's one table read and every RPC.
+function fleetAdmin(q: UserQuery): SupabaseClient {
+  return {
+    ...rpcOver(q),
+    from(table: string) {
+      expect(table).toBe("studio_payment_jurisdictions");
+      return { select: () => ({ eq: (key: string, id: string) => ({
+        async maybeSingle() {
+          expect(key).toBe("studio_id");
+          const { rows } = await q(`select payment_country, payment_currency
+            from public.studio_payment_jurisdictions where studio_id=$1`, [id]);
+          return { data: rows[0] ?? null, error: null };
+        },
+      }) }) };
+    },
+  } as unknown as SupabaseClient;
+}
+
+async function checkCanadianFleet(q: UserQuery, listed: Studio, metered: Studio[], us: Studio[]) {
+  const admin = fleetAdmin(q);
+  const version = CANADIAN_ENROLLMENT.version;
+  const words = [...CANADIAN_ENROLLMENT.lines, CANADIAN_ENROLLMENT.agreement].join(" ");
+  const revision = (await q("select enrollment_revision from public.shared_texting_switch")).rows[0]!.enrollment_revision as string;
+  const enroll = async (group: Studio[], actors = owners(group)) => (await q(`with answers as materialized (
+      select public.enroll_canadian_texting(s.id,s.actor,$3,$4,$5) as answer
+      from unnest($1::uuid[],$2::uuid[]) s(id,actor))
+    select answer,count(*)::int as n from answers group by answer`, [ids(group), actors, revision, version, words])).rows;
+  expect(await enroll(us)).toEqual([{ answer: "not_canadian", n: 20 }]);
+  expect(await enroll(metered, otherOwners(metered))).toEqual([{ answer: "not_owner", n: 79 }]);
+
+  const env = { HONE_SMS_STUDIO_ALLOWLIST: listed.id, HONE_SMS_SHARED_SENDER_COUNTRIES: "CA,US", TWILIO_FROM_NUMBER: "+14165550196" };
+  const first = metered[0]!;
+  vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", listed.id);
+  try {
+    expect(await readCanadianEnrollment(admin, listed.id)).toBeNull();
+    expect(await enrollCanadianTexting(admin, { studioId: listed.id, ownerUserId: listed.owner, revision, version })).toBe("invalid_input");
+    expect(await readCanadianEnrollment(admin, first.id)).toEqual({ mode: "general", state: "off", revision });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(await enroll(metered)).toEqual([{ answer: "turned_on", n: 79 }]);
+  expect(await enroll(metered)).toEqual([{ answer: "on", n: 79 }]);
+  const agreements = await q(`select studio_id, agreed_by, version, words from public.studio_shared_texting_agreements
+    where studio_id=any($1::uuid[]) order by studio_id`, [ids([listed, ...metered, ...us])]);
+  expect(agreements.rows).toEqual(metered.map((s) => ({ studio_id: s.id, agreed_by: s.owner, version, words }))
+    .sort((a, b) => a.studio_id.localeCompare(b.studio_id)));
+
+  for (const studio of [listed, first]) {
+    const sender = await resolveStudioSmsSender(admin, studio.id, env);
+    if (!sender.ok) throw new Error("Canadian shared sender unavailable");
+    expect(sender).toEqual({
+      source: "shared", ok: true, senderE164: env.TWILIO_FROM_NUMBER, messagingServiceSid: null,
+      account: studio === listed ? { owner: "legacy" } : { owner: "legacy", countedStudio: studio.id },
+    });
+    expect(smsDestinationScope(sender, env)).toEqual(new Set(["CA"]));
+  }
+  expect(await resolveStudioSmsSender(admin, us[0]!.id, { ...env, HONE_SMS_STUDIO_ALLOWLIST: us[0]!.id }))
+    .toEqual({ ok: false, reason: "no_active_sender" });
+
+  // Constraint: a refused part consumes no allowance for either studio.
+  const parts = async (group: Studio[], n: number) => (await q(`select r.decision,count(*)::int as n
+    from unnest($1::uuid[]) s(id) cross join lateral public.reserve_shared_texts(s.id,$2) r
+    group by r.decision`, [ids(group), n])).rows;
+  expect(await parts([listed, ...us], 1)).toEqual([{ decision: "not_on", n: 21 }]);
+  expect(await parts(metered, 1)).toEqual([{ decision: "open", n: 79 }]);
+  expect(await parts([first], 499)).toEqual([{ decision: "open", n: 1 }]);
+  expect(await parts([first], 1)).toEqual([{ decision: "studio_day", n: 1 }]);
+  expect(await parts([metered[1]!], 1)).toEqual([{ decision: "open", n: 1 }]);
+  const balances = await q(`select studio_id, parts from public.studio_shared_texting_days
+    where studio_id=any($1::uuid[]) order by studio_id`, [ids([listed, ...metered, ...us])]);
+  expect(balances.rows).toEqual(metered.map((s, i) => ({ studio_id: s.id, parts: i === 0 ? 500 : i === 1 ? 2 : 1 }))
+    .sort((a, b) => a.studio_id.localeCompare(b.studio_id)));
+}
+
+async function checkUsFleet(q: UserQuery, us: Studio[]) {
+  const consent = recordedConsent("toll_free");
+  const accept = async (actors: string[]) => (await q(`select r.result,count(*)::int as n
+    from unnest($1::uuid[],$2::uuid[]) s(id,actor)
+    cross join lateral public.record_studio_sms_sender_owner_consent(
+      s.id,s.actor,$3,$4,$5,true,true,'select','Synthetic studio','help@harness.local') r
+    group by r.result`, [ids(us), actors, consent.version, consent.second, consent.clientsOptIn])).rows;
+  expect(await read(q, us[0]!, "setup", us[1]!.owner)).toBe("not_owner");
+  expect(await accept(otherOwners(us))).toEqual([{ result: "not_owner", n: 20 }]);
+  expect(await accept(owners(us))).toEqual([{ result: "recorded", n: 20 }]);
+  const receipts = await q(`select studio_id, owner_user_id, consent_version, text_test_text, text_clients_opt_in
+    from public.studio_sms_sender_owner_consents where studio_id=any($1::uuid[]) order by studio_id`, [ids(us)]);
+  expect(receipts.rows).toEqual(us.map((s) => ({
+    studio_id: s.id, owner_user_id: s.owner, consent_version: consent.version,
+    text_test_text: consent.second, text_clients_opt_in: consent.clientsOptIn,
+  })).sort((a, b) => a.studio_id.localeCompare(b.studio_id)));
+
+  const phones = await q(`select candidate from (
+      select '+18335550' || suffix::text as candidate from generate_series(100,199) suffix
+    ) pool where not exists (select 1 from public.studio_sms_senders s
+      where pool.candidate in (s.phone_number, s.claimed_phone_number))
+    order by candidate limit 6`);
+  expect(phones.rows).toHaveLength(6);
+  // Constraint: stop at the first refusal. Pending permissions stay unfulfilled.
+  for (const [i, studio] of us.slice(0, 6).entries()) {
+    const c = await claim(q, studio, phones.rows[i]!.candidate as string);
+    expect(await purchase(q, studio, c, false)).toBe(i < 5 ? "allowed" : "day_limit");
+    if (i === 0) expect(await purchase(q, studio, c, false)).toBe("reconcile");
+    expect(await reserve(q, c)).toBe("not_on");
+    expect(await confirmationStillPermitted(q, c)).toBe(false);
+  }
+  expect((await q(`select b.studio_id,o.outcome from public.studio_number_purchases b
+    left join public.us_texting_number_orders o using (claim_key)
+    where b.studio_id=any($1::uuid[]) order by b.studio_id`, [ids(us)])).rows)
+    .toEqual(ids(us.slice(0, 5)).sort().map((studio_id) => ({ studio_id, outcome: "pending" })));
+  expect((await q(`select public.us_texting_entitlement(s.id,'filing',s.actor) as filing,
+      public.us_texting_entitlement(s.id,'send',null) as delivery,count(*)::int as n
+    from unnest($1::uuid[],$2::uuid[]) s(id,actor) group by 1,2`, [ids(us), owners(us)])).rows)
+    .toEqual([{ filing: "out_of_scope", delivery: "out_of_scope", n: 20 }]);
+}
+
+describe("0732 and 0733 under the default limits", () => {
+  it("isolates 80 Canadian and 20 US paid studios without activating a new sender or changing switches", () => inRolledBackTx(async (q) => {
+    const limits = async () => (await q(`select numbers_per_day,numbers_held,studio_day_parts
+      from public.texting_limit_settings for update`)).rows;
+    const defaults = [{ numbers_per_day: 5, numbers_held: 25, studio_day_parts: 500 }];
+    expect(await limits()).toEqual(defaults);
+    await decide(q, 0, "all");
+    await decide(q, 1, "provision_all");
+    const operator = randomUUID();
+    for (const mode of ["controlled", "general"]) {
+      const { rows } = await q(`select public.configure_canadian_enrollment($1,'{}'::uuid[],enrollment_revision,$2) as revision
+        from public.shared_texting_switch`, [mode, operator]);
+      expect(rows).toEqual([{ revision: expect.any(String) }]);
+    }
+    const wasOpen = (await q("select is_open from public.shared_texting_switch")).rows[0]!.is_open;
+    expect((await q(OPEN_CANADA_SQL)).rows).toEqual([{ result: wasOpen ? "unchanged" : "opened" }]);
+    const canada = await studios(q, 80, "CA");
+    const us = await studios(q, 20);
+    const all = [...canada, ...us];
+    expect(new Set(ids(all)).size).toBe(100);
+    expect(new Set(owners(all)).size).toBe(100);
+    await payStudios(q, ids(canada), "CA");
+    await payStudios(q, ids(us));
+    const paid = await q(`select a.payment_country, public.us_texting_entitlement(s.id,'setup',s.actor) as setup,
+        count(distinct s.id)::int as n from unnest($1::uuid[],$2::uuid[]) s(id,actor)
+      join public.hone_signup_attempts a on a.target_studio_id=s.id and a.user_id=s.actor
+      where a.state='paid' and public.studio_has_running_plan(s.id) group by 1,2 order by 1`, [ids(all), owners(all)]);
+    expect(paid.rows).toEqual([
+      { payment_country: "CA", setup: "not_us", n: 80 },
+      { payment_country: "US", setup: "paid", n: 20 },
+    ]);
+
+    // Constraint: each actor set includes an active practitioner who owns another studio.
+    const staff = await q(`insert into public.practitioners (id,studio_id,user_id,display_name,email,role,active)
+      select gen_random_uuid(),s.id,u.id,'Synthetic staff',u.email,'practitioner',true
+      from unnest($1::uuid[],$2::uuid[]) s(id,actor) join auth.users u on u.id=s.actor`,
+    [[canada[1]!.id, us[0]!.id], [canada[2]!.owner, us[1]!.owner]]);
+    expect(staff.rowCount).toBe(2);
+    const switches = async () => (await q(`select id,send_confirmation_sms,send_24h_sms_reminders,
+      send_2h_sms_reminders,send_waitlist_invitation_sms from public.studios where id=any($1::uuid[]) order by id`, [ids(all)])).rows;
+    const before = await switches();
+    expect(before).toHaveLength(100);
+    await checkCanadianFleet(q, canada[0]!, canada.slice(1), us);
+    await checkUsFleet(q, us);
+    expect(await switches()).toEqual(before);
+    expect(await limits()).toEqual(defaults);
+    expect((await q(`select status,phone_number_sid,count(*)::int as n from public.studio_sms_senders
+      where studio_id=any($1::uuid[]) group by 1,2`, [ids(all)])).rows)
+      .toEqual([{ status: "provisioning", phone_number_sid: null, n: 6 }]);
+  }), 30000);
+});
 
 describe("0732 US enrollment and payment are separate decisions", () => {
   it("uses explicit legacy only before the first decision, then one, many, or all eligible studios", () => inRolledBackTx(async (q) => {

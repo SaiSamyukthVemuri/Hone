@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import type { SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
@@ -16,7 +18,11 @@ const headings = {
   revoked: "US text sponsorship ended",
 };
 
-export function UsSmsPilot({ initial, canAccept }: { initial: PilotReceipt; canAccept: boolean }) {
+export function UsSmsPilot({ initial, canAccept, preview }: {
+  initial: PilotReceipt;
+  canAccept: boolean;
+  preview?: SmsConsentText | null;
+}) {
   const started = useStarted();
   const router = useRouter();
   const busy = useRef(false);
@@ -90,6 +96,16 @@ export function UsSmsPilot({ initial, canAccept }: { initial: PilotReceipt; canA
           className={cx("inline-flex min-h-11 items-center rounded underline", FOCUS_RING)}>SMS Terms</a>
         {" "}updated {US_SMS_PILOT.termsUpdated}
       </p>
+      {state === "accepted" && !ending && !error && preview && (
+        <details data-testid="pilot-consent-preview">
+          <summary className={cx("min-h-11 cursor-pointer rounded py-3 font-medium", FOCUS_RING)}>Preview client consent</summary>
+          <p className="mb-3 text-fg-muted">
+            This example uses the text types on your receipt that are still switched on.
+            Clients can choose after approval. No permission is recorded here.
+          </p>
+          <AppointmentSmsConsent text={preview} checked={false} preview />
+        </details>
+      )}
       {offered && !canAccept && <p>Acceptance is unavailable right now. You can still decline this offer.</p>}
       {offered && canAccept && !ending && (
         <fieldset disabled={!enabled} className="flex flex-col">

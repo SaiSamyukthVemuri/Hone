@@ -176,6 +176,65 @@ describe("0736 preserves one already authorized email per committed event", () =
       expect(await claim(q, args(c,"terminal"))).toEqual(route === "current" ? { id: expect.any(String), recovery: true } : null);
     }));
 
+  it.each([
+    ["failed", "stamped"], ["undelivered", "stamped"], ["failed", "unverified_email"],
+    ["undelivered", "prior_email"], ["failed", "claimed_email"], ["failed", "changed_contact"],
+  ] as const)("keeps a late %s confirmation in history without generating new mail (%s)", (status, situation) =>
+    isolated(async q => {
+      const c = await setup(q, situation !== "unverified_email");
+      const sid = () => "SM" + randomUUID().replaceAll("-", "");
+      const accepted = sid();
+      if (situation === "prior_email") {
+        const primary = await claim(q, args(c));
+        expect(primary).toEqual({ id: expect.any(String), recovery: false });
+        expect((await q("select public.settle_email_message($1,'unknown',null,null,null) as result",
+          [primary.id])).rows).toEqual([{ result: "settled" }]);
+      }
+      await q("select public.record_email_attempt($1,'confirmation',false)", [c.appointment]);
+      expect((await q("select public.claim_sms_send($1,'confirmation') as ok", [c.appointment])).rows)
+        .toEqual([{ ok: true }]);
+      const message = (await q("select public.begin_appointment_sms_message($1,$2,'appointment_confirmation') as id",
+        [c.studio,c.appointment])).rows[0]!.id;
+      expect((await q("select public.note_sms_send_destination($1,$2,$3) as ok", [message,sender,c.phone])).rows)
+        .toEqual([{ ok: true }]);
+      if (situation === "stamped") await q("select public.record_sms_result($1,'confirmation',true)", [c.appointment]);
+      expect((await q("select public.settle_sms_message($1,'accepted',$2,null,null) as result", [message,accepted])).rows)
+        .toEqual([{ result: "settled" }]);
+      const report = async (id: string, state: string) => (await q(
+        "select result,status from public.record_sms_delivery_status($1,$2,$3,$4)",
+        [message,id,state,state === "delivered" ? null : 30003])).rows;
+      expect(await report(sid(),status)).toEqual([{ result: "sid_mismatch", status: "accepted" }]);
+      expect(await claim(q, args(c,"terminal"))).toBeNull();
+      if (situation === "claimed_email") {
+        expect((await q("select public.claim_email_send($1,'confirmation') as ok", [c.appointment])).rows)
+          .toEqual([{ ok: true }]);
+      }
+      if (situation === "changed_contact") {
+        await q("update public.clients set email=$2 where id=$1", [c.client,randomUUID()+"@harness.local"]);
+        await q("update public.clients set email=$2 where id=$1", [c.client,c.email]);
+      }
+      expect(await report(accepted,status)).toEqual([{ result: "updated", status }]);
+      expect(await report(accepted,status)).toEqual([{ result: "stale", status }]);
+      expect(await report(accepted,"delivered")).toEqual([{ result: "stale", status }]);
+      expect(await claim(q, args(c,"terminal"))).toBeNull();
+      expect((await q(`select sms_confirmation_sent_at is not null as acknowledged,
+        sms_confirmation_claimed_at is not null as unresolved,
+        confirmation_sent_at is not null as emailed from public.appointments where id=$1`, [c.appointment])).rows)
+        .toEqual([{ acknowledged: situation === "stamped", unresolved: situation !== "stamped", emailed: false }]);
+      expect((await q("select status,notice_recovery from public.email_outbound_messages where appointment_id=$1",
+        [c.appointment])).rows).toEqual(situation === "prior_email" ? [{ status: "unknown", notice_recovery: false }] : []);
+      await q("set local role authenticated");
+      await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: "authenticated", sub: studio.userId })]);
+      const history = (await q("select * from public.owner_delivery_history($1,true,null,null)", [c.studio])).rows;
+      expect(history.map(row => [row.channel,row.purpose,row.status])).toEqual([
+        ["sms","appointment_confirmation",status],
+        ...(situation === "prior_email" ? [["email","appointment_confirmation","unknown"]] : []),
+      ]);
+      for (const hidden of [c.phone,c.email,c.appointment,c.client,message,accepted]) {
+        expect(JSON.stringify(history)).not.toContain(hidden);
+      }
+    }));
+
   it("preserves primary delivery against a simultaneous recovery and a lost RPC reply", async () => {
     const separate = await seedStudio("client-notice-race-0736");
     const c = await adminTx(q => setup(q,true,separate));

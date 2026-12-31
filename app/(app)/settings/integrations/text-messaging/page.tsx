@@ -6,6 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
 import { Card } from "@/components/ui/card";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { appointmentSmsConsentText } from "@/lib/sms/appointment-sms-copy";
+import { clientAppointmentText } from "@/lib/sms/client-sms-availability";
 import { readCanadianEnrollment } from "@/lib/sms/canadian-enrollment";
 import { ordinaryUsTextFunding, pilotMayAccept, readUsSmsPilot } from "@/lib/sms/us-sms-pilot";
 import { readUsTextingEntitlement, type UsTextingStage } from "@/lib/sms/us-texting-entitlement";
@@ -133,6 +135,15 @@ export default async function TextMessagingSetupPage() {
     send_waitlist_invitation_sms: studio.send_waitlist_invitation_sms === true,
   };
 
+  // Constraint: preview the saved intersection before carrier review. Only client_sms_scope can make the real offer.
+  const preview = limited && showsChoice(view) && identity
+    ? clientAppointmentText(appointmentSmsConsentText(identity.displayName), {
+      confirmations: limited.choices.confirmations && switches.send_confirmation_sms,
+      reminder_24h: limited.choices.reminder_24h && switches.send_24h_sms_reminders,
+      reminder_2h: limited.choices.reminder_2h && switches.send_2h_sms_reminders,
+    }, identity.displayName)
+    : null;
+
   const offOnly = held || (facts.route.kind !== "shared" && facts.route.kind !== "own");
   const managed = (sharedRoute && policy?.mode !== "legacy") || (us !== null && us !== "legacy");
   const hasSavedChoices = Object.values(switches).includes(true);
@@ -201,7 +212,9 @@ export default async function TextMessagingSetupPage() {
   return (
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
-      {receipt && <UsSmsPilot key={receipt.proof} initial={receipt} canAccept={pilotMayAccept(us)} />}
+      {receipt && (
+        <UsSmsPilot key={receipt.proof} initial={receipt} canAccept={pilotMayAccept(us)} preview={preview} />
+      )}
       {pilot === "unreadable" && <p role="alert" className="text-sm">We couldn’t verify sponsorship details. Reload to check.</p>}
       <div className="flex flex-col gap-5">
         {funded && view.kind === "setup" ? (

@@ -163,6 +163,28 @@ describe("a verified callback is applied once, to the row it names", () => {
   });
 });
 describe("a failed delivery is the one fact an operator must see", () => {
+  it.each(["failed", "undelivered"])(
+    "records a signed late %s confirmation once without starting email recovery", async status => {
+      const recorded = updated(status, "appointment_confirmation");
+      const other = "SM" + "0".repeat(32);
+      const reports = [["sid_mismatch", other], ["updated", SID], ["stale", SID]] as const;
+      for (const [result, messageId] of reports) {
+        h.answer = { ...recorded, data: [{ ...recorded.data[0], result }] };
+        expect((await callback(twilio(status, { MessageSid: messageId, SmsSid: messageId, ErrorCode: "30003" }))).status).toBe(200);
+        expect(h.alerts).toHaveLength(result === "sid_mismatch" ? 0 : 1);
+      }
+      expect(h.calls).toEqual(reports.map(([, messageId]) => ({
+        fn: "record_sms_delivery_status",
+        args: { p_message_id: ROW, p_provider_message_sid: messageId, p_status: status, p_provider_error_code: 30003 },
+      })));
+      expect(h.alerts).toEqual([expect.objectContaining({
+        event: "sms_delivery_failed", studioId: STUDIO, appointmentId: APPT,
+        safeDetails: { sms_message_id: ROW, purpose: "appointment_confirmation", provider_status: status,
+          provider_error_code: 30003 },
+      })]);
+      expect(JSON.stringify([...h.alerts, ...logs])).not.toContain(SID);
+    });
+
   it("undelivered raises ONE studio- and appointment-attributed warning with safe details", async () => {
     h.answer = updated("undelivered");
     await callback(twilio("undelivered", { ErrorCode: "30003" }));

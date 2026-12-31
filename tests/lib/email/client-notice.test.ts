@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientNotice } from "@/lib/email/client-notice";
-import { sendEmailSafely } from "@/lib/email/send-appointment";
+import { sendBookingConfirmationToClient, sendEmailSafely } from "@/lib/email/send-appointment";
+import type { Appointment, Studio } from "@/lib/types/database";
 import { sendWaitlistEmailIdempotent } from "@/lib/email/new-client-waitlist-send";
 import { classifyDelivery } from "@/lib/waitlist/delivery/policy";
 import { SMS_HASH_TEST_KEY_1 } from "@/tests/stubs/sms-hash-test-env";
@@ -97,6 +98,50 @@ describe("one transactional email slot", () => {
       });
       expect(JSON.stringify(rpc.mock.calls)).not.toContain(payload.text);
       expect(JSON.stringify(rpc.mock.calls)).not.toContain(SMS_HASH_TEST_KEY_1);
+    });
+
+  it.each(["ordinary", "refused", "accepted", "ambiguous"] as const)(
+    "keeps the original booking email and calendar authority local to the request after %s", async outcome => {
+      const notice = clientNotice(admin, scope);
+      const cancel = "https://studio.example.invalid/cancel/fictional";
+      rpc.mockResolvedValueOnce(outcome === "ordinary" ? primary : outage);
+      const original = await sendBookingConfirmationToClient({
+        clientNotice: notice,
+        appointment: {
+          id: scope.subjectId, client_id: scope.clientId, studio_id: scope.studioId, status: "confirmed",
+          starts_at: scope.startsAt, ends_at: "2030-01-02T19:00:00Z", duration_minutes: 60,
+        } as Appointment,
+        studio: {
+          id: scope.studioId, name: "Fictional studio", owner_email: "owner@harness.local",
+          slug: "fictional", timezone: "UTC", address: null, send_confirmation_emails: true,
+        } as Studio,
+        clientEmail: payload.to, clientName: "Fictional client", practitionerDisplayName: null, service: null,
+        cancellationUrl: cancel, rescheduleUrl: null, intakeUrl: null, treatmentTimeLine: null,
+        appBaseUrl: "https://studio.example.invalid",
+      });
+      expect(original.ok).toBe(outcome === "ordinary");
+      const sms: SmsSendResult = outcome === "refused" ? { ok: false, error: "refused", retryable: false }
+        : outcome === "ambiguous" ? { ok: false, error: "timeout", retryable: true }
+        : { ok: true, messageSid: "SM" + "1".repeat(32) };
+      rpc.mockResolvedValueOnce(fallback);
+      expect(await notice.recover(() => confirmationRecoveryProof(sms, phone))).toBe(outcome === "refused");
+      const lateFailure = vi.fn(() => confirmationRecoveryProof({ ok: false, error: "failed", retryable: false }, phone));
+      expect(await notice.recover(lateFailure)).toBe(false);
+      expect(await clientNotice(admin, scope).recover(lateFailure)).toBe(false);
+      expect(lateFailure).not.toHaveBeenCalled();
+      expect(rpc.mock.calls.filter(([name]) => name === "claim_client_notice_email")).toHaveLength(outcome === "refused" ? 2 : 1);
+      if (outcome === "accepted" || outcome === "ambiguous") {
+        expect(provider.send).not.toHaveBeenCalled();
+      } else {
+        expect(provider.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          to: payload.to, html: expect.stringContaining(cancel), text: expect.stringContaining(cancel),
+        }), { idempotencyKey: "hone-client-notice-v1/" + slot });
+        const calendar = provider.send.mock.calls[0]![0].attachments[0].content.toString("utf8");
+        expect(calendar).toContain("UID:" + scope.subjectId + "@hone.care");
+        expect(calendar).toContain("mailto:" + payload.to);
+        expect(calendar).toContain("DTSTART:20300102T180000Z");
+      }
+      expect(JSON.stringify(rpc.mock.calls)).not.toContain(cancel);
     });
 
   it("discards the pending notice on a failed or incomplete proof read", async () => {

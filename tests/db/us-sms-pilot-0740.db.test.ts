@@ -795,17 +795,36 @@ describe("0740 operational gates and the final lock", () => {
   it("waits behind an inbound writer and vetoes a newly committed STOP hold before a sponsored handoff", () =>
     inRolledBackTx(async (q) => {
       const { s, account, phone } = await active(q);
-      const reminder = await pilotReminder(q,s,phone);
+      const reminder = await preparedReminder(q,s,phone,"reminder_2h",undefined,null);
+      // The booking and the worker are separate transactions in service. Keep the fixture
+      // rollback-only while releasing the booking's phone lock before the second connection.
+      await q("savepoint booking");
+      expect(await recordChoice(q,s,reminder,pilotReceipt(5))).toBe(2);
+      const cols = "studio_id,client_id,phone_e164,purpose,source,wording_text,wording_version,created_at";
+      const events = (await q(`select jsonb_agg(r) as rows from (select ${cols} from public.sms_consent_events
+        where studio_id=$1 and client_id=$2 and source='public_booking') r`,[s.id,reminder.client])).rows[0]!.rows;
+      expect(events).toHaveLength(2);
+      await q("rollback to savepoint booking");
+      await q(`insert into public.sms_consent_events (${cols})
+        select ${cols} from jsonb_populate_recordset(null::public.sms_consent_events,$1::jsonb)`,[JSON.stringify(events)]);
+      expect((await q("select * from public.us_sms_pilot_client_receipt($1,$2,$3)",
+        [s.id,reminder.client,reminder.to])).rows).toEqual([{ choices: 5, origin: "public_booking" }]);
       expect(await reserve(q,account,"appointment_reminder_2h")).toBe("open");
       await q("set local lock_timeout='8s'");
+      await q("savepoint before_race");
+      expect(await reminder.handoff()).toBe(true);
+      await q("rollback to savepoint before_race");
+      expect(await reminder.state()).toBe("prepared");
       const pid = Number((await q("select pg_backend_pid() as pid")).rows[0]!.pid);
       let handoff: Promise<boolean> | undefined;
       try {
         await adminTx(async (writer) => {
+          await writer("set local lock_timeout='3s'");
           const other = await studio(writer,"CA");
           await writer(`insert into public.clients(id,studio_id,name,phone)
             values (gen_random_uuid(),$1,'Synthetic second contact',$2)`,[other.id,reminder.to]);
-          await writer("select pg_advisory_xact_lock(hashtextextended('sms_keyword:' || $1::text,0))",[reminder.to]);
+          expect((await writer("select pg_try_advisory_xact_lock(hashtextextended('sms_keyword:' || $1::text,0)) as held",
+            [reminder.to])).rows).toEqual([{ held: true }]);
           handoff = reminder.handoff();
           for (let i=0; i<150; i++) {
             const r = await writer("select pg_backend_pid()=any(pg_blocking_pids($1)) as waiting",[pid]);
