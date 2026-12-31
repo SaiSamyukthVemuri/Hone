@@ -10,7 +10,7 @@ import { E2E_WEB_SERVER_ENV } from "./local-env";
 export type TwilioEgressRecord = {
   t: string;
   pid: number;
-  kind: "message" | "refused" | "stop_read";
+  kind: "message" | "refused" | "stop_read" | "pilot_read";
   via: string;
   host: string | null;
   path?: string | null;
@@ -18,6 +18,7 @@ export type TwilioEgressRecord = {
   toLast4?: string | null;
   fromLast4?: string | null;
   viaService?: boolean;
+  pilotRoute?: boolean;
   bodyBytes?: number;
 };
 

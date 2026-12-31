@@ -29,7 +29,7 @@ export const pilotSender = "+18335550142";
 export const sid = (prefix: "AC" | "PN" | "MG" | "SM") => prefix + randomBytes(16).toString("hex");
 
 // Constraint: the journal is permanent. Accept only a fresh stack or the fully withdrawn first case.
-export async function newPilot(page: Page) {
+export async function newPilot(page: Page, bookingAccount = false) {
   const [history] = await sql<{ revision: number }>(`select coalesce(max(revision),0)::int as revision
     from public.us_texting_decisions
     having not exists(select 1 from public.studio_number_purchases)
@@ -81,7 +81,7 @@ export async function newPilot(page: Page) {
 
   // Constraint: use the same local-only synthetic sender records as the 0740 DB fixture.
   await authorize("provision");
-  await sql("insert into public.studio_twilio_accounts(studio_id,account_sid,state) values ($1,$2,'active')", [studioId,sid("AC")]);
+  await sql("insert into public.studio_twilio_accounts(studio_id,account_sid,state) values ($1,$2,'active')", [studioId,bookingAccount ? "AC" + "c".repeat(32) : sid("AC")]);
   const [claim] = await sql<{ result: string; claim_key: string; lease_generation: number; sender_id: string }>(
     "select result,claim_key,lease_generation,sender_id from public.claim_studio_sms_provisioning($1,$2,'US',null,$3)",
     [studioId,owner,pilotSender]);

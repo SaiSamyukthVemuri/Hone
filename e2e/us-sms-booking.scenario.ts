@@ -101,7 +101,7 @@ test("A sponsored studio books a new client with or without texts and refuses a 
     const mark = markTwilioEgress();
     const mail = markResendLedger();
     await localOnly(context);
-    const { seed, scope, closeGates } = await newPilot(page);
+    const { seed, scope, closeGates } = await newPilot(page, true);
     expect(new Set(Object.values(phones).map(n => n.slice(-4))).size).toBe(3);
     let allowedEmail = "";
     try {
@@ -116,9 +116,10 @@ test("A sponsored studio books a new client with or without texts and refuses a 
           await expect.poll(() => readResendLedger(mail, { to: email }).length).toBeGreaterThanOrEqual(1);
           expect(readResendLedger(mail, { to: email }).every(r => r.mode === "success")).toBe(true);
           await evidence(seed,email,phone,optedIn);
-          const sends = () => readTwilioEgress(mark).filter(row => row.kind !== "stop_read");
+          const sends = () => readTwilioEgress(mark).filter(row => row.kind !== "stop_read" && row.kind !== "pilot_read");
           await expect.poll(() => sends().length).toBe(expected);
           expect(sends().every(r => r.kind === "message" && r.mode === "accept" &&
+          r.pilotRoute === true && r.viaService === true &&
             r.toLast4 === "0150" && r.fromLast4 === pilotSender.slice(-4) && (r.bodyBytes ?? 0) > 0)).toBe(true);
           expect(await sql(`select m.studio_id=$1 and a.studio_id=$1 and c.studio_id=$1 and lower(c.email)=lower($2) as scoped,
               m.status, m.purpose
@@ -142,5 +143,8 @@ test("A sponsored studio books a new client with or without texts and refuses a 
     } finally {
       await closeGates();
     }
-    expect(readTwilioEgress(mark).filter(row => row.kind !== "stop_read")).toHaveLength(1);
+    const records = readTwilioEgress(mark);
+    expect(records.some(row => row.kind === "pilot_read" && row.mode === "accept")).toBe(true);
+    expect(records.some(row => row.kind === "refused")).toBe(false);
+    expect(records.filter(row => row.kind !== "stop_read" && row.kind !== "pilot_read")).toHaveLength(1);
   });
