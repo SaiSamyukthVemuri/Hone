@@ -1816,6 +1816,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "0732 records Hone's launch scope and time-limited funding decisions. These operator records hold no client agreements. They never authorize a payment or replace a studio owner's consent.",
   },
+  us_sms_pilot_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0740 records the owner's sponsorship agreement, withdrawal, appointment choices and part reservations. Review the owner and operator identifiers and scope each record before exporting anything.",
+  },
   canadian_texting_cohort: {
     kind: "excluded",
     category: "platform",

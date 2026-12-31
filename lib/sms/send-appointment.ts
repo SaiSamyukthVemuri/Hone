@@ -652,6 +652,7 @@ async function sendWithLedgerRow(args: {
   sender: ApprovedSender;
   budget?: LedgerBudget;
   recheckPermission: () => Promise<PermissionSkip | null>;
+  recheckConfirmation?: () => Promise<PermissionSkip | null>;
   reminder?: {
     claim: HeldReminderClaim;
     clientId: string;
@@ -714,11 +715,17 @@ async function sendWithLedgerRow(args: {
     skip.handoff = true;
     deferred = !allowedNow();
     return !deferred;
+  } : args.sender.account.owner === "hone" ? async () => {
+    if (!args.recheckConfirmation) return false;
+    const denied = await args.recheckConfirmation();
+    if (denied) skip.permissionSkip = denied;
+    return denied === null;
   } : undefined;
   let result: SendSmsResult;
   try {
     result = await sendSmsSafely({
       account: args.sender.account,
+      appointmentPurpose: LEDGER_PURPOSE[args.smsType],
       to: args.to,
       body: args.body,
       messagingServiceSid: args.sender.messagingServiceSid,
@@ -883,6 +890,14 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       body,
       sender,
       recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, readPermission),
+      recheckConfirmation: async () => {
+        const stopped = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender, args.phoneSuppression);
+        if (stopped) return stopped;
+        if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, senderE164: sender.senderE164 })) {
+          return "destination_blocked";
+        }
+        return recheckBeforeSend(args.admin, args.studio.id, readPermission);
+      },
     });
     const result = attempt.result;
     success = result.ok;

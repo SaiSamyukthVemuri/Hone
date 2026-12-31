@@ -434,6 +434,7 @@ export const NO_ROW: Record<string, string> = {
   sms_send_destinations: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no policy, no API-role grant).",
   us_texting_number_orders: "No row on a fresh stack (0732). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
   us_texting_decisions: "No row on a fresh stack (0732). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
+  us_sms_pilot_events: "No row on a fresh stack (0740). Forced RLS with no policies. Public, anonymous, authenticated and service roles have no direct privileges. The studio owner's service commands check the owner and grant.",
   canadian_texting_cohort: "No row on a fresh stack (0733). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
   appointment_change_sms_settings: "No row on a fresh stack (0734). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
   appointment_change_sms_choices: "No row on a fresh stack (0734). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",

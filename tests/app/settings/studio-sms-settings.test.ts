@@ -39,6 +39,19 @@ beforeEach(() => {
   state.revalidated.length = 0;
 });
 describe("setStudioSmsSettingsAction", () => {
+  it("checks every positive type against the current receipt and refuses an old selected studio", async () => {
+    expect((await setStudioSmsSettingsAction(form({ ...ALL, textingStudio: "studio-b" }))).ok).toBe(false);
+    expect(mayEnable).not.toHaveBeenCalled();
+    mayEnable.mockResolvedValue(false);
+    expect((await setStudioSmsSettingsAction(form({ ...ALL, textingStudio: "studio-a", pilotProof: "proof" }))).ok).toBe(false);
+    expect(mayEnable).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ role: "owner" }), "studio-a", {
+      enabling: ["send_confirmation_sms", "send_2h_sms_reminders"], proof: "proof",
+    });
+    expect(state.updates).toEqual([]);
+    expect(await setStudioSmsSettingsAction(form({ textingStudio: "studio-a", send_confirmation_sms: "false" }))).toEqual({ ok: true });
+    expect(mayEnable).toHaveBeenCalledTimes(1);
+    expect(state.updates).toEqual([{ id: "studio-a", patch: { send_confirmation_sms: false } }]);
+  });
   it("an owner writes exactly the three columns, for their own studio only", async () => {
     const r = await setStudioSmsSettingsAction(form(ALL));
     expect(r).toEqual({ ok: true });

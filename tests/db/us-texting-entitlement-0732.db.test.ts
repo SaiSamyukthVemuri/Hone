@@ -6,6 +6,8 @@ import { inRolledBackTx } from "./helpers/deploy-first";
 
 const UP = readFileSync("supabase/migrations/0732_us_texting_entitlement.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0732_us_texting_entitlement.down.sql", "utf8");
+const PILOT_UP = readFileSync("supabase/migrations/0740_us_sms_pilot.sql", "utf8");
+const PILOT_DOWN = readFileSync("supabase/rollbacks/0740_us_sms_pilot.down.sql", "utf8");
 const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
 const sid = (prefix: string) => prefix + randomBytes(16).toString("hex");
 type Studio = { id: string; owner: string };
@@ -113,6 +115,8 @@ async function confirm(q: UserQuery, s: Studio) {
 const purchase = async (q: UserQuery, s: Studio, c: NumberClaim, oldException = true) =>
   (await q("select answer from public.allow_studio_number_purchase($1,$2,$3,$4)",
     [s.id, c.key, c.generation, oldException])).rows[0]!.answer;
+const confirmationStillPermitted = async (q: UserQuery, c: NumberClaim) =>
+  (await q("select public.scoped_studio_text_still_permitted($1,'appointment_confirmation') as ok", [c.account])).rows[0]!.ok;
 const reserve = async (q: UserQuery, c: NumberClaim) =>
   (await q("select decision from public.reserve_studio_texts($1,1)", [c.account])).rows[0]!.decision;
 
@@ -283,7 +287,9 @@ describe("0732 last checks on the number, approval and parts", () => {
     await q("update public.studio_twilio_accounts set inbound_unchecked_at=now() where account_sid=$1", [c.account]);
     expect(await reserve(q, c)).toBe("unchecked_texts");
     await q("update public.studio_twilio_accounts set inbound_unchecked_at=null where account_sid=$1", [c.account]);
+    expect(await confirmationStillPermitted(q, c)).toBe(true);
     await decide(q, 6, "revoke", s.id);
+    expect(await confirmationStillPermitted(q, c)).toBe(false);
     expect(await read(q, s, "send", null)).toBe("sponsor_revoked");
     expect(await reserve(q, c)).toBe("not_on");
     expect((await q("select * from public.resolve_approved_studio_sms_sender($1)", [s.id])).rows).toEqual([]);
@@ -311,11 +317,15 @@ describe("0732 last checks on the number, approval and parts", () => {
     expect(await read(q, s, "correction")).toBe("paid");
     await approve(q, s, c);
     expect(await reserve(q, c)).toBe("open");
+    expect(await confirmationStillPermitted(q, c)).toBe(true);
     await q("update public.hone_renewal_invoices set failed_at=now()-interval '169 hours' where attempt_id=$1", [paid]);
+    expect(await confirmationStillPermitted(q, c)).toBe(false);
     expect(await reserve(q, c)).toBe("not_on");
     await q("update public.hone_renewal_invoices set paid=true where attempt_id=$1", [paid]);
     expect(await reserve(q, c)).toBe("open");
+    expect(await confirmationStillPermitted(q, c)).toBe(true);
     await q("update public.hone_signup_attempts set canceled_at=now() where id=$1", [paid]);
+    expect(await confirmationStillPermitted(q, c)).toBe(false);
     expect(await reserve(q, c)).toBe("not_on");
   }));
 
@@ -576,6 +586,7 @@ describe("0732 operational boundary and rollback", () => {
   });
 
   it("round trips on the unconfigured schema and refuses to discard any decision, even off", () => inRolledBackTx(async (q) => {
+    await q(inner(PILOT_DOWN));
     await q(inner(DOWN));
     expect((await q("select to_regclass('public.us_texting_decisions') as t")).rows).toEqual([{ t: null }]);
     expect((await q("select to_regclass('public.us_texting_number_orders') as t")).rows).toEqual([{ t: null }]);
@@ -588,5 +599,7 @@ describe("0732 operational boundary and rollback", () => {
     await denies(q, () => q("truncate public.us_texting_decisions"));
     await denies(q, () => q(inner(DOWN)));
     expect((await q("select action from public.us_texting_decisions")).rows).toEqual([{ action: "off" }]);
+    await q(inner(PILOT_UP));
+    expect((await q("select count(*)::int as n from public.us_sms_pilot_events")).rows).toEqual([{ n: 0 }]);
   }));
 });

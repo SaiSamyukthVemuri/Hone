@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ACCOUNT_SID } from "./provider/types";
+import { isSharedNumber, type TwilioAccount } from "./twilio-account";
 import { checkCurrentConsent } from "./current-consent";
 import { ledgerPhoneMode } from "./phone-hash";
 import { passesConsentGate, type ConsentGateInput } from "./consent-gate";
@@ -126,6 +127,60 @@ export async function recordSmsKeyword(
   const r = await rpcAcrossStackSignatures(admin, "record_sms_keyword", mode.hashed ? [{ ...base, ...mode.hashed }, base] : [base]);
   if (!r.ok) return r.notApplied ? "not_applied" : "error";
   return typeof r.data === "string" && KEYWORD_RECORDS.has(r.data) ? (r.data as KeywordRecord) : "error";
+}
+
+type SignedInput = { phone: string; messageSid: string | null; account: TwilioAccount } & (
+  | { kind: "stop"; sender: string }
+  | { kind: "start"; sender: string | null }
+);
+type SignedOutcome =
+  | { result: "legacy" | "duplicate" | "ignored" | "restored" | "noop" }
+  | { result: "error"; held: number | null }
+  | { result: "recorded"; assigned: boolean; clients: number; prospects: number; auditFailed: boolean };
+
+const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+function signedOutcome(data: unknown, kind: SignedInput["kind"]): SignedOutcome {
+  const failed = { result: "error" as const, held: null };
+  if (!data || typeof data !== "object" || Array.isArray(data)) return failed;
+  const row = data as Record<string, unknown>;
+  if (row.result === "duplicate") return { result: "duplicate" };
+  if (kind === "start") {
+    return row.result === "restored" || row.result === "noop" || row.result === "ignored" ? { result: row.result } : failed;
+  }
+  if (row.result === "held" && count(row.held)) return { result: "error", held: row.held };
+  if (row.result !== "recorded" || row.held !== 0 || !count(row.clients) || !count(row.prospects)
+    || typeof row.assigned !== "boolean" || typeof row.audit_failed !== "boolean") return failed;
+  return { result: "recorded", assigned: row.assigned, clients: row.clients, prospects: row.prospects, auditFailed: row.audit_failed };
+}
+
+// Security: fall back only when 0738 is absent, never when the signed call fails.
+export async function recordSignedSmsKeyword(admin: SupabaseClient, input: SignedInput): Promise<SignedOutcome> {
+  const mode = ledgerPhoneMode(input.phone);
+  const sender = input.kind === "stop" ? stopSender(input.sender) : input.sender;
+  const receiver = normalizePhoneForSms(sender);
+  const args = {
+    p_sender: sender,
+    p_phone: input.phone,
+    p_kind: input.kind,
+    p_message_sid: input.messageSid,
+    p_owner: input.account.owner,
+    p_account_sid: input.account.owner === "hone" ? input.account.accountSid : null,
+    p_shared: receiver !== null && isSharedNumber(receiver),
+    ...(mode.ok && mode.hashed ? mode.hashed : { p_phone_hashes: null, p_active_key_id: null, p_key_ids: null }),
+  };
+  const write = await rpcAcrossStackSignatures(admin, "record_signed_sms_keyword", [args]);
+  if (write.ok) return signedOutcome(write.data, input.kind);
+  if (write.notApplied) return { result: "legacy" };
+  if (input.kind === "stop") {
+    // Security: after a lost response this operation can only hold. A committed SID cannot be stamped again.
+    const hold = await rpcAcrossStackSignatures(admin, "record_signed_sms_keyword", [{ ...args, p_kind: "hold" }]);
+    if (hold.ok) {
+      const result = signedOutcome(hold.data, "stop");
+      if (result.result === "error") return result;
+    }
+  }
+  return { result: "error", held: null };
 }
 
 export async function recordSmsConsent(

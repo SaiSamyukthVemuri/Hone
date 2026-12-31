@@ -4,6 +4,8 @@ import { useId, useState, useTransition } from "react";
 import { Card } from "@/components/ui/card";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { displayTextNumber, type TextNumber } from "@/lib/sms/texting-overview";
+import { pilotCovers } from "@/lib/sms/text-kinds";
+import type { PilotReceipt } from "@/lib/sms/us-sms-pilot-copy";
 import type { OwnNumberProgress } from "@/lib/sms/texting-setup-view";
 import { setStudioSmsSettingsAction } from "../../studio/sms-settings-actions";
 import { setWaitlistTextsAction } from "../../waitlist/texts-actions";
@@ -57,32 +59,46 @@ const learnMore = (shared: boolean) => [
   "Emails have their own settings and don't change here.",
 ];
 
-function save(key: Key, on: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+function save(key: Key, on: boolean, studioId?: string, proof?: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const form = new FormData();
   form.set(key, String(on));
+  if (studioId) form.set("textingStudio", studioId);
+  if (proof && on) form.set("pilotProof", proof);
   return key === WAITLIST_TEXTS.key ? setWaitlistTextsAction(form) : setStudioSmsSettingsAction(form);
 }
 
-export function TextingSettingsCard({ status, number, initial, emails, ownNumber = null, offOnly = false, shared = false }: { offOnly?: boolean; shared?: boolean; status: CardStatus; number: TextNumber | null; initial: TextSwitches; emails: EmailSwitches; ownNumber?: OwnNumberProgress | null }) {
+export function TextingSettingsCard({
+  status, number, initial, emails, ownNumber = null, offOnly = false, shared = false, pilot = null, studioId,
+}: {
+  offOnly?: boolean; shared?: boolean; status: CardStatus; number: TextNumber | null;
+  initial: TextSwitches; emails: EmailSwitches; ownNumber?: OwnNumberProgress | null;
+  pilot?: PilotReceipt | null; studioId?: string;
+}) {
   const titleId = useId();
   const [switches, setSwitches] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState("");
   const [saving, start] = useTransition();
   const sends = status === "on";
-  const note = limitNote(status, switches, emails);
-  const enabled = sends && TOGGLES.some(({ key }) => switches[key]);
+  const covered = (key: Key) => !pilot || (pilot.state === "accepted" && pilotCovers(pilot.choices, key));
+  const canToggle = (key: Key) => switches[key] || (!offOnly && covered(key));
+  const note = pilot ? null : limitNote(status, switches, emails);
+  const enabled = sends && TOGGLES.some(({ key }) => switches[key] && covered(key));
+  const heading = pilot && sends
+    ? enabled ? "Sponsored text settings are on" : "Sponsored texts are off"
+    : enabled ? "Texting enabled" : sends ? "All texts are off" : NOT_SENDING[status];
 
   function toggle(key: Key) {
-    if (offOnly && !switches[key]) return;
+    if (!canToggle(key)) return;
     const previous = switches;
     const next = { ...switches, [key]: !switches[key] };
-    setSwitches(next);
+    if (!pilot) setSwitches(next);
     setError(null);
     setSaved("");
     start(async () => {
-      const out = await save(key, next[key]).catch(() => ({ ok: false as const, error: SAVE_FAILED }));
+      const out = await save(key, next[key], studioId, pilot?.proof).catch(() => ({ ok: false as const, error: SAVE_FAILED }));
       if (out.ok) {
+        if (pilot) setSwitches(next);
         setSaved(`${TOGGLES.find((t) => t.key === key)?.label} ${next[key] ? "on" : "off"}. Saved.`);
         return;
       }
@@ -95,8 +111,9 @@ export function TextingSettingsCard({ status, number, initial, emails, ownNumber
     <Card as="section" aria-labelledby={titleId} data-testid="texting-settings" data-texting-status={status} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         {enabled ? <StepCheck /> : null}
-        <h3 id={titleId} className="text-base font-semibold">{enabled ? "Texting enabled" : sends ? "All texts are off" : NOT_SENDING[status]}</h3>
+        <h3 id={titleId} className="text-base font-semibold">{heading}</h3>
       </div>
+      {pilot && <p className="text-sm">Only text types on your sponsorship receipt are covered. You can turn any saved setting off.</p>}
       {offOnly && <p className="text-sm">You can turn off saved text settings here. Turning them on requires an active number and texting access.</p>}
       {note ? <p data-testid="texting-limit-note" className="text-sm">{note}</p> : null}
       {ownNumber ? (
@@ -113,11 +130,11 @@ export function TextingSettingsCard({ status, number, initial, emails, ownNumber
         ) : null}
         {TOGGLES.map(({ key, label }) => (
           <li key={key} className="flex min-h-11 items-center justify-between gap-4 py-1">
-            <span>{label}</span>
+            <span>{label}{!covered(key) && <span className="block text-xs text-fg-muted">Outside this sponsorship</span>}</span>
             <button
               type="button"
               onClick={() => toggle(key)}
-              disabled={saving || (offOnly && !switches[key])}
+              disabled={saving || !canToggle(key)}
               aria-pressed={switches[key]}
               aria-label={label}
               className={cx("inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end rounded-md disabled:opacity-50", FOCUS_RING)}

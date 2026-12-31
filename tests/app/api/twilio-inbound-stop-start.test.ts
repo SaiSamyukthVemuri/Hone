@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   remindersOff: false,
   keywordAnswer: "recorded" as string | null,
   keywordError: false,
+  signedArgs: [] as Array<Record<string, unknown>>,
+  signedReplies: [] as Array<{ data: unknown; error: unknown } | "disconnect">,
   ledgerAbsent: false,
   calls: [] as string[],
   keywordArgs: [] as Array<Record<string, unknown>>,
@@ -146,6 +148,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       },
       rpc(fn: string, args: Record<string, unknown>) {
         h.calls.push(`rpc:${fn}`);
+        if (fn === "record_signed_sms_keyword") {
+          h.signedArgs.push(args);
+          const reply = h.signedReplies.shift();
+          if (reply === "disconnect") throw new Error("transport lost");
+          return reply ? Promise.resolve(reply) : Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_kind, p_phone) in the schema cache", hint: null } });
+        }
         if (fn === "unrecorded_twilio_messages") return Promise.resolve({ data: (args.p_message_sids as string[]).filter((sid) => h.unrecorded.includes(sid)), error: null });
         if (fn === "sms_stop_event_state") return Promise.resolve({ data: h.stopState, error: null });
         if (fn === "resolve_approved_studio_sms_sender") {
@@ -249,6 +257,8 @@ beforeEach(() => {
   h.remindersOff = false;
   h.keywordAnswer = "recorded";
   h.keywordError = false;
+  h.signedArgs = [];
+  h.signedReplies = [];
   h.ledgerAbsent = false;
   h.calls = [];
   h.keywordArgs = [];
@@ -340,7 +350,7 @@ describe("STOP", () => {
       const res = await say(body);
       expect(res.status).toBe(200);
       expect(h.keywordArgs).toEqual([expect.objectContaining({ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" })]);
-      expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+      expect(h.calls.slice(0, 2)).toEqual(["rpc:record_signed_sms_keyword", "rpc:record_sms_keyword"]);
       expect(h.calls).toContain("from:clients");
     });
   }
@@ -350,7 +360,7 @@ describe("STOP", () => {
     h.prospects = [{ id: "p1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
     const res = await say("STOP");
     expect(res.status).toBe(500);
-    expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+    expect(h.calls.slice(0, 2)).toEqual(["rpc:record_signed_sms_keyword", "rpc:record_sms_keyword"]);
     expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
     expect(h.suppressArgs.map((a) => a.p_entry_ids)).toEqual([["p1"]]);
     expect(h.calls).not.toContain("rpc:sms_stop_event_state");
@@ -568,7 +578,7 @@ describe("STOP from a From the ledger cannot normalize (required test b)", () =>
       }) as never,
     );
     expect(res.status).toBe(200);
-    expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+    expect(h.calls.slice(0, 2)).toEqual(["rpc:record_signed_sms_keyword", "rpc:record_sms_keyword"]);
     expect(h.calls).toContain("from:clients");
   });
   it("a free-text opt-out ('Stop texting me') is a STOP and reaches the ledger", async () => {
@@ -1068,5 +1078,110 @@ describe("START reply (owner decision, 7 Dec 2026): it says exactly what the STA
     h.phoneRows = [client];
     h.purposesByStudio = { s1: ["appointment_reminders"] };
     expect(await reply()).not.toContain("<Message>");
+  });
+});
+
+describe("0738 signed keyword transaction", () => {
+  const ok = (data: unknown) => ({ data, error: null });
+  const held = { result: "held", held: 3, clients: 1, prospects: 1, assigned: true, audit_failed: false };
+  const accepted = { ...held, result: "recorded", held: 0 };
+  const noSeparateWrites = () => {
+    expect(h.keywordArgs).toEqual([]);
+    expect(h.holdArgs).toEqual([]);
+    expect(h.suppressArgs).toEqual([]);
+    expect(h.stamps).toEqual([]);
+    expect(h.calls).not.toContain("from:clients");
+  };
+  it("only calls the signed writer after verifying the signature", async () => {
+    h.validSignature = false;
+    expect((await say("STOP")).status).toBe(403);
+    expect(h.signedArgs).toEqual([]);
+    expect(h.calls).toEqual([]);
+  });
+  it("uses the account the signature verified and keeps the raw request out of the response", async () => {
+    vi.stubEnv("TWILIO_FROM_NUMBER", "+14165550188");
+    h.signedReplies.push(ok(accepted));
+    const reply = await say("REVOKE");
+    expect(reply.status).toBe(200);
+    expect(h.calls).toEqual(["rpc:record_signed_sms_keyword"]);
+    expect(h.signedArgs[0]).toMatchObject({
+      p_owner: "hone", p_account_sid: "AC" + "5".repeat(32), p_sender: TO, p_phone: FROM,
+      p_message_sid: "SM1", p_kind: "stop", p_shared: false,
+      p_phone_hashes: [{ key_id: "k1", hash: expect.stringMatching(/^[a-f0-9]{64}$/) }],
+      p_key_ids: ["k1"], p_active_key_id: "k1",
+    });
+    expect(await reply.text()).not.toContain(FROM);
+    noSeparateWrites();
+  });
+  it("a shared signed STOP commits once, even if an audit insert fails", async () => {
+    h.newAccount = false;
+    h.signedReplies.push(ok({ ...accepted, audit_failed: true }), ok({ result: "duplicate" }));
+    expect((await say("STOP")).status).toBe(200);
+    expect((await say("STOP")).status).toBe(200);
+    expect(h.signedArgs).toHaveLength(2);
+    expect(h.signedArgs[0]).toMatchObject({ p_owner: "legacy", p_account_sid: null, p_shared: true });
+    expect(h.signedArgs[1]).toEqual(h.signedArgs[0]);
+    expect(h.calls).not.toContain("rpc:sms_stop_event_state");
+    noSeparateWrites();
+  });
+  it("a failed ledger write returns 500 after a complete hold and retries the same SID", async () => {
+    h.signedReplies.push(ok(held), ok(accepted));
+    expect((await say("Stop texting me")).status).toBe(500);
+    expect(h.alerts).toContainEqual(expect.objectContaining({
+      severity: "warning", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SM1", held: 3 },
+    }));
+    expect((await say("STOP")).status).toBe(200);
+    expect(h.signedArgs[1]).toEqual(h.signedArgs[0]);
+    noSeparateWrites();
+  });
+  for (const [index, result] of ([ok(held), ok({ result: "duplicate" }), ok(null), "disconnect"] as const).entries()) {
+    it("a lost STOP response permits only an emergency hold, still reports failure " + index, async () => {
+      h.signedReplies.push("disconnect", result);
+      expect((await say("STOP")).status).toBe(500);
+      expect(h.signedArgs).toHaveLength(2);
+      expect(h.signedArgs[1]).toEqual({ ...h.signedArgs[0], p_kind: "hold" });
+      noSeparateWrites();
+    });
+  }
+  it.each([null, {}, { result: "refused" }, { result: "recorded" }, { ...accepted, held: 1 }, { result: "restored" }])(
+    "unexpected or stale STOP proof cannot become success (%#)", async (answer) => {
+      h.signedReplies.push(ok(answer));
+      expect((await say("STOP")).status).toBe(500);
+      expect(h.signedArgs).toHaveLength(1);
+      expect(h.calls).toContain("rpc:note_unchecked_twilio_inbound");
+      expect(h.alerts).toContainEqual(expect.objectContaining({ severity: "critical" }));
+      noSeparateWrites();
+    },
+  );
+  it("a schema signature error cannot fall through to the older receipt writer", async () => {
+    h.signedReplies.push({ data: null, error: {
+      code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_owner)",
+      hint: "Perhaps you meant to call the function public.record_signed_sms_keyword(p_kind)",
+    } }, ok(held));
+    expect((await say("STOP")).status).toBe(500);
+    expect(h.signedArgs.map((a) => a.p_kind)).toEqual(["stop", "hold"]);
+    noSeparateWrites();
+  });
+  it("a lost assignment turns START into a silent receipt with no reads", async () => {
+    h.signedReplies.push(ok({ result: "ignored" }));
+    const response = await say("START");
+    expect(await response.text()).not.toContain("<Message>");
+    expect(h.signedArgs[0]).toMatchObject({ p_kind: "start", p_sender: TO });
+    expect(h.calls).toEqual(["rpc:record_signed_sms_keyword"]);
+    noSeparateWrites();
+  });
+  it("even on a failed receipt a crossed START retry has no sender", async () => {
+    h.numberOwner = "different";
+    h.signedReplies.push("disconnect", ok({ result: "ignored" }));
+    expect(await (await say("UNSTOP")).text()).not.toContain("<Message>");
+    expect(h.signedArgs.map((a) => a.p_sender)).toEqual([null, null]);
+    noSeparateWrites();
+  });
+  it("no positive proof of success when a START response is lost", async () => {
+    h.signedReplies.push("disconnect", ok({ result: "ignored" }));
+    expect(await (await say("START")).text()).not.toContain("<Message>");
+    expect(h.signedArgs.map((a) => a.p_sender)).toEqual([TO, null]);
+    expect(h.alerts).toContainEqual(expect.objectContaining({ event: "twilio_inbound_start_record_failed" }));
+    noSeparateWrites();
   });
 });

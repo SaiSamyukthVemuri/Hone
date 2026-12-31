@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
-import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 
 const call = "select public.claim_client_notice_email($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::text[]) as slot";
@@ -63,7 +63,14 @@ async function setup(q: UserQuery, consumed = true, s = studio) {
     [c.appointment,c.studio,c.client,s.practitionerId,c.service,c.start,randomBytes(32).toString("hex")]);
   return c;
 }
-type Subject = Awaited<ReturnType<typeof setup>>;
+type Subject = {
+  studio: string;
+  client: string;
+  appointment: string;
+  email: string;
+  start: string;
+  phone: string;
+};
 
 function args(c: Subject, recovery: string | null = null, purpose = "appointment_confirmation"): unknown[] {
   return [c.studio,purpose,c.appointment,c.client,c.email,c.start,recovery,
@@ -172,11 +179,19 @@ describe("0736 preserves one already authorized email per committed event", () =
   it("preserves primary delivery against a simultaneous recovery and a lost RPC reply", async () => {
     const separate = await seedStudio("client-notice-race-0736");
     const c = await adminTx(q => setup(q,true,separate));
+    // Constraint: Each service-role contender must commit so later attempts see the winner.
     const claims = await Promise.all([null,"outside_sender_scope",null].map(reason =>
-      asRole("service_role", async q => (await q(call,args(c,reason))).rows[0]!.slot)));
+      adminTx(q => claim(q,args(c,reason)))));
     expect(claims.filter(Boolean)).toHaveLength(1);
+    const winner = claims.find(Boolean);
+    expect(winner).toEqual({ id: expect.any(String), recovery: expect.any(Boolean) });
+    expect(await adminTx(q => claim(q,args(c)))).toBeNull();
+    expect(await adminTx(q => claim(q,args(c,"outside_sender_scope")))).toBeNull();
     expect((await adminQuery("select count(*)::int as n from public.email_outbound_messages where appointment_id=$1",
       [c.appointment])).rows).toEqual([{ n: 1 }]);
+    expect((await adminQuery(`select id,notice_recovery as recovery from public.email_outbound_messages
+      where studio_id=$1 and appointment_id=$2 and notice_event_id=$2 and purpose='appointment_confirmation'`,
+      [c.studio,c.appointment])).rows).toEqual([winner]);
   });
 
   it("deduplicates staff changes by audit event and rejects recovery on a cancelled visit", () =>

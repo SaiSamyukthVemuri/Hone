@@ -64,7 +64,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/sms/texting-limits.ts",
     purpose: "Count the parts of one text against the limits of the studio before it is sent, or refuse it.",
-    why: "0660's reserve_studio_texts and 0663's reserve_shared_texts are EXECUTE-granted to service_role alone, and texts leave from cron jobs and public pages without a session. reserveText takes the account sendSmsSafely was given from the stored sender and the number of parts; the answer is one of a few words. No table DML; an unreadable answer sends nothing, and the studio on Hone's list is never asked about.",
+    why: "Only the service role can reserve parts for a shared or dedicated sender. Bind the reservation to the stored sender and measured parts. Appointment notices also require the specific purpose and a current entitlement. An unreadable answer stops dispatch without a second reservation.",
     scopeGuard: "\"reserve_studio_texts\", [{ p_account_sid: account.accountSid, p_parts: parts }]",
   },
   {
@@ -179,6 +179,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Enroll a Canadian studio using its current owner, agreement and admission policy. Legacy studios use 0663, managed studios use 0733.",
     why: "0663 grants its commands to service_role only. The action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The studio and owner come from the session, never the form. The command re-derives the active owner and asks the rule of 0663 again. This file performs no table DML.",
     scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "app/(app)/settings/integrations/text-messaging/us-sms-pilot-actions.ts",
+    purpose: "Accept or withdraw one time-limited texting offer for the current studio.",
+    why: "0740 restricts these commands to the service role. The current active owner, studio and grant are resolved on the server. Recheck the grant and terms in the transaction and read the matching receipt. No subscription writes or provider calls.",
+    scopeGuard: "readUsSmsPilot(admin, studio.id, owner)",
   },
   {
     path: "app/(app)/settings/integrations/text-messaging/page.tsx",

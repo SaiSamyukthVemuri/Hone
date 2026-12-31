@@ -91,10 +91,21 @@ export function deliveryPage(data: unknown, attention: boolean, before: Delivery
 }
 
 export function deliveryGuidance(row: DeliveryAttempt): string | null {
-  if (row.reason) return reasons[row.reason];
-  if (row.status === "unknown" || row.status === "delivery_delayed") return "Check again before contacting the client. The message may still arrive.";
+  if (row.status === "delivered") return null;
+  const mail = row.channel === "sms" ? " Email status can’t be matched to this text." : "";
+  if (row.status === "skipped") {
+    return (row.reason ? reasons[row.reason] : reasons.held) + mail;
+  }
+  if (row.status === "unknown" || row.status === "delivery_delayed" || row.status === "claimed") {
+    return "The message may still arrive. Don’t send another copy. Refresh to check for updates." + mail;
+  }
   if (!issues.has(row.status)) return null;
-  return row.channel === "email"
-    ? "Check the client’s email address and contact preferences."
-    : "Check the studio’s texting setup and the client’s contact preferences.";
+  if (row.channel === "email") {
+    return "Check the email address and contact preferences. Don’t resend this email.";
+  }
+  const detail = row.reason ? reasons[row.reason] + " " : "";
+  const review = row.purpose.startsWith("waitlist_")
+    ? "Check the current waitlist entry and contact preferences."
+    : "Check the current appointment and contact preferences.";
+  return detail + review + mail + " Don’t resend this message.";
 }

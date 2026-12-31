@@ -125,6 +125,7 @@ describe("Twilio inbound STOP webhook", () => {
         };
       },
       rpc: (fn: string) =>
+        fn === "record_signed_sms_keyword" ? Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_kind, p_phone) in the schema cache", hint: null } }) :
         fn === "waitlist_prospect_suppression_candidates"
           ? hold.prospectSource.query()
           :

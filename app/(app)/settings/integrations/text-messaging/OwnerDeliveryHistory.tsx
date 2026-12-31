@@ -49,8 +49,12 @@ export function OwnerDeliveryHistory({ studioId, timezone }: { studioId: string;
           View delivery history
         </summary>
         <p className="text-fg-muted">
-          Recorded text and email attempts from the last 14 days. Some messages aren’t tracked.
-          Acceptance means the provider took the message. It doesn’t confirm delivery.
+          Times show when attempts started in the last 14 days. Some messages aren’t tracked.
+          Reports can arrive later. Provider acceptance doesn’t confirm delivery.
+        </p>
+        <p className="mt-2 text-fg-muted">
+          This history can’t match texts to emails, even at the same time.
+          Don’t send another message based on this list. Always respect opt-outs.
         </p>
         {view && (
           <>

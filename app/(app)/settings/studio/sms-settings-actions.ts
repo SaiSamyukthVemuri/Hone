@@ -19,6 +19,9 @@ export async function setStudioSmsSettingsAction(
   formData: FormData,
 ): Promise<SmsSettingsResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (formData.has("textingStudio") && formData.get("textingStudio") !== studio.id) {
+    return { ok: false, error: "Reload to check the selected studio." };
+  }
   if (practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id || practitioner.studio_id !== studio.id) {
     return { ok: false, error: "Only studio owners can change text message settings." };
   }
@@ -37,7 +40,10 @@ export async function setStudioSmsSettingsAction(
     return { ok: false, error: "Could not save settings. Please try again." };
   }
 
-  if (Object.values(next).includes(true) && !await canEnableTextSetting(practitioner, studio.id)) {
+  const enabling = KEYS.filter(key => next[key] === true);
+  if (enabling.length && !await canEnableTextSetting(practitioner, studio.id, {
+    enabling, proof: formData.get("pilotProof"),
+  })) {
     return { ok: false, error: "We couldn’t confirm that texting is available. Reload to check your settings." };
   }
 

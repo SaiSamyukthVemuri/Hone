@@ -19,6 +19,7 @@ const m = vi.hoisted(() => {
 });
 // Exercise the original allowlist and purchase flow only after an explicit legacy answer.
 vi.mock("@/lib/sms/us-texting-entitlement", () => ({ readUsTextingEntitlement: async () => "legacy" }));
+vi.mock("@/lib/sms/text-choice", () => ({ saveTextChoice: async () => "not_open" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: m.country }));
@@ -99,6 +100,15 @@ describe("a US studio sets up its own toll-free number, and never a local one", 
   it("a local number is refused before the agreement, the claim or Twilio", async () => {
     for (const run of [actions.selectSenderNumberAction, actions.connectSenderNumberAction]) {
       expect(await run(PICKER_IDLE, setup(LOCAL, "US"))).toMatchObject({ ok: false });
+    }
+    expect(m.reached).toEqual([]);
+  });
+  it("stops a stale selection or retry if the displayed setup choices have since closed", async () => {
+    for (const run of [actions.selectSenderNumberAction, actions.retrySavedSenderNumberAction]) {
+      const stale = setup(TOLL_FREE, "US");
+      stale.set("textKindsShown", "yes");
+      stale.set("send_confirmation_sms", "yes");
+      expect(await run(PICKER_IDLE, stale)).toMatchObject({ ok: false, message: expect.stringContaining("Reload") });
     }
     expect(m.reached).toEqual([]);
   });

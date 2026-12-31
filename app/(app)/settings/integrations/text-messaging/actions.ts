@@ -190,23 +190,28 @@ async function answerCheck(admin: ReturnType<typeof createAdminClient>, studioId
 }
 
 const CHOICE_NOT_SAVED = "Your choice of texts didn't save. Try again.";
+const CHOICE_CLOSED = "These text choices are no longer available. Reload to review your studio’s text settings.";
 
 // Constraint: saved before anything is set up, so a number is never approved without the choice its owner made.
 async function choiceRefused(admin: ReturnType<typeof createAdminClient>, studioId: string, form: FormData): Promise<PickerActionState | null> {
   const choice = textChoiceFrom(form);
-  return choice && (await saveTextChoice(admin, studioId, choice)) === "failed" ? { ok: false, message: CHOICE_NOT_SAVED } : null;
+  if (!choice) return null;
+  const result = await saveTextChoice(admin, studioId, choice);
+  return result === "saved" ? null : { ok: false, message: result === "not_open" ? CHOICE_CLOSED : CHOICE_NOT_SAVED };
 }
 
 export async function saveTextChoiceAction(_prev: { ok: boolean; message: string | null }, form: FormData): Promise<{ ok: boolean; message: string | null }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   // Constraint: saved choices cannot replace the independent launch decision.
   const choice = textChoiceFrom(form);
-  if (practitioner.role !== "owner") return { ok: false, message: "Only the studio owner can choose the texts." };
+  if (practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id || practitioner.studio_id !== studio.id) {
+    return { ok: false, message: "Only the studio owner can choose the texts." };
+  }
   if (!choice) return { ok: false, message: CHOICE_NOT_SAVED };
   const saved = await saveTextChoice(createAdminClient(), studio.id, choice);
   if (saved === "failed") return { ok: false, message: CHOICE_NOT_SAVED };
   revalidatePath("/settings/integrations/text-messaging");
-  return saved === "saved" ? { ok: true, message: "Saved." } : { ok: false, message: "Your number is already approved. Change your texts on this page." };
+  return saved === "saved" ? { ok: true, message: "Saved." } : { ok: false, message: CHOICE_CLOSED };
 }
 
 export async function stopTextingRemindersAction(): Promise<void> {

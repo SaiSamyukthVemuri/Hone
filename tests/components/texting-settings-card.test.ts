@@ -34,6 +34,40 @@ const heading = () => host.querySelector("h3")!.textContent;
 const press = (label: string) => act(async () => toggle(label).click());
 
 describe("the texting settings card", () => {
+  it("shows unsupported saved settings as off-only and never counts them as covered by the pilot", async () => {
+    const pilot = {
+      state: "accepted" as const, proof: "a".repeat(64), termsVersion: "us_sms_pilot_v1" as const,
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(), maxParts: 4,
+      choices: { confirmations: false, reminder_24h: true, reminder_2h: false },
+    };
+    await act(async () => root.render(createElement(TextingSettingsCard, {
+      status: "on", number: null, initial: { ...OFF, send_confirmation_sms: true, send_waitlist_invitation_sms: true },
+      emails: EMAILS, pilot, studioId: "studio",
+    })));
+    expect(heading()).toBe("Sponsored texts are off");
+    expect(toggle("2-hour reminders").disabled).toBe(true);
+    expect(toggle("24-hour reminders").disabled).toBe(false);
+    expect(host.textContent).toContain("Outside this sponsorship");
+    await press("2-hour reminders");
+    expect(calls.studio).not.toHaveBeenCalled();
+    await press("Booking confirmations");
+    await press("Waitlist notifications");
+    expect(toggle("Booking confirmations").disabled).toBe(true);
+    expect(toggle("Waitlist notifications").disabled).toBe(true);
+    expect(Object.fromEntries(calls.studio.mock.calls[0]![0])).toEqual({ textingStudio: "studio", send_confirmation_sms: "false" });
+    expect(Object.fromEntries(calls.waitlist.mock.calls[0]![0])).toEqual({ textingStudio: "studio", send_waitlist_invitation_sms: "false" });
+    await press("24-hour reminders");
+    expect(Object.fromEntries(calls.studio.mock.calls[1]![0])).toEqual({
+      textingStudio: "studio", send_24h_sms_reminders: "true", pilotProof: pilot.proof,
+    });
+    expect(heading()).toBe("Sponsored text settings are on");
+    await press("24-hour reminders");
+    calls.studio.mockResolvedValueOnce({ ok: false, error: "Reload to review." });
+    await press("24-hour reminders");
+    expect(heading()).toBe("Sponsored texts are off");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Reload");
+    expect(host.innerHTML).not.toContain(pilot.proof);
+  });
   it("shows each toggle from the stored value and nothing pre-enabled", async () => {
     await show("on", SOME);
     expect(states()).toEqual([["Booking confirmations", "true"], ["24-hour reminders", "false"], ["2-hour reminders", "true"], ["Waitlist notifications", "false"]]);

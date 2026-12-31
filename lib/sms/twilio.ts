@@ -3,8 +3,8 @@ import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMa
 import { sendingCredentials } from "./account-credentials";
 import { forgetSubaccountKey } from "./subaccount-key";
 import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
-import { reserveText } from "./texting-limits";
-import type { AppointmentChangePurpose } from "./delivery-ledger";
+import { reserveText, scopedTextStillPermitted } from "./texting-limits";
+import type { AppointmentChangePurpose, AppointmentSmsPurpose } from "./delivery-ledger";
 import { LEGACY_ACCOUNT, sendingOpen, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
@@ -41,6 +41,7 @@ type SendSmsParams = {
   destinations: SmsDestinationScope;
   statusCallbackUrl?: string | null;
   purpose?: AppointmentChangePurpose;
+  appointmentPurpose?: AppointmentSmsPurpose;
   beforeDispatch?: () => Promise<boolean>;
 };
 
@@ -85,8 +86,10 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
     : undefined;
 }
 
-async function heldByLimit({ account, body }: Pick<SendSmsParams, "account" | "body">): Promise<SendSmsResult | null> {
-  const reserved = await reserveText(account, body);
+async function heldByLimit({ account, body, appointmentPurpose }: Pick<SendSmsParams, "account" | "body" | "appointmentPurpose">): Promise<SendSmsResult | null> {
+  const reserved = appointmentPurpose === undefined
+    ? await reserveText(account, body)
+    : await reserveText(account, body, appointmentPurpose);
   switch (reserved.state) {
     case "open":
       return null;
@@ -104,6 +107,10 @@ export async function sendSmsSafely(
 ): Promise<SendSmsResult> {
   const denied = { ok: false, error: "sms_authorization_expired", retryable: false, attempt: "none" } as const;
   const authorize = params.beforeDispatch;
+  if (params.appointmentPurpose !== undefined && params.purpose !== undefined) return denied;
+  const scopedPurpose = params.account.owner === "hone" ? params.appointmentPurpose : undefined;
+  if (scopedPurpose !== undefined && (typeof authorize !== "function" ||
+    !["appointment_confirmation", "appointment_reminder_24h", "appointment_reminder_2h"].includes(scopedPurpose))) return denied;
   if ((params.purpose !== undefined || authorize !== undefined) && typeof authorize !== "function") return denied;
   // Security: the sender's destination scope; checked before the fence so a fenced Twin still records it.
   const supportedDestination = isSupportedSmsDestination(params.to);
@@ -188,6 +195,10 @@ export async function sendSmsSafely(
     "base64",
   );
 
+  // Security: 0507 also checks the pilot inside the reminder handoff. No asynchronous work may follow that handoff.
+  if (scopedPurpose !== undefined && scopedPurpose !== "appointment_confirmation" &&
+    !(await scopedTextStillPermitted(params.account, scopedPurpose))) return denied;
+
   // Security: hold the irreversible handoff until after credentials and the last quota check.
   if (authorize) {
     try {
@@ -196,6 +207,8 @@ export async function sendSmsSafely(
       return denied;
     }
   }
+
+  if (scopedPurpose === "appointment_confirmation" && !(await scopedTextStillPermitted(params.account, scopedPurpose))) return denied;
 
   const controller = new AbortController();
   const timeout = setTimeout(

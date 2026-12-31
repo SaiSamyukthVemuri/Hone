@@ -77,6 +77,76 @@ describe("owner_delivery_history 0735", () => {
     expect(page.next).toBeNull();
   });
 
+  it("keeps a late failure on its original attempt after a move and phone change, without replaying mail", async () => {
+    const owner = await seedStudio("late-delivery-0735");
+    const visit = randomUUID();
+    const sid = "SM" + randomUUID().replaceAll("-", "");
+    const from = "+16045550103";
+    const to = "+16045550104";
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + 10);
+    date.setUTCHours(14, 0, 0, 0);
+    const start = date.toISOString();
+    const next = new Date(date.getTime() + 86_400_000).toISOString();
+    const { sms, mail } = await adminTx(async q => {
+      await q(`update public.studios set timezone='UTC',buffer_minutes=0,cancellation_policy_text=null,
+        no_show_policy_text=null,public_booking_horizon_months=3,practitioner_capacity_enabled=false where id=$1`,
+        [owner.studioId]);
+      await q("update public.clients set phone=$2,email=$3 where id=$1", [owner.clientId,from,randomUUID()+"@harness.local"]);
+      await q(`insert into public.studio_availability_default(studio_id,day_of_week,is_open,open_time,close_time,practitioner_id)
+        select $1,g,true,'00:00','23:59',null from generate_series(0,6) g`, [owner.studioId]);
+      const service = randomUUID();
+      await q(`insert into public.services(id,studio_id,name,default_duration_minutes,active,modality)
+        values ($1,$2,'Fictional visit',60,true,'consultation')`, [service,owner.studioId]);
+      await q(`insert into public.appointments
+        (id,studio_id,client_id,practitioner_id,service_id,starts_at,ends_at,duration_minutes,status,cancellation_token_hash)
+        values ($1,$2,$3,$4,$5,$6,$6::timestamptz+interval '60 minutes',60,'confirmed',$7)`,
+        [visit,owner.studioId,owner.clientId,owner.practitionerId,service,start,randomUUID().replaceAll("-", "").repeat(2)]);
+      const sms = (await q("select public.begin_appointment_sms_message($1,$2,'appointment_confirmation') as id",
+        [owner.studioId,visit])).rows[0]!.id;
+      expect((await q("select public.note_sms_send_destination($1,'+16045550100',$2) as ok", [sms,from])).rows)
+        .toEqual([{ ok: true }]);
+      expect((await q("select public.settle_sms_message($1,'accepted',$2,null,null) as result", [sms,sid])).rows)
+        .toEqual([{ result: "settled" }]);
+      const mail = (await q("select public.begin_appointment_email_message($1,$2,'appointment_confirmation') as id",
+        [owner.studioId,visit])).rows[0]!.id;
+      expect((await q("select public.settle_email_message($1,'unknown',null,null,null) as result", [mail])).rows)
+        .toEqual([{ result: "settled" }]);
+      return { sms, mail };
+    });
+    const read = async (attention: boolean) => {
+      const result = await asUser(owner.userId, q => q(query, [owner.studioId,attention,null,null]));
+      return deliveryPage(result.rows, attention, null)!.items;
+    };
+    const before = await read(false);
+    expect(before.map(r => [r.channel,r.status])).toEqual([["sms","accepted"],["email","unknown"]]);
+    expect(await read(true)).toEqual([before[1]]);
+    await adminTx(async q => {
+      const moved = await q(`select result from public.move_or_reassign_appointment($1,$2,$3,$3,
+        $4,$4::timestamptz+interval '60 minutes',$5,false)`, [visit,owner.studioId,owner.practitionerId,start,next]);
+      expect(moved.rows).toEqual([{ result: "moved" }]);
+      expect((await q("update public.clients set phone=$2 where id=$1 returning sms_phone", [owner.clientId,to])).rows)
+        .toEqual([{ sms_phone: to }]);
+    });
+    const report = async (id: string, status: string) => (await adminQuery(
+      "select result,status from public.record_sms_delivery_status($1,$2,$3,$4)",
+      [sms,id,status,status === "delivered" ? null : 30034])).rows;
+    expect(await report(provider,"failed")).toEqual([{ result: "sid_mismatch", status: "accepted" }]);
+    expect(await report(sid,"failed")).toEqual([{ result: "updated", status: "failed" }]);
+    for (const status of ["failed","delivered"]) {
+      expect(await report(sid,status)).toEqual([{ result: "stale", status: "failed" }]);
+    }
+    const after = await read(true);
+    expect(after).toEqual([{ ...before[0], status: "failed", reason: "carrier" },before[1]]);
+    expect(await read(false)).toEqual(after);
+    expect((await adminQuery("select id,status from public.email_outbound_messages where studio_id=$1", [owner.studioId])).rows)
+      .toEqual([{ id: mail, status: "unknown" }]);
+    for (const hidden of [sms,mail,owner.studioId,owner.clientId,visit,sid,from,to]) {
+      expect(JSON.stringify(after).includes(hidden)).toBe(false);
+    }
+    await expect(asUser(s.userId,q => q(query,[owner.studioId,true,null,null]))).rejects.toMatchObject({ code: "42501" });
+  });
+
   it("handles identical timestamps, mixed channels and a later arrival without repeats or losing the lookahead", async () => {
     const first = await history(false);
     expect(first.items).toHaveLength(20);

@@ -55,6 +55,170 @@ describe("one text against the limits", () => {
     sent.mockClear();
     vi.stubGlobal("fetch", sent);
   });
+  it.each(["appointment_confirmation", "appointment_reminder_24h", "appointment_reminder_2h"] as const)(
+    "reserves %s with the corresponding part count and stored account", async (appointmentPurpose) => {
+      S.answers.reserve_scoped_studio_texts = row("open");
+      S.answers.scoped_studio_text_still_permitted = true;
+      const beforeDispatch = vi.fn(async () => {
+        expect(S.calls.map((c) => c.fn)).toEqual(appointmentPurpose === "appointment_confirmation"
+          ? ["reserve_scoped_studio_texts"]
+          : ["reserve_scoped_studio_texts","scoped_studio_text_still_permitted"]);
+        return true;
+      });
+      const out = await twilio.sendSmsSafely({
+        account: US_STUDIO_ACCOUNT, appointmentPurpose, beforeDispatch, to: "+12125550123", body: "a".repeat(161),
+        messagingServiceSid: "MG" + "7".repeat(32), from: null, destinations: new Set(["US"] as const),
+      });
+      expect(out).toMatchObject({ ok: true });
+      expect(sent).toHaveBeenCalledOnce();
+      expect(beforeDispatch).toHaveBeenCalledOnce();
+      expect(S.calls).toEqual([{ fn: "reserve_scoped_studio_texts", args: {
+        p_account_sid: US_SUB_SID, p_parts: 2, p_purpose: appointmentPurpose,
+      } }, { fn: "scoped_studio_text_still_permitted", args: {
+        p_account_sid: US_SUB_SID, p_purpose: appointmentPurpose,
+      } }]);
+    },
+  );
+
+  it.each([
+    { title: "missing function", reply: new Error(), error: "texting_limit_not_read" },
+    { title: "missing decision", reply: [], error: "texting_limit_not_read" },
+    { title: "duplicate decisions", reply: [...row("open"), ...row("open")], error: "texting_limit_not_read" },
+    { title: "missing studio", reply: [{ decision: "open", reached: [] }], error: "texting_limit_not_read" },
+    { title: "invalid studio", reply: [{ studio_id: "bad", decision: "open", reached: [] }], error: "texting_limit_not_read" },
+    { title: "zero studio", reply: [{ studio_id: "00000000-0000-0000-0000-000000000000", decision: "open", reached: [] }], error: "texting_limit_not_read" },
+    { title: "missing limits", reply: [{ studio_id: STUDIO, decision: "open" }], error: "texting_limit_not_read" },
+    { title: "invalid limits", reply: [{ studio_id: STUDIO, decision: "open", reached: [null] }], error: "texting_limit_not_read" },
+    { title: "contradictory limit", reply: row("open", ["all_month_stop"]), error: "texting_limit_not_read" },
+    { title: "unrecognized alert", reply: row("open", ["unknown"]), error: "texting_limit_not_read" },
+    { title: "repeated warning", reply: row("open", ["studio_day_alert", "studio_day_alert"]), error: "texting_limit_not_read" },
+    { title: "additional result field", reply: [{ ...row("open")[0], pending: true }], error: "texting_limit_not_read" },
+    { title: "pilot or purpose revoked", reply: row("not_on"), error: "texting_not_on" },
+  ])("holds the existing unscoped route closed on $title", async ({ reply, error }) => {
+    S.answers.reserve_scoped_studio_texts = reply;
+    S.answers.reserve_studio_texts = row("open");
+    const result = await twilio.sendSmsSafely({
+      account: US_STUDIO_ACCOUNT, appointmentPurpose: "appointment_confirmation", beforeDispatch: async () => true,
+      to: "+12125550123", body: "Test",
+      messagingServiceSid: "MG" + "7".repeat(32), from: null, destinations: new Set(["US"] as const),
+    });
+    expect(result).toMatchObject({ ok: false, error });
+    expect(sent).not.toHaveBeenCalled();
+    expect(S.calls.map((c) => c.fn)).toEqual(["reserve_scoped_studio_texts"]);
+  });
+
+  it.each([false, null, [], "true", 1, new Error("not available")].map((answer) => ({ answer })))(
+    "rechecks the grant after a delayed confirmation consent read and refuses an uncertain or expired grant ($answer)", async ({ answer }) => {
+      S.answers.reserve_scoped_studio_texts = row("open");
+      S.answers.scoped_studio_text_still_permitted = true;
+      const consent = vi.fn(async () => {
+        await Promise.resolve();
+        S.answers.scoped_studio_text_still_permitted = answer;
+        return true;
+      });
+      expect(await twilio.sendSmsSafely({
+        account: US_STUDIO_ACCOUNT, appointmentPurpose: "appointment_confirmation", beforeDispatch: consent,
+        to: "+12125550123", body: "Test", messagingServiceSid: "MG" + "7".repeat(32), from: null, destinations: new Set(["US"] as const),
+      })).toMatchObject({ ok: false, error: "sms_authorization_expired", attempt: "none", retryable: false });
+      expect(consent).toHaveBeenCalledOnce();
+      expect(S.calls.map((c) => c.fn)).toEqual(["reserve_scoped_studio_texts","scoped_studio_text_still_permitted"]);
+      expect(sent).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["current", "withdrawn", "STOP", "consent removed", "missing"] as const)(
+    "revalidates the actual dedicated confirmation at handoff with %s evidence", async (event) => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.stubEnv("SMS_PHONE_HASH_KEYS", JSON.stringify({ fixture: Buffer.alloc(32, 0x5a).toString("base64") }));
+      vi.stubEnv("SMS_PHONE_HASH_ACTIVE_KEY", "fixture");
+      const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
+      const phone = "+12125550123";
+      Object.assign(S.answers, {
+        texting_limit_state: row("open"),
+        sms_send_permission_facts: { phone, purposes: ["appointment_confirmations"], unworded_consent: false, keywords: [] },
+        sms_client_consent_version: "appointment_sms_consent_v2",
+        sms_destination_blocked: false, claim_sms_send: true, studio_sms_pause_state: { paused: false },
+        begin_appointment_sms_message: "11111111-1111-4111-8111-111111111111", note_sms_send_destination: true,
+        reserve_scoped_studio_texts: row("open"), scoped_studio_text_still_permitted: true,
+        record_sms_result: true, settle_sms_message: "settled",
+      });
+      const preceding: string[] = [];
+      vi.stubGlobal("fetch", async () => {
+        preceding.push(S.calls.at(-1)?.fn ?? "");
+        return sent();
+      });
+      let reads = 0;
+      const result = await sendBookingConfirmationSmsToClient({
+        admin, appointmentId: "33333333-3333-4333-8333-333333333333", startsAt: new Date("2026-10-09T17:00:00Z"),
+        timezone: "America/Toronto", studio: { id: STUDIO, name: "Synthetic", send_confirmation_sms: true,
+          send_24h_sms_reminders: true, send_2h_sms_reminders: true },
+        client: { phone, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null },
+        intakeUrl: null, manageUrl: null,
+        phoneSuppression: async () => {
+          if (++reads === 1) return { ok: true as const, suppressed: false };
+          await Promise.resolve();
+          if (event === "withdrawn") S.answers.scoped_studio_text_still_permitted = false;
+          if (event === "missing") delete S.answers.scoped_studio_text_still_permitted;
+          if (event === "consent removed") S.answers.sms_client_consent_version = "";
+          return { ok: true as const, suppressed: event === "STOP" };
+        },
+      });
+      expect(reads).toBe(2);
+      const calls = S.calls.map((c) => c.fn);
+      expect(calls.filter((fn) => fn === "reserve_scoped_studio_texts")).toHaveLength(1);
+      expect(calls).not.toContain("reserve_studio_texts");
+      expect(calls.filter((fn) => fn === "scoped_studio_text_still_permitted")).toHaveLength(
+        event === "STOP" || event === "consent removed" ? 0 : 1);
+      if (event !== "STOP") expect(calls.lastIndexOf("sms_client_consent_version")).toBeGreaterThan(calls.indexOf("reserve_scoped_studio_texts"));
+      expect(result.ok).toBe(event === "current");
+      expect(preceding).toEqual(event === "current" ? ["scoped_studio_text_still_permitted"] : []);
+      expect(sent).toHaveBeenCalledTimes(event === "current" ? 1 : 0);
+    },
+  );
+
+  it("does not consume a reminder claim if the scoped grant is already closed", async () => {
+    S.answers.reserve_scoped_studio_texts = row("open");
+    S.answers.scoped_studio_text_still_permitted = false;
+    const handoff = vi.fn(async () => true);
+    expect(await twilio.sendSmsSafely({
+      account: US_STUDIO_ACCOUNT, appointmentPurpose: "appointment_reminder_2h", beforeDispatch: handoff,
+      to: "+12125550123", body: "Test", messagingServiceSid: "MG" + "7".repeat(32), from: null, destinations: new Set(["US"] as const),
+    })).toMatchObject({ ok: false, error: "sms_authorization_expired", attempt: "none" });
+    expect(handoff).not.toHaveBeenCalled();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("requires a fresh confirmation permission after reservation even if the scope is open", async () => {
+    S.answers.reserve_scoped_studio_texts = row("open");
+    S.answers.scoped_studio_text_still_permitted = true;
+    const input = {
+      account: US_STUDIO_ACCOUNT, appointmentPurpose: "appointment_confirmation", to: "+12125550123", body: "Test",
+      messagingServiceSid: "MG" + "7".repeat(32), from: null, destinations: new Set(["US"] as const),
+    } as const;
+    expect(await twilio.sendSmsSafely(input)).toMatchObject({ ok: false, attempt: "none" });
+    expect(S.calls).toEqual([]);
+    expect(await twilio.sendSmsSafely({ ...input, beforeDispatch: async () => false })).toMatchObject({ ok: false, attempt: "none" });
+    expect(S.calls.map((c) => c.fn)).toEqual(["reserve_scoped_studio_texts"]);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("keeps all three advisory thresholds compatible with a scoped appointment", async () => {
+    S.answers.reserve_scoped_studio_texts = row("open", ["studio_day_alert", "studio_month_alert", "all_month_alert"]);
+    expect(await limits.reserveText(US_STUDIO_ACCOUNT, "Test", "appointment_confirmation")).toEqual({ state: "open" });
+    expect(S.calls.map((c) => c.fn)).toEqual(["reserve_scoped_studio_texts"]);
+    expect(S.alerts.map((a) => a.safeDetails.limit)).toEqual(["studio_day_alert", "studio_month_alert", "all_month_alert"]);
+  });
+
+  it("refuses a change notice labelled as an appointment confirmation before spending", async () => {
+    expect(await twilio.sendSmsSafely({
+      account: US_STUDIO_ACCOUNT, purpose: "appointment_cancellation", appointmentPurpose: "appointment_confirmation",
+      beforeDispatch: async () => true, to: "+12125550123", body: "Test", messagingServiceSid: "MG" + "7".repeat(32),
+      from: null, destinations: new Set(["US"] as const),
+    })).toMatchObject({ ok: false, error: "sms_authorization_expired", attempt: "none" });
+    expect(S.calls).toEqual([]);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("its parts are counted before it leaves", async () => {
     S.answers.reserve_studio_texts = row("open");
     expect(await text(US_STUDIO_ACCOUNT, "a".repeat(161))).toMatchObject({ ok: true });

@@ -653,6 +653,7 @@ describe("what is excluded, and on what grounds", () => {
       });
     }
     for (const resource of [
+      "us_sms_pilot_events",
       "appointment_change_sms_choices",
       "appointment_change_sms_events",
       "appointment_change_sms_settings",

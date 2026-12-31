@@ -54,6 +54,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       };
     },
     rpc(fn: string, args?: Record<string, unknown>) {
+      if (fn === "record_signed_sms_keyword") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_kind, p_phone) in the schema cache", hint: null } });
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission) as never;
       if (fn === "waitlist_prospect_suppression_candidates") return h.prospectSource.query();

@@ -7,6 +7,7 @@ import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/compo
 import { Card } from "@/components/ui/card";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { readCanadianEnrollment } from "@/lib/sms/canadian-enrollment";
+import { ordinaryUsTextFunding, pilotMayAccept, readUsSmsPilot } from "@/lib/sms/us-sms-pilot";
 import { readUsTextingEntitlement, type UsTextingStage } from "@/lib/sms/us-texting-entitlement";
 import { createCustomerProfileStore } from "@/lib/sms/customer-profile";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
@@ -35,6 +36,7 @@ import { SetupProgress } from "./SetupProgress";
 import { TextKindsCard } from "./TextKinds";
 import { TextingSettingsCard } from "./TextingSettingsCard";
 import { TurnOnTexts } from "./TurnOnTexts";
+import { UsSmsPilot } from "./UsSmsPilot";
 import { TollFreeVerification, type BusinessDetails, type CorrectionToSend } from "./TollFreeVerification";
 
 const SETUP_NOTICE = {
@@ -74,14 +76,19 @@ export default async function TextMessagingSetupPage() {
     readOpenTextChoice(admin, studio.id),
     AppointmentChangeSettings({ studioId: studio.id }),
   ]);
-  const texts = openTexts?.choice ?? null;
   const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
   const sharedRoute = facts.country === "CA" && !studioMaySendSms(studio.id);
   const policy = sharedRoute ? await readCanadianEnrollment(admin, studio.id) : null;
   const offer = policy?.state === "off" ? canadianOffer(studio, practitioner.user_id, policy) : null;
   const us = ownNumberPath(facts.country) !== null
     ? await readUsTextingEntitlement(admin, studio.id, entitlementStage(facts), practitioner.user_id) : null;
-  const funded = us === "paid" || us === "sponsored";
+  const pilot = facts.country === "US" ? await readUsSmsPilot(admin, studio.id, practitioner.user_id) : "unavailable";
+  const receipt = typeof pilot === "object" ? pilot.receipt : null;
+  const limited = us === "sponsored" && receipt?.state === "accepted" ? receipt : null;
+  const ordinary = ordinaryUsTextFunding(us, pilot);
+  const funded = ordinary || limited !== null;
+  // Constraint: a limited grant uses its own choices. Never substitute setup defaults on approval.
+  const texts = ordinary || pilot === "unavailable" ? openTexts?.choice ?? null : null;
   const ownNumberOpen = us === "legacy" ? ownNumberSetupOpen(setupStudio) : funded && ownNumberServiceOpen();
   // Constraint: a held number can need a correction after initial setup is closed.
   const mayFile = us === "legacy" ? numberInScope(studio.id) : funded;
@@ -135,6 +142,9 @@ export default async function TextMessagingSetupPage() {
   function content(): ReactNode {
     switch (view.kind) {
       case "closed":
+        if (view.reason === "no_plan" && (receipt?.state === "offered" || receipt?.state === "accepted")) {
+          return <Card data-testid="setup-closed" className="text-sm">Text setup is off. Your email settings stay the same.</Card>;
+        }
         return (
           <Card data-testid="setup-closed" className="text-sm">
             {view.reason === "country_missing" ? (
@@ -170,7 +180,9 @@ export default async function TextMessagingSetupPage() {
       case "ready":
         return (
           <>
-            <TextingSettingsCard key={studio.id} status={view.texting} offOnly={offOnly} shared={shared} number={view.number} initial={switches} emails={studio} ownNumber={view.ownNumber} />
+            <TextingSettingsCard key={limited?.proof ?? studio.id} studioId={studio.id} pilot={limited}
+              status={view.texting} offOnly={offOnly} shared={shared} number={view.number} initial={switches}
+              emails={studio} ownNumber={view.ownNumber} />
             {view.unfinished ? (
               <SetupFlow path={pathForNumber(view.unfinished.phoneNumber)} step={2} country={country} prefill={prefill} resume={view.unfinished} />
             ) : null}
@@ -181,7 +193,7 @@ export default async function TextMessagingSetupPage() {
           return <Card data-testid="setup-stopped" className="text-sm"><p role="status">{SETUP_NOTICE[view.reason]}</p></Card>;
         }
         return (
-          <TextingSettingsCard key={studio.id} status={view.reason} offOnly shared={shared} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} emails={studio} />
+          <TextingSettingsCard key={studio.id} studioId={studio.id} status={view.reason} offOnly shared={shared} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} emails={studio} />
         );
     }
   }
@@ -189,6 +201,8 @@ export default async function TextMessagingSetupPage() {
   return (
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
+      {receipt && <UsSmsPilot key={receipt.proof} initial={receipt} canAccept={pilotMayAccept(us)} />}
+      {pilot === "unreadable" && <p role="alert" className="text-sm">We couldn’t verify sponsorship details. Reload to check.</p>}
       <div className="flex flex-col gap-5">
         {funded && view.kind === "setup" ? (
           <p className="text-sm text-fg-muted" data-testid="texting-funding">
@@ -196,7 +210,7 @@ export default async function TextMessagingSetupPage() {
           </p>
         ) : null}
         {content()}
-        {showOffControls && <TextingSettingsCard key={studio.id} status="closed" offOnly shared={shared} number={null} initial={switches} emails={studio} />}
+        {showOffControls && <TextingSettingsCard key={studio.id} studioId={studio.id} status="closed" offOnly shared={shared} number={null} initial={switches} emails={studio} />}
       </div>
       {changes}
       {texts && ownNumberOpen && showsChoice(view) ? <TextKindsCard choice={texts} /> : null}

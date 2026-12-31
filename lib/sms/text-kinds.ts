@@ -1,3 +1,5 @@
+import type { PilotChoices } from "./us-sms-pilot-copy";
+
 export const TEXT_KINDS = [
   { key: "send_confirmation_sms", label: "Booking confirmations", said: "booking confirmations", ticked: true },
   { key: "send_24h_sms_reminders", label: "24-hour reminders", said: "24-hour reminders", ticked: true },
@@ -6,6 +8,15 @@ export const TEXT_KINDS = [
 
 export type TextKind = (typeof TEXT_KINDS)[number]["key"];
 export type TextChoice = Record<TextKind, boolean>;
+
+export function pilotCovers(choices: PilotChoices, key: TextKind | "send_waitlist_invitation_sms"): boolean {
+  switch (key) {
+    case "send_confirmation_sms": return choices.confirmations;
+    case "send_24h_sms_reminders": return choices.reminder_24h;
+    case "send_2h_sms_reminders": return choices.reminder_2h;
+    default: return false;
+  }
+}
 
 export const TEXT_CHOICE_SHOWN = "textKindsShown";
 

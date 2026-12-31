@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { canEnableTextSetting } from "@/app/(app)/settings/integrations/text-messaging/text-setting-permission";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import { readUsSmsPilot } from "@/lib/sms/us-sms-pilot";
 
 const mocks = vi.hoisted(() => ({
   admin: vi.fn(), sender: vi.fn(), country: vi.fn(), listed: vi.fn(), us: vi.fn(), canada: vi.fn(),
@@ -58,14 +60,88 @@ describe("server permission to enable a text setting", () => {
     mocks.sender.mockResolvedValue({ ok: true, source: "studio" });
     for (const decision of ["legacy", "sponsored", "paid"]) {
       mocks.us.mockResolvedValue(decision);
+      if (decision !== "legacy") {
+        mocks.admin.mockReturnValueOnce({ rpc: async () => ({ data: { state: "unavailable" }, error: null }) });
+      }
       expect(await canEnableTextSetting(owner, studio)).toBe(true);
+      expect(mocks.us).toHaveBeenLastCalledWith(mocks.admin.mock.results.at(-1)?.value, studio, "launch", owner.user_id);
     }
-    expect(mocks.us).toHaveBeenLastCalledWith({}, studio, "launch", owner.user_id);
     for (const decision of ["sponsor_revoked", "out_of_scope", "unreadable", "paused", "billing_review", "no_plan"]) {
       mocks.us.mockResolvedValue(decision);
       expect(await canEnableTextSetting(owner, studio)).toBe(false);
     }
     expect(mocks.canada).not.toHaveBeenCalled();
+  });
+  it("limits the pilot to the freshly selected purpose and rejects waitlist, change and mixed requests", async () => {
+    mocks.country.mockResolvedValue("US");
+    mocks.us.mockResolvedValue("sponsored");
+    mocks.sender.mockResolvedValue({ ok: true, source: "studio" });
+    const data = {
+      state: "accepted", grant_id: "33333333-3333-4333-8333-333333333333",
+      terms_version: "us_sms_pilot_v1", expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      max_parts: 4, confirmations: false, reminder_24h: true, reminder_2h: false,
+    };
+    const rpc = vi.fn().mockResolvedValue({ data, error: null });
+    mocks.admin.mockReturnValue({ rpc });
+    const grant = await readUsSmsPilot(createAdminClient(), studio, owner.user_id);
+    if (typeof grant === "string") throw new Error("Missing test pilot");
+    const { proof } = grant.receipt;
+    expect(await canEnableTextSetting(owner, studio)).toBe(false);
+    expect(await canEnableTextSetting(owner, studio, { enabling: [], proof })).toBe(false);
+    expect(await canEnableTextSetting(owner, studio, { enabling: ["send_24h_sms_reminders"], proof })).toBe(true);
+    for (const key of ["send_confirmation_sms", "send_2h_sms_reminders"] as const) {
+      expect(await canEnableTextSetting(owner, studio, { enabling: [key], proof })).toBe(false);
+      expect(await canEnableTextSetting(owner, studio, { enabling: [key,"send_24h_sms_reminders"], proof })).toBe(false);
+    }
+    for (const stale of [null, "", "a".repeat(64)]) {
+      expect(await canEnableTextSetting(owner, studio, { enabling: ["send_24h_sms_reminders"], proof: stale })).toBe(false);
+    }
+    for (const reply of [
+      { data: { ...data, max_parts: 10 }, error: null }, { data: { ...data, state: "revoked" }, error: null },
+      { data: { ...data, expires_at: new Date(0).toISOString() }, error: null }, { data, error: { code: "timeout" } },
+      { data: { state: "unavailable" }, error: null }, { data: null, error: null },
+    ]) {
+      rpc.mockResolvedValueOnce(reply);
+      expect(await canEnableTextSetting(owner, studio, { enabling: ["send_24h_sms_reminders"], proof })).toBe(false);
+    }
+    expect(rpc).toHaveBeenLastCalledWith("read_us_sms_pilot", { p_studio_id: studio, p_owner_user_id: owner.user_id });
+    mocks.us.mockResolvedValue("paid");
+    expect(await canEnableTextSetting(owner, studio, { enabling: ["send_24h_sms_reminders"], proof })).toBe(false);
+    expect(await canEnableTextSetting(owner, studio, { enabling: ["send_confirmation_sms"], proof: null })).toBe(false);
+    expect(await canEnableTextSetting(owner, studio)).toBe(false);
+    rpc.mockResolvedValue({ data: { state: "unavailable" }, error: null });
+    expect(await canEnableTextSetting(owner, studio, { enabling: ["send_confirmation_sms"], proof: null })).toBe(true);
+    expect(await canEnableTextSetting(owner, studio)).toBe(true);
+  });
+
+  it.each(["paid", "sponsored"])("allows ordinary %s switches only when no pilot choice was ever accepted", async access => {
+    mocks.country.mockResolvedValue("US");
+    mocks.us.mockResolvedValue(access);
+    mocks.sender.mockResolvedValue({ ok: true, source: "studio" });
+    const rpc = vi.fn();
+    mocks.admin.mockReturnValue({ rpc });
+    const data = {
+      grant_id: "33333333-3333-4333-8333-333333333333", terms_version: "us_sms_pilot_v1",
+      max_parts: 4, confirmations: false, reminder_24h: false, reminder_2h: false,
+    };
+    for (const state of ["offered", "expired", "revoked"]) {
+      const expires_at = new Date(state === "expired" ? 0 : Date.now() + 86_400_000).toISOString();
+      const receipt = { ...data, state, expires_at };
+      rpc.mockResolvedValue({ data: receipt, error: null });
+      expect(await canEnableTextSetting(owner, studio)).toBe(true);
+      expect(await canEnableTextSetting(owner, studio, { enabling: ["send_confirmation_sms"], proof: null })).toBe(true);
+      expect(await canEnableTextSetting(owner, studio, { enabling: ["send_confirmation_sms"], proof: "a".repeat(64) })).toBe(false);
+      for (const response of [
+        { data: { ...receipt, reminder_2h: true }, error: null },
+        { data: { ...receipt, confirmations: null }, error: null },
+        { data: receipt, error: { code: "timeout" } },
+      ]) {
+        rpc.mockResolvedValue(response);
+        expect(await canEnableTextSetting(owner, studio)).toBe(false);
+        expect(await canEnableTextSetting(owner, studio, { enabling: ["send_confirmation_sms"], proof: null })).toBe(false);
+      }
+    }
+    expect(rpc).toHaveBeenLastCalledWith("read_us_sms_pilot", { p_studio_id: studio, p_owner_user_id: owner.user_id });
   });
 
   it("holds for unknown jurisdiction and errors with no optimistic fallback", async () => {

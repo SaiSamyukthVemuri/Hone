@@ -12,6 +12,9 @@ export type WaitlistTextsResult = { ok: true } | { ok: false; error: string };
 
 export async function setWaitlistTextsAction(formData: FormData): Promise<WaitlistTextsResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (formData.has("textingStudio") && formData.get("textingStudio") !== studio.id) {
+    return { ok: false, error: "Reload to check the selected studio." };
+  }
   if (practitioner.role !== "owner" || !practitioner.active || !practitioner.user_id || practitioner.studio_id !== studio.id) {
     return { ok: false, error: "Only studio owners can change waitlist texts." };
   }

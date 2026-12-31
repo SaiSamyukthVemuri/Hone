@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 const ROOT = "app/(app)";
-const LEDGER_WRITERS = /(\.rpc\(|\brpcAcrossStackSignatures\(\s*\w+\s*,)\s*["'](record_sms_consent|record_sms_keyword|record_sms_provider_stop)["']/;
+const LEDGER_WRITERS = /(\.rpc\(|\brpcAcrossStackSignatures\(\s*\w+\s*,)\s*["'](record_sms_consent|record_sms_keyword|record_signed_sms_keyword|record_sms_provider_stop)["']/;
 const RENEWAL_WRITER = /(\.rpc\(|\brpcAcrossStackSignatures\(\s*\w+\s*,)\s*["']renew_appointment_sms_consent["']/;
 const RECONSENT_WRITERS = /\.rpc\(\s*["'](record_waitlist_sms_reconsent|begin_waitlist_sms_reconsent|record_waitlist_sms_email_only)["']/;
 const EVIDENCE_WRITE = /\.(update|insert|upsert)\(\s*\{[^}]*\b(sms_consent_[a-z_]+|sms_opted_out_at|sms_opt_out_source)\b/;
@@ -50,6 +50,7 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
   });
   it("the patterns do match the shapes they forbid (non-vacuity)", () => {
     expect(LEDGER_WRITERS.test(`admin.rpc("record_sms_consent", {})`)).toBe(true);
+    expect(LEDGER_WRITERS.test('rpcAcrossStackSignatures(admin, "record_signed_sms_keyword", [args])')).toBe(true);
     expect(LEDGER_WRITERS.test(`admin.rpc('record_sms_keyword', {})`)).toBe(true);
     expect(EVIDENCE_WRITE.test(`admin.from("clients").update({ sms_opted_out_at: null })`)).toBe(true);
     expect(EVIDENCE_WRITE.test(`admin.from("clients").insert({ name, sms_consent_at: now })`)).toBe(true);
@@ -60,6 +61,9 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
       .filter((path) => LEDGER_WRITERS.test(readFileSync(path, "utf8")))
       .sort();
     expect(callers).toEqual(["lib/sms/consent-ledger-store.ts"]);
+    const signed = [...files("app"), ...files("lib")]
+      .filter((path) => /\brecordSignedSmsKeyword\b/.test(readFileSync(path, "utf8"))).sort();
+    expect(signed).toEqual(["app/api/twilio/inbound-sms/route.ts", "lib/sms/consent-ledger-store.ts"]);
     const storeUsers = [...files("app"), ...files("lib")]
       .filter((path) => /from "@\/lib\/sms\/consent-ledger-store"/.test(readFileSync(path, "utf8")))
       .filter((path) => /\b(recordSmsConsent|recordSmsKeyword)\b/.test(readFileSync(path, "utf8")))

@@ -23,10 +23,9 @@ async function attempts(seed: E2eSeed) {
     [seed.studioId,appointment]))[0]!.id;
   const sid = "SM" + randomUUID().replaceAll("-", "");
   await sql("select public.settle_sms_message($1,'accepted',$2,null,null)", [msg,sid]);
-  await sql("select * from public.record_sms_delivery_status($1,$2,'undelivered',30034)", [msg,sid]);
   await sql(`insert into public.email_outbound_messages(studio_id,purpose,appointment_id,status)
     values ($1,'appointment_confirmation',$2,'unknown')`, [seed.studioId,appointment]);
-  return [client, appointment, msg, sid, seed.clientEmail, "Private fictional person", "30034", "no_consent"];
+  return { msg, sid, hidden: [client, appointment, msg, sid, seed.clientEmail, "Private fictional person", "30034", "no_consent"] };
 }
 
 async function open(page: Page, seed: E2eSeed) {
@@ -54,11 +53,25 @@ test("only the signed-in owner sees the studio’s bounded delivery outcomes and
     const seed = await seedE2eStudio();
     const other = await seedE2eStudio();
     const member = await seedE2eMember(seed);
-    const hidden = await attempts(seed);
+    const { msg, sid, hidden } = await attempts(seed);
     const panel = await open(page, seed);
+    await expect(panel.getByRole("listitem")).toHaveCount(1);
+    await expect(panel.getByText("Outcome unknown", { exact: true })).toBeVisible();
+    await expect(panel.getByText(/Don’t send another copy/)).toBeVisible();
+    await expect(panel.getByText(/can’t match texts to emails, even at the same time/)).toBeVisible();
+    for (const [status, expected] of [["undelivered", "updated"], ["undelivered", "stale"], ["delivered", "stale"]]) {
+      expect(await sql("select result,status from public.record_sms_delivery_status($1,$2,$3,$4)",
+        [msg,sid,status,status === "delivered" ? null : 30034])).toEqual([{ result: expected, status: "undelivered" }]);
+    }
+    await panel.getByRole("button", { name: "Refresh" }).click();
     await expect(panel.getByRole("listitem")).toHaveCount(2);
     await expect(panel.getByText("Not delivered", { exact: true })).toBeVisible();
     await expect(panel.getByText(/A US carrier blocked/)).toBeVisible();
+    const text = panel.getByRole("listitem").filter({ hasText: "Not delivered" });
+    await expect(text).toContainText("Email status can’t be matched to this text");
+    await expect(text).toContainText("Don’t resend this message");
+    await expect(panel.getByRole("listitem").filter({ hasText: "Outcome unknown" })).toContainText("Don’t send another copy");
+    await expect(panel.locator("li button, li a")).toHaveCount(0);
     await expect(panel.getByText("Outcome unknown", { exact: true })).toBeVisible();
     const privateDataVisible = async () => {
       const markup = await panel.innerHTML();
@@ -93,4 +106,5 @@ test("only the signed-in owner sees the studio’s bounded delivery outcomes and
     expect(readTwilioEgress(sms).filter(row => row.kind !== "stop_read").length).toBe(0);
     expect(readResendLedger(mail, { to: seed.clientEmail }).length).toBe(0);
     expect(await sql("select count(*)::int as n from public.sms_outbound_messages where studio_id=$1", [seed.studioId])).toEqual([{ n: 21 }]);
+    expect(await sql("select status from public.email_outbound_messages where studio_id=$1", [seed.studioId])).toEqual([{ status: "unknown" }]);
   });

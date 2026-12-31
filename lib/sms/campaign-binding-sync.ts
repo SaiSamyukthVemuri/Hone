@@ -402,6 +402,11 @@ export async function syncCampaignBindings(args: {
     else if (out.result === "refused") summary.refused += 1;
     else if (out.result === "skipped") summary.skipped += 1;
     else summary.failed += 1;
+    // Constraint: 0661 stamps a waiting studio on claim. Leave the untried studios first next time.
+    if (args.onlyWaiting && honeDown) {
+      summary.stopped_early = true;
+      break;
+    }
   }
   return summary;
 }

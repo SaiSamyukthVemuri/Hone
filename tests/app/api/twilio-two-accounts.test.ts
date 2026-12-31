@@ -43,6 +43,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return {
       from: page,
       rpc: (fn: string, args: Record<string, unknown>) => {
+        if (fn === "record_signed_sms_keyword") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_kind, p_phone) in the schema cache", hint: null } });
         if (fn === "studio_sms_sender_account") {
           h.reads += 1;
           if (h.stored === "absent") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.studio_sms_sender_account(p_phone_number, p_studio_id) in the schema cache", hint: null } });

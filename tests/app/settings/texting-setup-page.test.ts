@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SharedTextingState } from "@/lib/sms/shared-texting";
 
 const m = vi.hoisted(() => ({
-  us: vi.fn(), canada: vi.fn(), appointmentChanges: vi.fn(),
+  us: vi.fn(), canada: vi.fn(), appointmentChanges: vi.fn(), pilot: vi.fn(),
   country: vi.fn(), smsCountry: vi.fn(), sender: vi.fn(), resolved: vi.fn(), pause: vi.fn(), listed: vi.fn(), own: vi.fn(), reading: vi.fn(),
   recovery: vi.fn(), identity: vi.fn(), subscription: vi.fn(), shared: vi.fn(), profile: vi.fn(), reminders: vi.fn(), createdAt: vi.fn(),
 }));
@@ -19,7 +19,8 @@ vi.mock("@/lib/sms/us-texting-entitlement", () => ({ readUsTextingEntitlement: m
 vi.mock("@/app/(app)/settings/integrations/text-messaging/AppointmentChangeSettings", () => ({ AppointmentChangeSettings: m.appointmentChanges }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
-  rpc: (fn: string, args: unknown) => fn === "hone_admin_subscriptions" ? m.subscription(args) : m.reminders(fn, args),
+  rpc: (fn: string, args: unknown) => fn === "hone_admin_subscriptions" ? m.subscription(args) :
+    fn === "read_us_sms_pilot" ? m.pilot(args) : m.reminders(fn, args),
 }) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: m.country }));
 vi.mock("@/lib/sms/sender-approval-read", () => ({ readOwnSenderReading: m.reading }));
@@ -65,6 +66,7 @@ beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
   inCountry("CA");
   m.us.mockResolvedValue("legacy");
+  m.pilot.mockResolvedValue({ data: { state: "unavailable" }, error: null });
   m.canada.mockImplementation(async () => ({ revision: "33333333-3333-4333-8333-333333333333", state: m.shared(), mode: "legacy" }));
   m.appointmentChanges.mockResolvedValue(null);
   m.sender.mockResolvedValue({ ok: true, sender: null });
@@ -308,6 +310,110 @@ describe("managed texting access", () => {
   const studio = "11111111-1111-4111-8111-111111111111";
   const owner = "22222222-2222-4222-8222-222222222222";
   const revision = "33333333-3333-4333-8333-333333333333";
+  const grant = () => ({
+    state: "offered", grant_id: revision, expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    terms_version: "us_sms_pilot_v1", max_parts: 117, confirmations: false, reminder_24h: false, reminder_2h: false,
+  });
+  it("discards a stale setup preference read for a limited grant while retaining ordinary sponsored choices", async () => {
+    inCountry("US");
+    m.us.mockResolvedValue("sponsored");
+    m.reminders.mockImplementation(async (fn: string) => ({
+      data: fn === "studio_text_choice" ? { open: true, chosen: null } : "none", error: null,
+    }));
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    m.pilot.mockResolvedValueOnce({ data: { ...grant(), state: "accepted", reminder_24h: true }, error: null });
+    const limited = await render();
+    expect(limited).toContain("Choices on the receipt · 24-hour reminders");
+    expect(limited).not.toContain('data-testid="text-kinds');
+    expect(limited).toContain("You can turn off saved text settings");
+    expect(await render()).toContain('data-testid="text-kinds-card"');
+  });
+  it("holds setup if the kind of sponsorship cannot be determined", async () => {
+    inCountry("US");
+    m.us.mockResolvedValue("sponsored");
+    m.pilot.mockResolvedValueOnce({ data: null, error: { code: "unreadable" } });
+    const html = await render();
+    expect(html).toContain("couldn’t verify sponsorship details");
+    expect(html).toContain("You can turn off saved text settings");
+    expect(html).not.toMatch(/text-kinds|Choose your number|Texting enabled/);
+  });
+  it("shows a verified US offer without inheriting a saved confirmation switch or requiring a plan", async () => {
+    inCountry("US");
+    m.us.mockResolvedValue("no_plan");
+    const offer = grant();
+    m.pilot.mockResolvedValue({ data: offer, error: null });
+    const html = await render();
+    expect(m.pilot).toHaveBeenCalledExactlyOnceWith({ p_studio_id: studio, p_owner_user_id: owner });
+    expect(html).toContain("US text sponsorship offer");
+    expect(html).toContain("Accept sponsorship");
+    expect(html).toContain("No subscription purchase is required");
+    expect(html).toContain("Text setup is off");
+    expect(html).toContain("117");
+    expect(html).toContain(offer.expires_at);
+    expect(html).not.toMatch(/Choose your number|Review and resubmit|Texting enabled|requires an eligible plan|See your plan/);
+    const panel = html.split('data-testid="us-sms-pilot"')[1]!.split("</section>")[0]!;
+    expect(panel.match(/type="checkbox"/g)).toHaveLength(4);
+    expect(panel).not.toMatch(/checked=""|name="send_|waitlist_invitation/);
+    for (const raw of [studio, owner, revision, "private@owner.example"]) expect(panel).not.toContain(raw);
+    expect(m.subscription).not.toHaveBeenCalled();
+  });
+  it("never tries the US grant for Canada and keeps paid setup independent before acceptance", async () => {
+    m.pilot.mockResolvedValue({ data: grant(), error: null });
+    expect(await render()).not.toContain("us-sms-pilot");
+    expect(m.pilot).not.toHaveBeenCalled();
+    inCountry("US");
+    m.us.mockResolvedValue("paid");
+    const html = await render();
+    expect(html).toContain("Your paid Hone plan includes text setup");
+    expect(html).toContain("Choose your number");
+    expect(html).toContain("Decline offer");
+    expect(html).not.toContain("Accept sponsorship");
+  });
+  it.each(["paid", "sponsored"])("preserves ordinary %s choices only for never-accepted offers", async access => {
+    inCountry("US");
+    m.us.mockResolvedValue(access);
+    m.reminders.mockImplementation(async (fn: string) => ({
+      data: fn === "studio_text_choice" ? { open: true, chosen: null } : "none", error: null,
+    }));
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    for (const offer of [grant(), { ...grant(), state: "revoked" },
+      { ...grant(), state: "expired", expires_at: new Date(0).toISOString() }]) {
+      m.pilot.mockResolvedValueOnce({ data: offer, error: null });
+      const ordinary = await render();
+      expect(ordinary).toContain('data-testid="text-kinds-card"');
+      expect(ordinary).not.toContain("Accept sponsorship");
+      if (offer.state === "offered") expect(ordinary).toContain("Decline offer");
+      m.pilot.mockResolvedValueOnce({ data: { ...offer, reminder_2h: true }, error: null });
+      expect(await render()).not.toContain('data-testid="text-kinds');
+    }
+    m.reminders.mockResolvedValue({ data: { open: false, chosen: null }, error: null });
+    m.pilot.mockResolvedValueOnce({ data: grant(), error: null });
+    expect(await render()).not.toContain('data-testid="text-kinds');
+  });
+  it.each(["billing_review", "paid"])("keeps an accepted grant withdrawable and never converts it under %s", async access => {
+    inCountry("US");
+    m.us.mockResolvedValue(access);
+    m.pilot.mockResolvedValueOnce({ data: { ...grant(), state: "accepted", reminder_24h: true }, error: null });
+    const html = await render();
+    expect(html).toContain("End sponsorship");
+    expect(html).toContain("You can turn off saved text settings");
+    expect(html).not.toMatch(/text-kinds|Choose your number|Texting enabled|Accept sponsorship/);
+    m.pilot.mockResolvedValueOnce({ data: grant(), error: { code: "timeout" } });
+    expect(await render()).not.toMatch(/text-kinds|Choose your number|Texting enabled|Accept sponsorship/);
+  });
+  it("does not grant setup from a receipt, a missing read or a request for paused access", async () => {
+    inCountry("US");
+    m.us.mockResolvedValue("paused");
+    m.pilot.mockResolvedValue({ data: { ...grant(), state: "accepted", reminder_2h: true }, error: null });
+    const html = await render();
+    expect(html).toContain("End sponsorship");
+    expect(html).toContain("Choices on the receipt · 2-hour reminders");
+    expect(html).not.toMatch(/Texting enabled|Choose your number|Accept sponsorship/);
+    m.pilot.mockResolvedValue({ data: grant(), error: { message: "private failure" } });
+    const failed = await render();
+    expect(failed).toContain("couldn’t verify sponsorship details");
+    expect(failed).not.toMatch(/private failure|Accept sponsorship|Choose your number/);
+  });
   it.each(["controlled", "general"])("shows the current Canadian %s terms and selected settings without a purchase", async (mode) => {
     m.shared.mockReturnValue("off");
     m.canada.mockResolvedValue({ revision, state: "off", mode });

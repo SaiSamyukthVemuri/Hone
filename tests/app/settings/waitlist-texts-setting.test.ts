@@ -42,6 +42,16 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 describe("setWaitlistTextsAction", () => {
+  it("refuses both directions when the active studio changed after loading the settings", async () => {
+    const { setWaitlistTextsAction } = await import("@/app/(app)/settings/waitlist/texts-actions");
+    for (const value of ["true", "false"]) {
+      const stale = form(value);
+      stale.set("textingStudio", "studio-B");
+      expect((await setWaitlistTextsAction(stale)).ok).toBe(false);
+    }
+    expect(mayEnable).not.toHaveBeenCalled();
+    expect(st.updates).toEqual([]);
+  });
   it("ON and OFF each write exactly the one column on the owner's own studio", async () => {
     const { setWaitlistTextsAction } = await import("@/app/(app)/settings/waitlist/texts-actions");
     expect(await setWaitlistTextsAction(form("true"))).toEqual({ ok: true });

@@ -356,6 +356,22 @@ describe("a STOP that Twilio has and Hone's list does not", () => {
 });
 
 describe("a US studio with its own toll-free number", () => {
+  it.each(["STOP", "permission error", "pause"] as const)("holds a confirmation when %s arrives after it was claimed", async (event) => {
+    setEnv(HONE_OPEN_ENV);
+    let reads = 0;
+    const finalSuppression = async () => {
+      if (++reads === 1) return { ok: true as const, suppressed: false };
+      if (event === "pause") paused = AMERICAN;
+      return event === "permission error" ? { ok: false as const } : { ok: true as const, suppressed: event === "STOP" };
+    };
+    expect(await sendBookingConfirmationSmsToClient({
+      admin, appointmentId: ROW, startsAt: new Date("2026-10-09T17:00:00Z"),
+      timezone: "America/Toronto", studio: studio(AMERICAN), client, intakeUrl: null, manageUrl: null, phoneSuppression: finalSuppression,
+    })).toEqual({ ok: false, skipped: true, reason: event === "pause" ? "no_approved_sender"
+      : event === "STOP" ? "phone_opted_out" : "suppression_check_failed" });
+    expect(reads).toBe(2);
+    expect(twilio.sent).toEqual([]);
+  });
   const NOTHING = [
     { ok: false, skipped: true, reason: "no_approved_sender" },
     { ok: false, skipped: true, reason: "no_approved_sender" },

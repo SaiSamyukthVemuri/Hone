@@ -36,6 +36,7 @@ import {
   readStopEventState,
   readTextingResumes,
   recordSmsKeyword,
+  recordSignedSmsKeyword,
   recordSmsStopHolds,
 } from "@/lib/sms/consent-ledger-store";
 import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } from "@/lib/sms/consent-ledger";
@@ -187,11 +188,23 @@ export async function POST(req: Request): Promise<Response> {
     const ignored = owner !== "same" || !receiver;
     const startAdmin = createAdminClient();
     const start = { sender: ignored ? null : to, phone: from, kind: "start" as const, messageSid };
-    let recorded = ignored && !messageSid ? "error" : await recordSmsKeyword(startAdmin, start);
+    const signed = await recordSignedSmsKeyword(startAdmin, { ...start, account });
+    let recorded = signed.result === "legacy"
+      ? ignored && !messageSid ? "error" : await recordSmsKeyword(startAdmin, start)
+      : signed.result === "ignored" ? "noop" : signed.result;
     // Security: only retry a receipt without a sender. Retrying a real START could lift a newer STOP.
-    if (ignored && recorded === "error" && messageSid) {
-      recorded = await recordSmsKeyword(startAdmin, { ...start, sender: null });
-      if (recorded === "error" && account.owner === "hone") await noteUncheckedInbound(account.accountSid);
+    if (recorded === "error" && messageSid && (ignored || signed.result !== "legacy")) {
+      if (signed.result === "legacy") {
+        recorded = await recordSmsKeyword(startAdmin, { ...start, sender: null });
+        if (recorded === "error" && account.owner === "hone") await noteUncheckedInbound(account.accountSid);
+      } else {
+        const receipt = await recordSignedSmsKeyword(startAdmin, { ...start, sender: null, account });
+        if (receipt.result === "ignored" || receipt.result === "duplicate") {
+          if (ignored) recorded = "noop";
+        } else if (account.owner === "hone") {
+          await noteUncheckedInbound(account.accountSid);
+        }
+      }
     }
     // Constraint: before 0410 is applied START changes nothing, as in production today.
     if (recorded === "not_applied") {
@@ -213,7 +226,7 @@ export async function POST(req: Request): Promise<Response> {
       }
       return twimlResponse(EMPTY_TWIML);
     }
-    if (ignored) return twimlResponse(EMPTY_TWIML);
+    if (ignored || signed.result === "ignored") return twimlResponse(EMPTY_TWIML);
     if (recorded === "noop" && sharedNumberStaysSilent(to)) {
       logEvent("twilio_inbound_start_shared_noop", { messageSid });
       return twimlResponse(EMPTY_TWIML);
@@ -266,7 +279,29 @@ export async function POST(req: Request): Promise<Response> {
 
   const admin = createAdminClient();
 
-  const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
+  const stop = { sender: to, phone: from, kind: "stop" as const, messageSid };
+  const signed = await recordSignedSmsKeyword(admin, { ...stop, account });
+  if (signed.result === "error") {
+    const incomplete = !signed.held;
+    if (incomplete && account.owner === "hone") await noteUncheckedInbound(account.accountSid);
+    logError("twilio_inbound_stop_record_failed", { messageSid, held: signed.held });
+    try {
+      await recordOpsAlert({
+        severity: incomplete ? "critical" : "warning",
+        event: "twilio_inbound_stop_record_failed",
+        message: incomplete
+          ? "An inbound STOP could not be confirmed. Check the original MessageSid before any further texts."
+          : "An inbound STOP is held. A verified retry must match the original number, sender and contacts.",
+        route: "/api/twilio/inbound-sms",
+        safeDetails: { twilio_message_sid: messageSid, held: signed.held },
+      });
+    } catch {
+      logError("twilio_inbound_stop_alert_failed", { messageSid });
+    }
+    return NextResponse.json({ ok: false }, { status: 500 });
+  }
+  if (signed.result === "duplicate") return twimlResponse(EMPTY_TWIML);
+  const stopRecorded = signed.result === "legacy" ? await recordSmsKeyword(admin, stop) : signed.result;
   if (replyToStop && stopRecorded === "not_applied") {
     stopDoneTwiml = say(FREE_TEXT_STOP_EMAIL_REPLY);
   } else if (replyToStop && stopRecorded !== "error") {
@@ -281,6 +316,17 @@ export async function POST(req: Request): Promise<Response> {
       choice === "start_can_lift" ? freeTextStopReply(formatSmsSenderNumber(normalizePhoneForSms(to) ?? "")) : FREE_TEXT_STOP_EMAIL_REPLY,
     );
   }
+  if (signed.result === "recorded") {
+    if (signed.auditFailed) logError("twilio_inbound_audit_insert_failed", { messageSid });
+    logEvent("twilio_inbound_stop_processed", {
+      successfulCount: signed.clients,
+      prospectSuccessfulCount: signed.prospects,
+      messageSid,
+    });
+    return twimlResponse(signed.assigned ? stopDoneTwiml : EMPTY_TWIML);
+  }
+  if (signed.result !== "legacy") return NextResponse.json({ ok: false }, { status: 500 });
+
   // Constraint: a ledger failure still stamps the client and waitlist rows below, then answers 500 so Twilio retries.
   const stopLedgerFailed = stopRecorded === "error";
   if (stopLedgerFailed) logError("twilio_inbound_stop_record_failed", { messageSid });

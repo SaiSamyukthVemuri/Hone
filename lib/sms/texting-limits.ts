@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import type { AppointmentSmsPurpose } from "./delivery-ledger";
 import { smsParts } from "./gsm7";
 import { rpcAcrossStackSignatures, type StackRpcResult } from "./stack-objects";
 import type { TextingLimit } from "./texting-limit";
@@ -68,8 +69,23 @@ async function understood(counted: string, read: StackRpcResult): Promise<LimitA
   return answer;
 }
 
+const SCOPED_WARNINGS = new Set(["studio_day_alert", "studio_month_alert", "all_month_alert"]);
+
+// Security: only one complete, internally consistent grant permits a scoped send.
+function validScopedResult(data: unknown): boolean {
+  if (!Array.isArray(data) || data.length !== 1) return false;
+  const row: unknown = data[0];
+  if (!row || typeof row !== "object" || Array.isArray(row) || !("decision" in row)) return false;
+  if (row.decision !== "open") return true;
+  if (Object.keys(row).length !== 3 || !("studio_id" in row) || !("reached" in row)) return false;
+  return typeof row.studio_id === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(row.studio_id)
+    && row.studio_id !== "00000000-0000-0000-0000-000000000000"
+    && Array.isArray(row.reached) && row.reached.length === new Set(row.reached).size
+    && row.reached.every((name: unknown) => typeof name === "string" && SCOPED_WARNINGS.has(name));
+}
+
 // Constraint: the studio on Hone's list has no limit here, so nothing is asked for it.
-export async function reserveText(account: TwilioAccount, body: string): Promise<LimitAnswer> {
+export async function reserveText(account: TwilioAccount, body: string, appointmentPurpose?: AppointmentSmsPurpose): Promise<LimitAnswer> {
   const parts = smsParts(body);
   if (account.owner === "legacy") {
     const { countedStudio } = account;
@@ -77,7 +93,28 @@ export async function reserveText(account: TwilioAccount, body: string): Promise
     return understood(countedStudio, await rpcAcrossStackSignatures(createAdminClient(), "reserve_shared_texts", [{ p_studio_id: countedStudio, p_parts: parts }]));
   }
   const admin = createAdminClient();
+  // Security: a scoped reservation never retries through the earlier purpose-free signature.
+  if (appointmentPurpose !== undefined) {
+    const reply = await rpcAcrossStackSignatures(admin, "reserve_scoped_studio_texts", [{
+      p_account_sid: account.accountSid, p_parts: parts, p_purpose: appointmentPurpose,
+    }]);
+    if (reply.ok && !validScopedResult(reply.data)) return { state: "unreadable" };
+    return understood(account.accountSid, reply);
+  }
   return understood(account.accountSid, await rpcAcrossStackSignatures(admin, "reserve_studio_texts", [{ p_account_sid: account.accountSid, p_parts: parts }]));
+}
+
+// Security: this is a veto after a successful reservation. Never reserve a second time.
+export async function scopedTextStillPermitted(account: TwilioAccount, purpose: AppointmentSmsPurpose): Promise<boolean> {
+  if (account.owner !== "hone") return false;
+  try {
+    const reply = await rpcAcrossStackSignatures(createAdminClient(), "scoped_studio_text_still_permitted", [{
+      p_account_sid: account.accountSid, p_purpose: purpose,
+    }]);
+    return reply.ok && reply.data === true;
+  } catch {
+    return false;
+  }
 }
 
 export type SenderNow = StudioSenderResolution | { ok: false; reason: "no_active_sender"; sendingClosed: true; limit: TextingLimit };
