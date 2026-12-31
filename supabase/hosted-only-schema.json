@@ -1,0 +1,69 @@
+{
+  "$comment": "Tables and functions that exist on production but come from no migration file in this repository. One entry per hosted_without_repo_file version in docs/production/migration-state.json, read from the exact applied SQL (sha256) with the same parser as schema-snapshot.json. `platform` holds what the hosting platform creates outside any migration.",
+  "migrations": {
+    "0287": {
+      "file": "0287_roles_permission_engine.sql",
+      "sha256": "f302e7ba7307df787598c41347d22ec6e683afec0c74ab849b8b0a11ae4cb241",
+      "tables": [
+        "permission_audit",
+        "permission_catalog",
+        "permission_key_activation",
+        "permission_key_release",
+        "permission_narrowings",
+        "permission_ship_gates",
+        "studio_permission_policy",
+        "studio_role_permissions"
+      ],
+      "functions": [
+        "activate_released_permissions",
+        "adopt_new_defaults",
+        "change_staff_role",
+        "effective_access",
+        "get_role_permissions",
+        "has_studio_permission",
+        "list_permission_audit",
+        "mark_permissions_released",
+        "perm_activation_hash",
+        "perm_actor",
+        "perm_affected_people",
+        "perm_base_scope",
+        "perm_diff",
+        "perm_effective_map",
+        "perm_effective_scope",
+        "perm_fail",
+        "perm_rank",
+        "perm_reason_ok",
+        "perm_run_activation",
+        "perm_run_basis",
+        "perm_run_changes",
+        "perm_scope_source",
+        "permission_audit_append_only",
+        "preview_activation",
+        "preview_adopt_new_defaults",
+        "preview_reset",
+        "preview_role_changes",
+        "reset_role_to_defaults",
+        "save_role_permissions",
+        "studios_permission_policy_seed"
+      ]
+    },
+    "0302": {
+      "file": "0302_finance_m1_owner_only_cards_and_service_writes.sql",
+      "sha256": "2db0c9704b7bf1b5bc5a78dbc2d33788bef04700040d3e4dccbe0e4228d706ad",
+      "tables": [],
+      "functions": []
+    },
+    "0303": {
+      "file": "0303_finance_m2_owner_only_client_pricing_select.sql",
+      "sha256": "8f8b991f2c4141444532735281fb0d0de13813533c5409c33873e0f4c60d399c",
+      "tables": [],
+      "functions": []
+    }
+  },
+  "platform": {
+    "tables": [],
+    "functions": [
+      "rls_auto_enable"
+    ]
+  }
+}

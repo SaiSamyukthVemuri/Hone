@@ -37,13 +37,12 @@ import {
   auditSourceCountCoverage,
   duplicateFilenameError,
   emissionParityError,
-  excludedResources,
   selectedColumnError,
   exportedResources,
   exportSpec,
-  pendingResources,
   rpcSourceOf,
 } from "@/lib/export/resource-registry";
+import { readResourceInventory } from "@/lib/export/resource-inventory";
 import {
   decideBudgetExportRead,
   type BudgetExportReadResult,
@@ -920,6 +919,11 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     return { ok: false, error: emissionParityError(parity) };
   }
 
+  const inventory = await readResourceInventory(supabase);
+  if (!inventory) {
+    return { ok: false, error: "We couldn’t confirm which records this export leaves out, so no file was made. Try again." };
+  }
+
   const manifest = {
     export_format: "hone.studio-export",
     export_format_version: 1,
@@ -975,7 +979,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         "issued for it today and its row count is therefore recorded but unverified.",
     },
     [INTAKE_QUESTIONNAIRES_MANIFEST_KEY]: buildIntakeQuestionnaireCatalogue(intakeSources),
-    not_exported: pendingResources().map(({ resource, disposition }) => ({
+    not_exported: inventory.pending.map(({ resource, disposition }) => ({
       resource,
       tier: disposition.tier,
       reason: disposition.reason,
@@ -1028,10 +1032,10 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         ? `\n- ${exportSpec("waitlist_decline_answers").file}: NOT AVAILABLE YET. Saved decline answers could not be read, so the file is not in this archive. It does NOT mean this studio has no saved answers.`
         : "",
     );
-  const notExportedLines = pendingResources()
+  const notExportedLines = inventory.pending
     .map(({ resource, disposition }) => `- ${resource}: ${disposition.reason}`)
     .join("\n");
-  const withheldLines = excludedResources()
+  const withheldLines = inventory.excluded
     .map(({ resource, disposition }) => `- ${resource} (${disposition.category}): ${disposition.reason}`)
     .join("\n");
 

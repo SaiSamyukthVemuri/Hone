@@ -71,8 +71,8 @@ describe("the settings page states the scope instead of implying it", () => {
   it("renders the included, pending and withheld lists FROM the registry", () => {
     expect(page).toMatch(/from "@\/lib\/export\/resource-registry"/);
     expect(page).toMatch(/exportedResources\(\)/);
-    expect(page).toMatch(/pendingResources\(\)/);
-    expect(page).toMatch(/excludedResources\(\)/);
+    expect(page).toMatch(/readResourceInventory/);
+    expect(page).toMatch(/pending=\{inventory\.pending\} withheld=\{inventory\.excluded\}/);
   });
 
   it("keeps no hand-written file list that could drift from the registry", () => {
