@@ -4,7 +4,7 @@ const { EMAIL } = vi.hoisted(() => ({ EMAIL: "leak.probe@example.test" }));
 const ID = "a0000000-0000-4000-8000-000000000004";
 const state = vi.hoisted(() => ({
   claim: { data: null, error: null } as { data: unknown; error: unknown } | "slow",
-  provider: vi.fn(), alerts: vi.fn(), rpc: vi.fn(), readError: false,
+  provider: vi.fn(), alerts: vi.fn(), rpc: vi.fn(), readError: false, client: null as Record<string, unknown> | null,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/sms/appointment-change-jobs", () => ({ scheduleAppointmentChangeSms: vi.fn() }));
@@ -24,7 +24,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc:
 vi.mock("@/lib/supabase/server", () => {
   const rows: Record<string, unknown> = {
     appointments: { client_id: "c-1", starts_at: "2031-05-12T19:00:00Z", duration_minutes: 30, service_id: null },
-    clients: { name: "Synthetic Client", email: EMAIL },
+    get clients() { return state.client; },
   };
   return { createClient: async () => ({ from: (table: string) => {
     const q = { select: () => q, eq: () => q,
@@ -47,6 +47,7 @@ describe("staff learn when a cancelled client was not emailed", () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     state.readError = false;
+    state.client = { name: "Synthetic Client", email: EMAIL };
     log = vi.spyOn(console, "error").mockImplementation(() => {});
     state.provider.mockResolvedValue({ data: { id: "b0000000-0000-0000-0000-000000000002" }, error: null });
     state.rpc.mockImplementation((name: string) => {
@@ -104,5 +105,18 @@ describe("staff learn when a cancelled client was not emailed", () => {
     state.readError = true;
     expect(await cancel()).toEqual({ ok: true, clientEmail: "not_sent" });
     expect(log.mock.calls.flat().join()).toContain("email_send_failed");
+  });
+
+  it.each([null, EMAIL])("keeps the cancellation and says there is no confirmed address (pending address %s)", async (pending_email) => {
+    state.client = { name: "Synthetic Client", email: null, pending_email };
+    expect(await cancel()).toEqual({ ok: true, clientEmail: "no_address" });
+    expect(claims()).toBe(0);
+    expect(state.provider).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join()).not.toContain("email_send_failed");
+  });
+
+  it("does not blame the address when the client could not be found", async () => {
+    state.client = null;
+    expect(await cancel()).toEqual({ ok: true, clientEmail: "not_sent" });
   });
 });

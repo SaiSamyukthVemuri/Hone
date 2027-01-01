@@ -441,7 +441,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
   let clientEmail: ClientEmailProblem | null = null;
   const reportUnsentEmail = (problem: ClientEmailProblem, failure: EmailSendFailure = "unknown") => {
     clientEmail = problem;
-    if (problem === "closed") return;
+    if (problem === "closed" || problem === "no_address") return;
     logEmailFailure({ appointmentId, emailType: "cancellation", error: failure, retryable: false, attemptNumber: 1, studioId: studio.id });
   };
   const supabase = await createClient();
@@ -457,7 +457,8 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
       .select("name, email")
       .eq("id", appt.client_id)
       .maybeSingle();
-    if (clientError) reportUnsentEmail("not_sent");
+    if (clientError || !client) reportUnsentEmail("not_sent");
+    else if (!client.email) reportUnsentEmail("no_address");
     const { data: service } = appt.service_id
       ? await supabase
           .from("services")
@@ -871,6 +872,7 @@ async function dispatchBookingEmails(p: DispatchParams, report: EmailReport) {
     intakeUrl: intake?.url ?? null,
     manageUrl,
   });
+  if (!p.clientEmail && p.studio.send_confirmation_emails && !smsResult?.ok) report.clientEmail = "no_address";
   if (await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, p.clientPhone))) report.clientEmail = null;
 
   if (p.studio.notify_practitioner_on_new_booking === false) {

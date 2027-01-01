@@ -389,6 +389,17 @@ describe("a withheld client email says why", () => {
       expect(JSON.stringify(alerts.mock.calls)).not.toContain(payload.to);
     });
 
+  it.each([null, ""])("reports a move for a client whose address is %j as no_address and sends nothing", async email => {
+    const row = { id: scope.subjectId, client_id: scope.clientId, starts_at: scope.startsAt, client: { name: "Fictional", email }, service: null, studio: null, practitioner: null };
+    const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: row, error: null }) };
+    expect(await notifyAppointmentMoved({ rpc, from: () => chain } as unknown as SupabaseClient, {
+      appointmentId: scope.subjectId, studioId: scope.studioId, appOrigin: "https://studio.example.invalid",
+    })).toBe("no_address");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(provider.send).not.toHaveBeenCalled();
+    expect(alerts).not.toHaveBeenCalled();
+  });
+
   it("alerts when a moved appointment cannot be read back for its email", async () => {
     const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: null, error: { code: "08006" } }) };
     expect(await notifyAppointmentMoved({ rpc, from: () => chain } as unknown as SupabaseClient, {

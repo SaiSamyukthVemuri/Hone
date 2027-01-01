@@ -25,6 +25,10 @@ const booking = vi.hoisted(() => ({
   rpcResult: "created",
   rpcError: null as null | { code: string; message?: string },
   role: "owner",
+  client: {} as Record<string, unknown>,
+  confirmationsOn: true,
+  recovered: null as unknown,
+  sms: vi.fn(),
   clientEmail: vi.fn(async () => ({ ok: true })),
   practitionerEmail: vi.fn(async () => ({ ok: true })),
   rpc: vi.fn(async () => ({ data: [{ result: booking.rpcResult, appointment_id: "appointment" }], error: booking.rpcError })),
@@ -34,7 +38,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({
   practitioner: { id: "A", role: booking.role, active: true, display_name: "Owner A", email: "a@example.test" },
   studio: { booking_all_card_mode: cardGate.mode, studio_managed_appointments: booking.managed, id: "studio", timezone: "America/Toronto", practitioner_capacity_enabled: booking.capacityEnabled,
-    default_appointment_duration_minutes: 60, buffer_minutes: 0, send_confirmation_emails: true },
+    default_appointment_duration_minutes: 60, buffer_minutes: 0, send_confirmation_emails: booking.confirmationsOn },
 }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: booking.rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (table: string) => {
@@ -44,7 +48,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (ta
     eq: (key: string, value: unknown) => { filters[key] = value; return query; },
     maybeSingle: async () => {
       if (table === "services") return { data: { id: "service", default_duration_minutes: 60 }, error: null };
-      if (table === "clients") return { data: { id: "client", name: "Synthetic Client", email: "client@example.test", phone: null }, error: null };
+      if (table === "clients") return { data: booking.client, error: null };
       if (table === "appointments") return { data: { id: "appointment", client_id: "client", practitioner_id: booking.assignedId, starts_at: "2099-01-01T15:00:00.000Z" }, error: null };
       if (booking.lookupError) return { data: null, error: { message: "synthetic private lookup detail" } };
       const assigned = booking.assigned as Record<string, unknown>;
@@ -65,7 +69,14 @@ vi.mock("@/lib/email/send-appointment", () => ({
   recordEmailAttempt: vi.fn(), logEmailFailure: vi.fn(),
   sendCancellationEmail: vi.fn(), sendPostcareToClient: vi.fn(),
 }));
-vi.mock("@/lib/sms/send-appointment", () => ({ sendBookingConfirmationSmsToClient: vi.fn() }));
+vi.mock("@/lib/email/client-notice", () => ({ clientNotice: () => ({
+  recover: async (_proof: unknown, report?: (result: unknown) => void) => {
+    if (!booking.recovered) return false;
+    report?.(booking.recovered);
+    return (booking.recovered as { ok: boolean }).ok;
+  },
+}) }));
+vi.mock("@/lib/sms/send-appointment", () => ({ sendBookingConfirmationSmsToClient: booking.sms }));
 
 import { bookAppointmentForClientAction } from "@/app/(app)/calendar/actions";
 import { fetchSlotsForClientBookingAction } from "@/app/(app)/clients/[id]/booking-actions";
@@ -79,6 +90,10 @@ function bookFor(target = "B") {
 
 beforeEach(() => {
   cardGate.mode = null;
+  booking.client = { id: "client", name: "Synthetic Client", email: "client@example.test", phone: null };
+  booking.confirmationsOn = true;
+  booking.sms.mockReset();
+  booking.recovered = null;
   cardGate.verify.mockReset();
   booking.managed = false;
   booking.onSlotsRead = null;
@@ -119,6 +134,22 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
   it.each([["unavailable", "not_sent"], ["closed", "closed"]])("tells staff when the confirmation notice is %s", async (notice, clientEmail) => {
     booking.clientEmail.mockResolvedValueOnce({ ok: false, error: "unknown", retryable: false, notice } as never);
     expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment", clientEmail });
+  });
+
+  describe("a client without a confirmed address", () => {
+    beforeEach(() => { booking.client = { ...booking.client, email: null, pending_email: "pending@example.test" }; });
+    it("keeps the booking and says why no email went out", async () => {
+      expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment", clientEmail: "no_address" });
+      expect(booking.clientEmail).not.toHaveBeenCalled();
+    });
+    it("says nothing when the confirmation text went out", async () => {
+      booking.sms.mockResolvedValueOnce({ ok: true, messageSid: "synthetic" });
+      expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
+    });
+    it("says nothing when the studio sends no confirmation emails", async () => {
+      booking.confirmationsOn = false;
+      expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
+    });
   });
 
   it("retains self-assigned owner notifications", async () => {

@@ -13,7 +13,7 @@ import { emailBookingReference } from "@/lib/email/booking-reference";
 import { withReference } from "@/lib/email/subject-reference";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 
-export type MoveNotificationStatus = "sent" | "skipped" | "degraded" | "closed";
+export type MoveNotificationStatus = "sent" | "no_address" | "degraded" | "closed";
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -165,7 +165,7 @@ export async function notifyAppointmentMoved(
       return "degraded";
     }
     const email = row.client?.email ?? null;
-    if (!email) return "skipped";
+    if (!email) return "no_address";
 
     const tz = row.studio?.timezone ?? "America/Toronto";
     const start = new Date(row.starts_at);

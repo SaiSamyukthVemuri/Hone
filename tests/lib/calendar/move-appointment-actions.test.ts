@@ -107,6 +107,14 @@ describe("custom_time — owner authorization", () => {
       }
     },
   );
+  it.each([
+    ["no_address", "moved", "Appointment moved. There is no confirmed email address for this client, so no email went out. Please let them know yourself."],
+    ["sent", "moved", "Appointment moved."],
+  ])("keeps the move and words a %s email after %s truthfully", async (status, result, message) => {
+    state.rpcResult = [{ result, new_starts_at: localISO("03:00"), new_ends_at: localISO("04:00") }];
+    h.notify.mockResolvedValueOnce(status);
+    expect(await moveAppointmentAction(baseMove())).toMatchObject({ ok: true, notificationStatus: status, message });
+  });
   it("tells staff truthfully that a closed notice sent no new email", async () => {
     h.notify.mockResolvedValueOnce("closed");
     expect(await moveAppointmentAction(baseMove())).toMatchObject({

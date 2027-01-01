@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { readClientEmailProblem } from "@/lib/email/client-email-problem";
 import MoveAppointmentDialog, { type MoveDialogAppointment } from "./MoveAppointmentDialog";
 
 type Props = {
@@ -50,7 +51,7 @@ export function MoveAppointmentButton({
         onMoved={(r) => {
           setOpen(false);
           setNotice(r.message);
-          const problem = r.notificationStatus === "degraded" ? "unconfirmed" : r.notificationStatus === "closed" ? "closed" : null;
+          const problem = r.notificationStatus === "degraded" ? "unconfirmed" : readClientEmailProblem(r.notificationStatus);
           setEmailed(problem === null);
           // Constraint: a parent that closes on success would take the warning with it, so the visit page shows it.
           if (problem && onMoved) {
