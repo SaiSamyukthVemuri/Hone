@@ -330,7 +330,7 @@ export default async function AppointmentDetailPage({
     ? await loadVisitAftercareView(supabase, id, studio)
     : null;
   return (
-    <div className="flex flex-col gap-6">
+    <div id="appointment-details" className="flex scroll-mt-24 flex-col gap-6">
       <Link
         href={back.href}
         className={cx(CONTROL_MIN_TOUCH, "self-start text-sm text-neutral-500", TEXT_LINK_FEEDBACK)}

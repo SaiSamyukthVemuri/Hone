@@ -236,8 +236,8 @@ export default async function SessionDetailPage({
         switches: read.kind === "on" ? read.settings : null,
         soleMachine: read.kind === "off" && !session.chart_completed_at ? await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id) : null,
       })),
-      getProbeLotSuggestions(studio.id),
-      getProbeLotInventory(studio.id),
+      getProbeLotSuggestions(studio.id, studio.timezone),
+      getProbeLotInventory(studio.id, studio.timezone),
       readSessionCounts(),
     ]).then(([blockChain, multiplexOffer, convertRead, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, [runningTotal, priorLaserCount]]) => ({
       blockChain, multiplexOffer, convertRead, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,

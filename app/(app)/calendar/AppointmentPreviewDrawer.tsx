@@ -164,7 +164,7 @@ export function AppointmentPreviewDrawer({
         )}
 
         <Link
-          href={`/calendar/${a.id}${returnTo}`}
+          href={`/calendar/${a.id}${returnTo}#appointment-details`}
           className="mt-1 inline-flex items-center justify-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
           Open full details
