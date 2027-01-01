@@ -1,6 +1,8 @@
 import { FREE_TEXT_CLAUSE_BREAKS, FREE_TEXT_STOP_PHRASES } from "./keywords";
 
 const CLAUSE_BREAKS = /[.!?,;:\n]+/;
+// Constraint: a line that ends in a negation runs on, unless the next line is a STOP by itself.
+const RUN_ON_LINE = /\b((?:do|did|would)(?:n['\u2018\u2019]?t| not)|never)((?: want| ask| wish| like| need)?(?: you| u)?(?: to)?)[ \t]*[\r\n]+(?!\s*stop\W*(?:[\r\n]|$))/gi;
 
 function simpleWords(text: string): string {
   return text
@@ -58,15 +60,19 @@ const REQUESTS = [
 
 const ASK = `(?:stop|quit|cease|cancel|end|turn off|no more|(?:${DO_NOT}|no longer) (?:want|wish|need|send|keep sending)) ${DETAIL}`;
 
+const NOT_WANTED = "(?:dont|do not|didnt|did not|wouldnt|would not|never) (?:want|wanted|ask|asked|wish|like|say|said|mean|meant|need|tell|told)";
+const STOP_WORD = "(?:stop|quit|cease|cancel|end|turn off|switch off|unsubscribe|opt|remove|delete|lose|take|revoke)";
+const STOPPED = "(?:stopped|ended|cancelled|canceled|turned off|switched off|removed|deleted|taken)";
+
 // Constraint: each match is cut out of its clause, so it cancels only the words it covers.
 const NOT_A_REQUEST = [
+  `\\b${NOT_WANTED} (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:be )?(?:${STOP_WORD}|${STOPPED})\\b`,
+  `\\b${NOT_WANTED} (?:for )?${DETAIL}${TEXTS} (?:to (?:be )?(?:${STOP_WORD}|${STOPPED}|go away)|${STOPPED})\\b`,
   `\\b${ASK}(?:messages|msgs|messaging|reminders|notifications|communications?)(?: me| us)? (?:by|via|through|over|on|in) (?:my |your )?e ?mails?\\b(?! (?:and|or|nor) (?:by |via )?(?:text|txt|sms)(?! me))`,
   `\\b${ASK}(?:contacting|${TEXTS})(?: me| us)? (?:again )?(?:${AT_TIMES}|so (?:much|often|many|late|early))\\b`,
   /(?<!\b(?:you|u) )\b(?:dont|do not|never|not to) (?:ever |please )?(?:remove|delete|lose|take|turn off|revoke|cease)\b/,
-  /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:be )?(?:remove|removed|delete|deleted|lose|take|taken|turn off|revoke|cease)\b/,
   /\bne (?:(?:me|pas|veux|souhaite|desire|etre) ){0,4}(?:desabonn|desinscri)[a-z]*/,
   /\b(?:dont|do not|never|not to|ne) (?:ever |please )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
-  /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\bdid (?:you|u|they|it|we|i) (?:guys |all )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\b(?:bus|train|tram|subway|metro|streetcar|next|last|my|the|a|one|more|non) stop\b/,
   /\bi (?:cant|cannot|wont|will not) stop\b/,
@@ -85,7 +91,7 @@ const STILL_WANTS_TEXTS = new RegExp(
 // Constraint: a phone's reaction quotes Hone's own "Reply STOP to opt out" back, and that is not a request.
 export function isFreeTextOptOut(body: string): boolean {
   if (isPublishedRequest(body)) return true;
-  const clauses = body.split(CLAUSE_BREAKS).map(plainWords);
+  const clauses = body.replace(RUN_ON_LINE, (_line, no: string, rest: string) => `${no}${rest} `).split(CLAUSE_BREAKS).map(plainWords);
   if (clauses.some((clause) => STILL_WANTS_TEXTS.test(clause))) return false;
   return clauses.some((clause) => {
     const rest = NOT_A_REQUEST.reduce((words, r) => words.replace(r, "|"), clause);

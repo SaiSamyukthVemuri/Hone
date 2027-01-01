@@ -60,6 +60,11 @@ beforeEach(() => {
 });
 
 const OPTS_OUT = [
+  "No I don't\nStop",
+  "I never signed up\nStop texting me",
+  "I don't want texts\nplease stop",
+  "I don't want\nany more texts",
+  "Hi\r\nStop",
   "Don't cancel my appointment but stop texting me",
   "I don't want to cancel my visit just stop the texts",
   "Did you cancel my visit? I said stop texting me",
@@ -207,6 +212,9 @@ const SENT_BY_HONE = (() => {
 })();
 
 const KEEPS_TEXTS = [
+  "Please don't\nstop texting me",
+  "Do not\r\nunsubscribe me",
+  "I don\u2019t want you to\nstop the reminders",
   "Can you stop sending the reminders by email and text me instead",
   "Stop sending me appointment reminders by email",
   "No more reminders by email please",
@@ -332,6 +340,38 @@ describe("a message that is not a request to stop texts writes nothing", () => {
     const res = await say(text);
     expect(res.status).toBe(200);
     expect(h.signed.filter((args) => args.p_kind === "stop")).toEqual([]);
+  });
+});
+
+const NOUNS = ["texts", "the texts", "my reminders", "appointment reminders", "these messages", "text messages", "your texts"];
+const STOP_VERBS = ["stop", "cancel", "end", "turn off", "quit"];
+const STOPPED_FORMS = ["stopped", "cancelled", "canceled", "turned off", "ended", "switched off"];
+const UNWANTED = ["I don't want", "I do not want", "I didn't ask for", "I never asked for", "I don't need", "I wouldn't want", "I don't wish for"];
+
+const misread = (messages: string[], optsOut: boolean) => messages.filter((m) => isFreeTextOptOut(m) !== optsOut);
+
+describe("every word order of a request is read the same way", () => {
+  it("not wanting texts to stop keeps them", () => {
+    const messages = NOUNS.flatMap((noun) => [
+      ...STOP_VERBS.flatMap((verb) => [
+        ...["Don't", "Do not", "Please don't", "Never", "Please do not ever"].flatMap((no) => [`${no} ${verb} ${noun}`, `${no} ${verb} sending ${noun}`]),
+        ...UNWANTED.flatMap((no) => [`${no} you to ${verb} ${noun}`, `${no.replace(/ for$/, "")} to ${verb} ${noun}`, `${no} ${noun} to ${verb}`]),
+      ]),
+      ...STOPPED_FORMS.flatMap((stopped) => UNWANTED.flatMap((no) => [`${no} ${noun} ${stopped}`, `${no} ${noun} to be ${stopped}`])),
+      `I don't want to stop getting ${noun}`, `I don't want to lose ${noun}`, `I don't want ${noun} to go away`,
+    ]);
+    expect(messages.length).toBeGreaterThan(1500);
+    expect(misread(messages, false)).toEqual([]);
+  });
+
+  it("not wanting texts opts out, with or without a stop after it", () => {
+    const messages = NOUNS.flatMap((noun) => [
+      ...["", "Please ", "Can you ", "Hi, "].flatMap((lead) => STOP_VERBS.map((verb) => `${lead}${verb} ${noun}`)),
+      ...["Stop sending me", "Please quit sending", "I don't want", "I do not want any more", "I no longer want", "I don't need", "No more", "Don't send me",
+        "I don't want to get", "I don't want to receive", "I want you to stop", "I asked you to stop", "I told you to stop"].map((ask) => `${ask} ${noun}`),
+      ...["stop", "please stop", "just stop", "so stop"].flatMap((end) => [`I don't want ${noun}, ${end}`, `I don't want ${noun} ${end}`]),
+    ]);
+    expect(misread(messages, true)).toEqual([]);
   });
 });
 
