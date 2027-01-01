@@ -87,6 +87,12 @@ describe("0743 recurring break extension and closures", () => {
     );
   });
 
+  it("replaces a break copy inside one exception block, so a blocked insert keeps the old copy", () => {
+    expect(lastBody(UP, "write_break_reservations")).toMatch(
+      /begin\s+delete from public\.studio_calendar_reservations r\s[^;]*;\s+if v_best_s is not null then\s+insert into [^;]*;\s+end if;\s+exception when exclusion_violation then/,
+    );
+  });
+
   it("only deletes break occurrences that have not begun", () => {
     const deletes = [...UP.matchAll(/delete from public\.studio_recurring_break_occurrences[\s\S]*?;/g)].map((m) => m[0]);
     expect(deletes).toHaveLength(1);

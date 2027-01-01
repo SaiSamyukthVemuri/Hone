@@ -163,23 +163,24 @@ begin
     from public.studio_calendar_reservations r
     where r.source_kind = 'recurring_break_occurrence' and r.source_id = v_occ.id and r.resource_key = v_rk;
     if not coalesce(v_have, false) or v_have_s is distinct from v_best_s or v_have_e is distinct from v_best_e then
-      delete from public.studio_calendar_reservations r
-       where r.source_kind = 'recurring_break_occurrence' and r.source_id = v_occ.id and r.resource_key = v_rk;
-      if v_best_s is not null then
-        begin
+      -- Delete and insert share one subtransaction: a replacement a concurrent booking blocks keeps the old copy.
+      begin
+        delete from public.studio_calendar_reservations r
+         where r.source_kind = 'recurring_break_occurrence' and r.source_id = v_occ.id and r.resource_key = v_rk;
+        if v_best_s is not null then
           insert into public.studio_calendar_reservations
             (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
           values
             (v_occ.studio_id, case when v_cap_on then v_rk end, v_rk, 'recurring_break_occurrence', v_occ.id,
              v_best_s, v_best_e);
-        exception when exclusion_violation then
-          get stacked diagnostics v_constraint = constraint_name;
-          if v_constraint is distinct from 'no_overlapping_calendar_reservations_per_resource' then
-            raise;
-          end if;
-          v_outcome := 'contended';
-        end;
-      end if;
+        end if;
+      exception when exclusion_violation then
+        get stacked diagnostics v_constraint = constraint_name;
+        if v_constraint is distinct from 'no_overlapping_calendar_reservations_per_resource' then
+          raise;
+        end if;
+        v_outcome := 'contended';
+      end;
     end if;
     v_have := null;
 
