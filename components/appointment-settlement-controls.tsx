@@ -155,7 +155,7 @@ export function AppointmentSettlementControls({
             key={settledId}
             settledId={settledId}
             amount={typeof settledAmountCents === "number" ? formatCadFromCents(settledAmountCents) : null}
-            feeWasChanged={settledQuotedCents !== null && defaultAmountCents !== null && settledQuotedCents !== defaultAmountCents}
+            feeIsNotTodaysPrice={settledQuotedCents !== null && defaultAmountCents !== null && settledQuotedCents !== defaultAmountCents}
             onUndone={onRecorded}
           />
         )}
@@ -487,12 +487,12 @@ function ReceivedPaymentCorrection({
 function UndoRecordedPayment({
   settledId,
   amount,
-  feeWasChanged,
+  feeIsNotTodaysPrice,
   onUndone,
 }: {
   settledId: string;
   amount: string | null;
-  feeWasChanged: boolean;
+  feeIsNotTodaysPrice: boolean;
   onUndone?: () => void | Promise<void>;
 }) {
   const router = useRouter();
@@ -556,7 +556,7 @@ function UndoRecordedPayment({
             If the client already has a receipt for this payment, tell them it no longer counts. Hone cannot see
             whether they have one, and sends them nothing.
           </p>
-          {feeWasChanged && <p>The fee for this visit was changed. Enter that fee again when you take payment.</p>}
+          {feeIsNotTodaysPrice && <p>The fee on this record is not today&rsquo;s price for the visit. Enter the fee you agreed when you take payment.</p>}
           <label>
             Reason (required, kept with the record)
             <input

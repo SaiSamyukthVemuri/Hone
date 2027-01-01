@@ -63,13 +63,13 @@ describe("the confirmation step", () => {
     expect(text).toContain("No money moves");
     expect(text).toContain("If the client already has a receipt");
     expect(text).toContain("sends them nothing");
-    expect(text).not.toContain("The fee for this visit was changed");
+    expect(text).not.toContain("The fee on this record");
     expect(undo).not.toHaveBeenCalled();
   });
-  it("warns when the fee of this visit had been changed", async () => {
+  it("warns when the recorded fee is not today's price, without saying why", async () => {
     await show({ settledQuotedCents: 4000 });
     await click("settlement-undo-open");
-    expect(q("settlement-undo")!.textContent).toContain("Enter that fee again");
+    expect(q("settlement-undo")!.textContent).toContain("The fee on this record is not today’s price for the visit. Enter the fee you agreed when you take payment.");
   });
   it("needs a reason, then sends the record the owner saw and reloads checkout", async () => {
     undo.mockResolvedValue({ ok: true, code: "undone", message: "", settlementId: "record" });
