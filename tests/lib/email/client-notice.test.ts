@@ -5,6 +5,8 @@ import { sendBookingConfirmationToClient, sendEmailSafely } from "@/lib/email/se
 import type { Appointment, Studio } from "@/lib/types/database";
 import { sendWaitlistEmailIdempotent } from "@/lib/email/new-client-waitlist-send";
 import { classifyDelivery } from "@/lib/waitlist/delivery/policy";
+import { clientEmailProblem } from "@/lib/email/client-email-problem";
+import { notifyAppointmentMoved } from "@/lib/email/notify-appointment-moved";
 import { SMS_HASH_TEST_KEY_1 } from "@/tests/stubs/sms-hash-test-env";
 import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
 import type { SmsSendResult } from "@/lib/sms/send-appointment";
@@ -15,6 +17,10 @@ vi.mock("@/lib/email/client", () => ({
   resend: null,
   getResendTransport: () => provider.enabled ? { emails: { send: provider.send } } : null,
 }));
+const alerts = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: alerts }));
+vi.mock("@/lib/booking/client-self-service-policy-store", () => ({ loadClientSelfServicePolicy: async () => ({ ok: false }) }));
+vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "synthetic" }));
 const slot = "a0000000-0000-0000-0000-000000000001";
 const receipt = "b0000000-0000-0000-0000-000000000002";
 const phone = "+12065550167";
@@ -39,6 +45,7 @@ beforeEach(() => {
   vi.stubEnv("SMS_PHONE_HASH_KEYS", JSON.stringify({ k1: SMS_HASH_TEST_KEY_1 }));
   vi.stubEnv("SMS_PHONE_HASH_ACTIVE_KEY", "k1");
   provider.enabled = true;
+  alerts.mockReset();
   provider.send.mockReset().mockResolvedValue(accepted);
   rpc.mockReset().mockResolvedValue({ data: "settled", error: null });
 });
@@ -308,5 +315,65 @@ describe("one transactional email slot", () => {
     })).status).toBe("rejected");
     expect(rpc).not.toHaveBeenCalled();
     expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a withheld client email says why", () => {
+  const send = (notice: ReturnType<typeof clientNotice>) => sendEmailSafely({ ...payload, clientNotice: notice });
+
+  it.each(["appointment_confirmation", "appointment_reschedule", "appointment_cancellation"] as const)(
+    "tells an unavailable slot from a closed one for %s", async purpose => {
+      rpc.mockResolvedValueOnce(outage);
+      expect(clientEmailProblem(await send(clientNotice(admin, { ...scope, purpose })))).toBe("not_sent");
+      rpc.mockResolvedValueOnce(closed);
+      expect(clientEmailProblem(await send(clientNotice(admin, { ...scope, purpose })))).toBe("closed");
+      rpc.mockResolvedValueOnce(primary);
+      const once = clientNotice(admin, { ...scope, purpose });
+      expect(clientEmailProblem(await send(once))).toBeNull();
+      expect(clientEmailProblem(await send(once))).toBe("closed");
+      rpc.mockResolvedValueOnce(primary);
+      provider.send.mockRejectedValueOnce(new Error("timeout"));
+      expect(clientEmailProblem(await send(clientNotice(admin, { ...scope, purpose })))).toBe("unconfirmed");
+      expect(provider.send).toHaveBeenCalledTimes(2);
+    });
+
+  it.each(["waitlist_invitation", "waitlist_join_acknowledgement"] as const)(
+    "reports a %s that never reached the provider as not delivered and alerts without client data", async purpose => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      rpc.mockResolvedValueOnce(outage);
+      const result = await sendWaitlistEmailIdempotent({
+        ...payload, studioId: scope.studioId, eventScope: scope.subjectId, namespace: "client",
+        notice: { admin, purpose }, payloadCarriesSecret: purpose === "waitlist_invitation",
+      });
+      expect(classifyDelivery(result, "invitation")).toMatchObject({
+        delivered: "no", providerAttempted: false, sameEventRetryAllowed: false,
+      });
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(alerts).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        event: "waitlist_client_email_not_sent", studioId: scope.studioId, safeDetails: { purpose, reason: "notice_unavailable" },
+      }));
+      expect(JSON.stringify(alerts.mock.calls)).not.toContain(payload.to);
+      log.mockRestore();
+    });
+
+  it.each([["unavailable", "degraded"], ["closed", "closed"]] as const)(
+    "reports a move whose notice is %s as %s", async (kind, status) => {
+      rpc.mockResolvedValueOnce(kind === "closed" ? closed : outage);
+      const row = { id: scope.subjectId, client_id: scope.clientId, starts_at: scope.startsAt, client: { name: "Fictional", email: payload.to },
+        service: null, studio: null, practitioner: null };
+      const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: row, error: null }) };
+      const db = { rpc, from: () => chain } as unknown as SupabaseClient;
+      expect(await notifyAppointmentMoved(db, { appointmentId: scope.subjectId, studioId: scope.studioId, appOrigin: "https://studio.example.invalid" })).toBe(status);
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(alerts.mock.calls.map(([a]) => a.safeDetails.reason)).toEqual(kind === "closed" ? [] : ["notice_unavailable"]);
+      expect(JSON.stringify(alerts.mock.calls)).not.toContain(payload.to);
+    });
+
+  it("alerts when a moved appointment cannot be read back for its email", async () => {
+    const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: null, error: { code: "08006" } }) };
+    expect(await notifyAppointmentMoved({ rpc, from: () => chain } as unknown as SupabaseClient, {
+      appointmentId: scope.subjectId, studioId: scope.studioId, appOrigin: "https://studio.example.invalid",
+    })).toBe("degraded");
+    expect(alerts).toHaveBeenCalledTimes(1);
   });
 });

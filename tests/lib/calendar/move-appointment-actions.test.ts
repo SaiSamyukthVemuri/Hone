@@ -107,6 +107,13 @@ describe("custom_time — owner authorization", () => {
       }
     },
   );
+  it("tells staff truthfully that a closed notice sent no new email", async () => {
+    h.notify.mockResolvedValueOnce("closed");
+    expect(await moveAppointmentAction(baseMove())).toMatchObject({
+      ok: true, notificationStatus: "closed",
+      message: "Appointment moved. No new email went to the client. One may already have been sent, or this change can’t be emailed.",
+    });
+  });
   it("owner can move to a future outside-hours custom time (RPC called, ID preserved)", async () => {
     const res = await moveAppointmentAction(baseMove());
     expect(res.ok).toBe(true);

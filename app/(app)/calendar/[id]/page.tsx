@@ -44,6 +44,7 @@ import { getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "
 import { appointmentReturn } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
+import { ClientEmailProblemNotice } from "@/components/appointment/client-email-problem-notice";
 import { PostcareSection } from "@/components/appointment/postcare-section";
 import { BookingHistory } from "@/components/appointment/booking-attribution";
 import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
@@ -119,6 +120,7 @@ export default async function AppointmentDetailPage({
     from?: string | string[];
     ahead?: string | string[];
     cancelled?: string | string[];
+    client_email?: string | string[];
   }>;
 }) {
   const { id } = await params;
@@ -356,6 +358,7 @@ export default async function AppointmentDetailPage({
           Appointment cancelled.
         </p>
       ) : null}
+      <ClientEmailProblemNotice value={(await searchParams).client_email} />
 
       <StatusHeader
         serviceName={data.service?.name ?? "Appointment"}

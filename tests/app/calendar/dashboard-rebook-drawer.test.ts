@@ -7,9 +7,9 @@ import { DashboardRebookContext } from "@/app/(app)/calendar/dashboard-rebook-co
 import type { DashboardRebook } from "@/lib/calendar/dashboard-rebook";
 import type { Service } from "@/lib/types/database";
 const calls = vi.hoisted(() => ({
-  book: vi.fn(), slots: vi.fn(), target: vi.fn(), last: vi.fn(), replace: vi.fn(), refresh: vi.fn(), close: vi.fn(),
+  book: vi.fn(), slots: vi.fn(), target: vi.fn(), last: vi.fn(), replace: vi.fn(), push: vi.fn(), refresh: vi.fn(), close: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({useRouter: () => ({replace: calls.replace, refresh: calls.refresh})}));
+vi.mock("next/navigation", () => ({useRouter: () => ({replace: calls.replace, push: calls.push, refresh: calls.refresh})}));
 vi.mock("@/app/(app)/calendar/actions", () => ({
   bookAppointmentForClientAction: calls.book, createClientForCalendarBookingAction: vi.fn(), fetchLastServiceForClientAction: calls.last,
 }));
@@ -55,6 +55,13 @@ describe("booking another visit from the dashboard", () => {
     expect(Object.fromEntries(form)).toEqual({client_id: "person", service_id: "treatment", practitioner_id: "practitioner", starts_at: slot.start});
     expect(calls.replace).toHaveBeenCalledWith(origin.dashboardHref);
     expect(calls.refresh).not.toHaveBeenCalled();
+  });
+  it("opens the booked visit with the warning when its confirmation email was not sent", async () => {
+    calls.book.mockResolvedValue({ok: true, appointmentId: id, clientEmail: "not_sent"});
+    await mount();
+    await act(async () => button("Book appointment").click());
+    expect(calls.push).toHaveBeenCalledWith(`/calendar/${id}?client_email=not_sent`);
+    expect(calls.replace).not.toHaveBeenCalled();
   });
   it("keeps a lost slot in the drawer, shows the error, and clears the attempted time", async () => {
     calls.book.mockResolvedValue({ok: false, error: "That time was just taken."});

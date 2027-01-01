@@ -3,6 +3,7 @@ export const LOCAL_REFUSAL_CODES = [
   "invalid_recipient",
   "missing_tenant_scope",
   "missing_event_scope",
+  "notice_unavailable",
 ] as const;
 
 export type LocalRefusalCode = (typeof LOCAL_REFUSAL_CODES)[number];

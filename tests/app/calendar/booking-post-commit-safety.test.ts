@@ -116,6 +116,11 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
     } finally { log.mockRestore(); }
   });
 
+  it.each([["unavailable", "not_sent"], ["closed", "closed"]])("tells staff when the confirmation notice is %s", async (notice, clientEmail) => {
+    booking.clientEmail.mockResolvedValueOnce({ ok: false, error: "unknown", retryable: false, notice } as never);
+    expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment", clientEmail });
+  });
+
   it("retains self-assigned owner notifications", async () => {
     booking.assignedId = "A";
     booking.assigned = { ...booking.assigned, id: "A", display_name: "Owner A", email: "a@example.test" };

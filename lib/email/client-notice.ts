@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WaitlistSendOutcome } from "./new-client-waitlist-send";
 import type { EmailSendResult } from "./send-appointment";
+import { localRefusal } from "./send-refusals";
 
 type AppointmentScope = {
   studioId: string;
@@ -81,14 +82,15 @@ async function settle(admin: SupabaseClient, id: string, outcome: Settlement, re
 }
 
 type Handoff = (key: string) => Promise<EmailSendResult>;
-const unavailable = (): EmailSendResult => ({ ok: false, error: "unknown", retryable: false });
+const unconfirmed = (): EmailSendResult => ({ ok: false, error: "unknown", retryable: false });
+const withheld = (notice: "closed" | "unavailable"): EmailSendResult => ({ ok: false, error: "unknown", retryable: false, notice });
 
 async function deliver(admin: SupabaseClient, id: string, send: Handoff): Promise<EmailSendResult> {
   let result: EmailSendResult;
   try {
     result = await send("hone-client-notice-v1/" + id);
   } catch {
-    result = unavailable();
+    result = unconfirmed();
   }
   if (result.ok) await settle(admin, id, "accepted", result.messageId);
   else if (result.error === "not_configured" || result.error === "no_recipient" || result.error === "invalid_recipient")
@@ -105,13 +107,13 @@ export function clientNotice(admin: SupabaseClient, original: AppointmentScope) 
   let pending: { to: string; send: Handoff } | null = null;
   return {
     async send(to: string, send: Handoff): Promise<EmailSendResult> {
-      if (used) return unavailable();
+      if (used) return withheld("closed");
       used = true;
       const slot = await claim(admin, scope, to);
       if (typeof slot !== "string") return deliver(admin, slot.id, send);
       // Security: retain only the original approved notice if no provider call was made.
       if (slot === "unavailable" && scope.purpose === "appointment_confirmation") pending = { to, send };
-      return unavailable();
+      return withheld(slot);
     },
     async recover(readProof: () => ConfirmationRecoveryProof | null): Promise<boolean> {
       const queued = pending;
@@ -145,7 +147,22 @@ export async function sendWaitlistNotice(
   send: () => Promise<WaitlistSendOutcome>,
 ): Promise<WaitlistSendOutcome> {
   const slot = await claim(admin, scope, to);
-  if (typeof slot === "string") return { status: "ambiguous", reason: "notice_unconfirmed" };
+  if (slot === "unavailable") {
+    try {
+      const { recordOpsAlert } = await import("@/lib/ops/alerts");
+      await recordOpsAlert({
+        severity: "warning",
+        event: "waitlist_client_email_not_sent",
+        message: "A waitlist email was not sent because its delivery slot could not be claimed.",
+        studioId: scope.studioId,
+        route: "lib/email/client-notice",
+        safeDetails: { purpose: scope.purpose, reason: "notice_unavailable" },
+      });
+    } catch {
+    }
+    return localRefusal("notice_unavailable");
+  }
+  if (slot === "closed") return { status: "ambiguous", reason: "notice_unconfirmed" };
   let result: WaitlistSendOutcome;
   try {
     result = await send();

@@ -24,6 +24,7 @@ export function MoveAppointmentButton({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [emailed, setEmailed] = useState(true);
 
   return (
     <>
@@ -38,7 +39,7 @@ export function MoveAppointmentButton({
         {label}
       </button>
       {notice && (
-        <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400" role="status">{notice}</p>
+        <p className={`mt-2 text-xs ${emailed ? "text-emerald-700 dark:text-emerald-400" : "text-amber-800 dark:text-amber-300"}`} role="status">{notice}</p>
       )}
       <MoveAppointmentDialog
         open={open}
@@ -49,6 +50,13 @@ export function MoveAppointmentButton({
         onMoved={(r) => {
           setOpen(false);
           setNotice(r.message);
+          const problem = r.notificationStatus === "degraded" ? "unconfirmed" : r.notificationStatus === "closed" ? "closed" : null;
+          setEmailed(problem === null);
+          // Constraint: a parent that closes on success would take the warning with it, so the visit page shows it.
+          if (problem && onMoved) {
+            router.push(`/calendar/${appointment.id}?client_email=${problem}`);
+            return;
+          }
           router.refresh();
           onMoved?.();
         }}

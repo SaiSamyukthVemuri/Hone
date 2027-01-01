@@ -36,6 +36,7 @@ import {
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
 import { clientNotice } from "@/lib/email/client-notice";
+import { clientEmailProblem, type ClientEmailProblem } from "@/lib/email/client-email-problem";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
@@ -47,7 +48,7 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 
 export type BookResult =
-  | { ok: true; appointmentId: string }
+  | { ok: true; appointmentId: string; clientEmail?: ClientEmailProblem }
   | { ok: false; error: string; code?: "slot_taken" };
 
 type BookingRpcRow = {
@@ -338,6 +339,7 @@ export async function bookAppointmentForClientAction(
     };
   };
 
+  const report: EmailReport = { clientEmail: null };
   try {
     await dispatchBookingEmails({
       appointment: created,
@@ -351,7 +353,7 @@ export async function bookAppointmentForClientAction(
       clientSmsOptedOutAt: client.sms_opted_out_at,
       clientSmsOptOutSource: client.sms_opt_out_source ?? null,
       notes,
-    });
+    }, report);
   } catch (e) {
     console.error(
       `booking_action_post_commit_error:dispatch:${e instanceof Error ? e.name : "unknown"}`,
@@ -365,7 +367,7 @@ export async function bookAppointmentForClientAction(
 
   captureServerEvent("appointment_booked");
 
-  return { ok: true, appointmentId: created.id };
+  return { ok: true, appointmentId: created.id, ...(report.clientEmail ? { clientEmail: report.clientEmail } : {}) };
 }
 
 const LOGGABLE_ERROR_NAMES = new Set([
@@ -384,6 +386,7 @@ function boundedErrorName(err: unknown): string {
 
 export async function cancelAppointmentAction(formData: FormData): Promise<{
   ok: true;
+  clientEmail?: ClientEmailProblem;
 } | { ok: false; error: string }> {
   const appointmentId = formDataStr(formData, "appointment_id");
   const reason = formDataStrOrNull(formData, "reason");
@@ -434,6 +437,12 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     actorPractitionerId: practitioner.id,
   });
 
+  let clientEmail: ClientEmailProblem | null = null;
+  const reportUnsentEmail = (problem: ClientEmailProblem, error = "unknown") => {
+    clientEmail = problem;
+    if (problem === "closed") return;
+    logEmailFailure({ appointmentId, emailType: "cancellation", error, retryable: false, attemptNumber: 1, studioId: studio.id });
+  };
   const supabase = await createClient();
   const { data: appt } = await supabase
     .from("appointments")
@@ -442,11 +451,12 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     .eq("studio_id", studio.id)
     .maybeSingle();
   if (appt) {
-    const { data: client } = await supabase
+    const { data: client, error: clientError } = await supabase
       .from("clients")
       .select("name, email")
       .eq("id", appt.client_id)
       .maybeSingle();
+    if (clientError) reportUnsentEmail("not_sent");
     const { data: service } = appt.service_id
       ? await supabase
           .from("services")
@@ -457,7 +467,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
 
     if (client?.email) {
       try {
-        await sendCancellationEmail({
+        const sent = await sendCancellationEmail({
           nameReader: admin,
           clientNotice: clientNotice(admin, {
             studioId: studio.id, subjectId: appointmentId, clientId: appt.client_id,
@@ -477,7 +487,10 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
           isClient: true,
           rebookUrl: `${getRequiredAppOrigin()}/book/${studio.slug}`,
         });
+        const problem = clientEmailProblem(sent);
+        if (problem) reportUnsentEmail(problem, sent.ok ? undefined : sent.error);
       } catch (err) {
+        reportUnsentEmail("unconfirmed");
         safeLog.error(
           JSON.stringify({
             event: "client_cancel_notification_email_failed",
@@ -488,11 +501,13 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     }
 
     revalidatePath(`/clients/${appt.client_id}`);
+  } else {
+    reportUnsentEmail("not_sent");
   }
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
   revalidatePath(`/calendar/${appointmentId}`);
-  return { ok: true };
+  return { ok: true, ...(clientEmail ? { clientEmail } : {}) };
 }
 
 export type AppointmentStateActionResult =
@@ -764,7 +779,9 @@ type DispatchParams = {
   notes: string | null;
 };
 
-async function dispatchBookingEmails(p: DispatchParams) {
+type EmailReport = { clientEmail: ClientEmailProblem | null };
+
+async function dispatchBookingEmails(p: DispatchParams, report: EmailReport) {
   const appOrigin = getRequiredAppOrigin();
   const token = generateCancellationToken(
     p.appointment.id,
@@ -825,6 +842,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       treatmentTimeLine,
       appBaseUrl: appOrigin,
     });
+    report.clientEmail = clientEmailProblem(result);
     await recordEmailAttempt(admin, p.appointment.id, "confirmation", result.ok);
     if (!result.ok) {
       logEmailFailure({
@@ -852,7 +870,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     intakeUrl: intake?.url ?? null,
     manageUrl,
   });
-  await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, p.clientPhone));
+  if (await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, p.clientPhone))) report.clientEmail = null;
 
   if (p.studio.notify_practitioner_on_new_booking === false) {
     return;

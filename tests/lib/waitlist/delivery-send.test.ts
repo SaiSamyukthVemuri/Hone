@@ -1847,16 +1847,17 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
     // Secondary now rather than load-bearing — the type is what enforces it.
     // Kept because going through `localRefusal` is also what keeps the four
     // call sites greppable when someone is auditing them.
-    const raw = readFileSync(
-      join(process.cwd(), "lib/email/new-client-waitlist-send.ts"),
-      "utf8",
-    );
-    const code = raw
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    expect([...code.matchAll(/localRefusal\("/g)]).toHaveLength(
-      LOCAL_REFUSAL_CODES.length,
-    );
+    const raised = (file: string) => {
+      const code = readFileSync(join(process.cwd(), file), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, "");
+      return [...code.matchAll(/localRefusal\("([a-z_]+)"/g)].map((m) => m[1]);
+    };
+    const transport = raised("lib/email/new-client-waitlist-send.ts");
+    const claim = raised("lib/email/client-notice.ts");
+    expect(transport).toHaveLength(4);
+    expect(claim).toEqual(["notice_unavailable"]);
+    expect([...transport, ...claim].sort()).toEqual([...LOCAL_REFUSAL_CODES].sort());
   });
 
   it("an untrusted provider name never reaches a refusal code", () => {
@@ -1990,12 +1991,13 @@ describe("the policy module stays free of transport side effects", () => {
     for (const src of [policy, transport]) {
       expect(src).not.toMatch(/const LOCAL_REFUSAL_CODES\s*[:=]/);
     }
-    // And the set still holds exactly the transport's four local codes.
+    // And the set still holds exactly the transport's four local codes and the claim's one.
     expect([...LOCAL_REFUSAL_CODES].sort()).toEqual([
       "invalid_recipient",
       "missing_event_scope",
       "missing_tenant_scope",
       "not_configured",
+      "notice_unavailable",
     ]);
   });
 });

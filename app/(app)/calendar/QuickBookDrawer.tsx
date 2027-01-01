@@ -492,6 +492,10 @@ export function QuickBookDrawer({
         }
         return;
       }
+      if (r.clientEmail) {
+        router.push(`/calendar/${r.appointmentId}?client_email=${r.clientEmail}`);
+        return;
+      }
       if (rebook) {
         router.replace(rebook.dashboardHref);
         return;

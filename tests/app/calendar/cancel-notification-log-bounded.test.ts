@@ -85,7 +85,7 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
   );
   it("a thrown error quoting a phone and email never reaches the log; the cancel still succeeds", async () => {
     state.sendCancellationEmail.mockRejectedValue(new Error(`Invalid recipient: ${PHONE} / ${EMAIL}`));
-    await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true });
+    await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true, clientEmail: "unconfirmed" });
     expect(state.sendCancellationEmail).toHaveBeenCalledTimes(1);
     expect(state.schedule).toHaveBeenCalledExactlyOnceWith(expect.anything(), "s-1", "a-1");
     const out = logged(errorSpy);

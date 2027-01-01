@@ -13,6 +13,7 @@ import {
 import { utcInstantFromLocal, localTimeString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { CLIENT_EMAIL_PROBLEM_COPY } from "@/lib/email/client-email-problem";
 import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
@@ -418,6 +419,8 @@ export async function moveAppointmentAction(input: {
     message:
       notificationStatus === "degraded"
         ? `Appointment ${verb}, but the client notification could not be delivered.`
-        : `Appointment ${verb}.`,
+        : notificationStatus === "closed"
+          ? `Appointment ${verb}. ${CLIENT_EMAIL_PROBLEM_COPY.closed}`
+          : `Appointment ${verb}.`,
   };
 }

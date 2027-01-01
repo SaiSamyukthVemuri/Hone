@@ -13,7 +13,7 @@ import { emailBookingReference } from "@/lib/email/booking-reference";
 import { withReference } from "@/lib/email/subject-reference";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 
-export type MoveNotificationStatus = "sent" | "skipped" | "degraded";
+export type MoveNotificationStatus = "sent" | "skipped" | "degraded" | "closed";
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -139,7 +139,10 @@ export async function notifyAppointmentMoved(
       .eq("id", input.appointmentId)
       .eq("studio_id", input.studioId)
       .maybeSingle();
-    if (error || !data) return "degraded";
+    if (error || !data) {
+      await safeMoveAlert(input.studioId, input.appointmentId, "appointment_unreadable");
+      return "degraded";
+    }
     const row = data as unknown as {
       id: string;
       client_id: string;
@@ -158,6 +161,7 @@ export async function notifyAppointmentMoved(
 
     if (input.committed && (!input.committed.clientId || row.id !== input.appointmentId ||
         row.client_id !== input.committed.clientId || Date.parse(row.starts_at) !== Date.parse(input.committed.startsAt))) {
+      await safeMoveAlert(input.studioId, input.appointmentId, "appointment_changed");
       return "degraded";
     }
     const email = row.client?.email ?? null;
@@ -209,7 +213,8 @@ export async function notifyAppointmentMoved(
       text,
     });
     if (res.ok) return "sent";
-    await safeMoveAlert(input.studioId, input.appointmentId, res.retryable ? "provider_retryable" : "provider_permanent");
+    if (res.notice === "closed") return "closed";
+    await safeMoveAlert(input.studioId, input.appointmentId, res.notice ? "notice_unavailable" : res.retryable ? "provider_retryable" : "provider_permanent");
     return "degraded";
   } catch (e) {
     await safeMoveAlert(input.studioId, input.appointmentId, e instanceof Error ? e.name : "unknown");

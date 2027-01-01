@@ -91,7 +91,7 @@ export type EmailSendFailure = (typeof EMAIL_SEND_FAILURES)[number];
 
 export type EmailSendResult =
   | { ok: true; messageId?: string }
-  | { ok: false; error: EmailSendFailure; retryable: boolean; definiteReminderRefusal?: true; definiteNoticeRefusal?: true };
+  | { ok: false; error: EmailSendFailure; retryable: boolean; definiteReminderRefusal?: true; definiteNoticeRefusal?: true; notice?: "closed" | "unavailable" };
 
 const RESEND_TIMEOUT_MS = 15_000;
 
@@ -248,7 +248,7 @@ async function handoffEmail(opts: EmailOptions, noticeKey?: string): Promise<Ema
 
 const EMAIL_LOG_TYPES = new Set([
   "confirmation", "reminder_24h", "reminder_2h", "no_show",
-  "intake_reminder_7d", "intake_reminder_3d",
+  "intake_reminder_7d", "intake_reminder_3d", "cancellation",
 ]);
 function emailTypeForLog(value: unknown): string {
   return typeof value === "string" && EMAIL_LOG_TYPES.has(value) ? value : "unknown";
@@ -348,7 +348,7 @@ const EMAIL_GIVE_UP_ATTEMPT_THRESHOLD = 3;
 
 export function logEmailFailure(opts: {
   appointmentId: string;
-  emailType: EmailType | ClaimableEmailType;
+  emailType: EmailType | ClaimableEmailType | "cancellation";
   error: string;
   retryable: boolean;
   attemptNumber?: number;

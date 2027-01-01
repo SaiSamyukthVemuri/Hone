@@ -105,7 +105,7 @@ describe("staff 'appointment moved' email", () => {
       appOrigin: ORIGIN,
     };
     expect(await notifyAppointmentMoved(admin as never, input)).toBe("degraded");
-    expect(await notifyAppointmentMoved(admin as never, input)).toBe("degraded");
+    expect(await notifyAppointmentMoved(admin as never, input)).toBe("closed");
     expect(sent).toHaveLength(0);
     expect(admin.rpc).toHaveBeenCalledTimes(2);
   });
