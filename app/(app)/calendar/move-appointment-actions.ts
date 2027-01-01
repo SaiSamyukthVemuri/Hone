@@ -14,6 +14,7 @@ import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
 import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { moveReminderNotice } from "@/lib/calendar/move-reminder-notice";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
@@ -184,6 +185,7 @@ export type MoveAppointmentResult =
       resultKind: MoveResultKind;
       notificationStatus: MoveNotificationStatus;
       message: string;
+      reminderNotice: string | null;
     }
   | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" }
   | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
@@ -419,6 +421,15 @@ export async function moveAppointmentAction(input: {
     appOrigin,
     resultKind,
   });
+  const reminderNotice =
+    resultKind === "reassigned" || !appt.client_id
+      ? null
+      : await moveReminderNotice(admin, {
+          studioId: studio.id,
+          appointmentId,
+          clientId: appt.client_id,
+          newStartsAt: row.new_starts_at,
+        });
 
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
@@ -443,5 +454,6 @@ export async function moveAppointmentAction(input: {
       notificationStatus === "degraded"
         ? `Appointment ${verb}, but the client notification could not be delivered.`
         : `Appointment ${verb}.`,
+    reminderNotice,
   };
 }

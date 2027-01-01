@@ -50,6 +50,13 @@ const sessionReads: string[] = [];
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/email/notify-appointment-moved", () => ({ notifyAppointmentMoved: (...a: unknown[]) => notify(...(a as [])) }));
+const reminder = vi.hoisted(() => ({ notice: null as string | null, calls: [] as unknown[] }));
+vi.mock("@/lib/calendar/move-reminder-notice", () => ({
+  moveReminderNotice: async (_admin: unknown, move: unknown) => {
+    reminder.calls.push(move);
+    return reminder.notice;
+  },
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     rpc: async () => ({ data: true, error: null }),
@@ -169,6 +176,8 @@ beforeEach(() => {
   state.window = OPEN_DAY;
   state.sameDayRows = [];
   state.reservations = [];
+  reminder.notice = null;
+  reminder.calls.length = 0;
   state.rpcResult = edited(["duration", "service"]);
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -514,6 +523,16 @@ describe("editAppointmentAction dates and clock changes", () => {
   });
 });
 
-it("says nothing about reminders until the move notice is joined", async () => {
-  expect(await editAppointmentAction(input)).toMatchObject({ ok: true, reminderNotice: null });
+describe("editAppointmentAction reminder notice", () => {
+  it("returns the move's notice after a time change", async () => {
+    reminder.notice = "Synthetic reminder notice.";
+    state.rpcResult = edited(["time"]);
+    expect(await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" })).toMatchObject({ ok: true, reminderNotice: "Synthetic reminder notice." });
+    expect(reminder.calls).toEqual([{ studioId: "studio-1", appointmentId: APPT, clientId: "c1", newStartsAt: "2099-01-01T18:00:00.000Z" }]);
+  });
+  it("asks nothing when the time stays", async () => {
+    reminder.notice = "Synthetic reminder notice.";
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: true, reminderNotice: null });
+    expect(reminder.calls).toEqual([]);
+  });
 });

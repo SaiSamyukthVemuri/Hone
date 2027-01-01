@@ -9,6 +9,7 @@ import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/li
 import { localDateString, resolveTimeFormat, todayInTz, type TimeFormat } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { moveReminderNotice } from "@/lib/calendar/move-reminder-notice";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import {
   EDIT_NOTES_MAX,
@@ -462,6 +463,10 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
         otherChanges: plan.otherChanges,
       })
     : "not_sent";
+  const reminderNotice =
+    changed.includes("time") && appt.client_id
+      ? await moveReminderNotice(admin, { studioId: studio.id, appointmentId, clientId: appt.client_id, newStartsAt: row.new_starts_at })
+      : null;
 
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
@@ -481,6 +486,6 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
         : notificationStatus === "sent"
           ? "Appointment updated. The client has been told."
           : "Appointment updated.",
-    reminderNotice: null,
+    reminderNotice,
   };
 }
