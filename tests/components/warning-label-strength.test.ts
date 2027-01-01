@@ -11,6 +11,20 @@ import { PaymentBadge } from "@/components/payment-badge";
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {}, push() {} }) }));
 vi.mock("@/components/checkout-button", () => ({ CheckoutButton: () => null }));
+vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ studio: { id: "s", name: "Synthetic", timezone: "UTC" }, practitioner: { id: "33333333-3333-4333-8333-333333333333", role: "owner" } }) }));
+vi.mock("@/app/(app)/notifications/actions", () => ({ markAllNotificationsAsReadAction: async () => ({ ok: true, updated: 0 }) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "is", "lte", "order", "range", "limit", "not", "or"]) q[m] = () => q;
+      q.then = (resolve: (v: unknown) => unknown) =>
+        resolve({ data: table === "record_keeping_disinfectants" ? [{ id: "d", disinfectant_name: "Spray", discard_due_date: "2020-01-01", date_discarded: null }] : [], error: null });
+      return q;
+    },
+  }),
+}));
+const { default: NotificationsPage } = await import("@/app/(app)/notifications/page");
 const { AppointmentCheckoutCell } = await import("@/components/appointment-checkout-cell");
 
 // The labels that announce a caution, a pinned note, a consent answer, an
@@ -52,7 +66,6 @@ const LABELS: Label[] = [
   { label: "Pinned notes, chart", file: `${CHART}/page.tsx`, words: ">Pinned notes<", minPx: 14, levels: 2 },
   { label: "From last visit, for this visit", file: "app/(app)/dashboard/visit-actions.tsx", words: ">From last visit, for this visit<", minPx: 10 },
   { label: "Unassigned entries", file: `${CHART}/session-blocks-view.tsx`, words: "Unassigned entries", minPx: 14 },
-  { label: "Overdue", file: "app/(app)/notifications/page.tsx", words: "Overdue\n", minPx: 10 },
 ];
 
 describe("warning labels keep their strength", () => {
@@ -107,6 +120,13 @@ describe("status words keep their tone, weight and size", () => {
   ] as const)("a %s pill", (tone, surface, words) => {
     const classes = shown(h(StatusPill, { tone, children: "Edited after completion" }), "Edited after completion");
     expect(classes).toEqual(expect.arrayContaining(["font-medium", surface, words]));
+    expect(px(classes)).toBeGreaterThanOrEqual(11);
+  });
+
+  it("an overdue disinfectant", async () => {
+    const classes = shown(await NotificationsPage({ searchParams: Promise.resolve({}) }), "Overdue");
+    expect(classes).toEqual(expect.arrayContaining(["font-semibold!", "bg-danger-surface", "text-danger-fg"]));
+    expect(KEEPS_WEIGHT.has("text-danger-fg")).toBe(true);
     expect(px(classes)).toBeGreaterThanOrEqual(11);
   });
 

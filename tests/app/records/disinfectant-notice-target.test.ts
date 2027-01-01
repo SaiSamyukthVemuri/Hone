@@ -12,6 +12,11 @@ describe("records page: the disinfectant notice's target record", () => {
     expect(page).toMatch(/<details open=\{editOpen\}/);
     expect(page).toMatch(/editOpen=\{r\.id === focusId\}/);
   });
+  it("reads the open batches, not the capped logbook, for the Add form and passes them with their failure", () => {
+    expect(page).toMatch(/adding\s*\? getOpenDisinfectantBatches\(studioId\)/);
+    expect(page).toMatch(/<AddDisinfectantForm [^>]*openBatches=\{openBatches\} openBatchesUnavailable=\{open === null\}/);
+    expect(page).toContain("open_disinfectant_batches_read_failed");
+  });
   it("never echoes the requested id into the page", () => {
     expect(page).not.toMatch(/\{focusRecordId\}|\{sp\.record\}/);
   });
