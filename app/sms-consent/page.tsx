@@ -190,8 +190,8 @@ export default function SmsConsentPage() {
         Earlier consent was given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V1}</strong>, which read: &ldquo;
         {APPOINTMENT_SMS_CONSENT_V1.label}&rdquo; with the note &ldquo;{APPOINTMENT_SMS_CONSENT_V1.helper}&rdquo;, or under{" "}
         <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V2}</strong>, which read &ldquo;Text me appointment confirmations and reminders from Hone on
-        behalf of [studio].&rdquo; Each is kept exactly as given, stays valid for the appointment texts it named, and is not widened by the
-        newer wording.
+        behalf of [studio].&rdquo; Each is kept exactly as given and is not widened by the newer wording. If
+        Hone did not record both the mobile number and the wording, the client must agree again before Hone sends them appointment texts.
       </P>
 
       <H2 id="waitlist-opt-in">Where and how a person opts in: waitlist texts</H2>
