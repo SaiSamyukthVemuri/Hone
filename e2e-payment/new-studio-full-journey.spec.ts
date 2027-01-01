@@ -80,6 +80,24 @@ const visitHappened = (appointmentId: string, startedAgo: string, endedAgo: stri
     [appointmentId, startedAgo, endedAgo],
   );
 
+// Books opens on this month. Just after midnight on the 1st the visits belong to the month before, in the studio's time zone.
+async function showVisitMonths(page: Page, clientId: string) {
+  const { from, to } = await one<{ from: string; to: string }>(
+    `select date_trunc('month', min(a.starts_at at time zone s.timezone))::date::text as "from",
+            (date_trunc('month', max(a.starts_at at time zone s.timezone)) + interval '1 month - 1 day')::date::text as "to"
+       from public.appointments a join public.studios s on s.id = a.studio_id where a.studio_id = $1 and a.client_id = $2`,
+    [studioId, clientId],
+  );
+  const fromDate = page.getByLabel("From", { exact: true });
+  // A choice made before the page is interactive is not heard.
+  await expect(async () => {
+    await page.getByLabel("Reporting period").selectOption("custom");
+    await expect(fromDate).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: T });
+  await fromDate.fill(from);
+  await page.getByLabel("To", { exact: true }).fill(to);
+}
+
 async function addService(page: Page, name: string, modality: string, price: string) {
   await page.getByRole("button", { name: "+ Add service", exact: true }).click();
   const form = page.getByRole("form", { name: "New service" });
@@ -455,10 +473,12 @@ for (const steps of [true, false]) test(`a new studio goes from sign-up to a rep
     const moneyIn = page.getByRole("button", { name: /^Money in/ }).first();
     await page.goto("/financials/books");
     await expect(page.getByText(/Amounts in CAD/)).toBeVisible({ timeout: T });
+    await showVisitMonths(page, clientId);
     await expect(moneyIn, "a Stripe test payment is not income").toContainText("$40.00");
     // SETUP: the same card payment, as a live one.
     await adminQuery("update public.payment_charge_attempts set stripe_livemode = true where studio_id = $1", [studioId]);
     await page.reload();
+    await showVisitMonths(page, clientId);
     await expect(moneyIn).toContainText("$130.00", { timeout: T });
   });
 
