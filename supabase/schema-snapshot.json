@@ -3,7 +3,7 @@
   "migrations": {
     "count": 420,
     "last": "0740_us_sms_pilot.sql",
-    "sha256": "d334d486e4122a5145aebc12b2810970fdf0f8a27394b5a17c5e99f9047c1775"
+    "sha256": "01fcd4c22214bbed0d42c185d348d1cc2983a972ba20624291612fc9adbec5b3"
   },
   "public": {
     "tables": [
