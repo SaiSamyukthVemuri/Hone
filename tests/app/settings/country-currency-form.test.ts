@@ -94,6 +94,17 @@ describe("CountryCurrencyForm", () => {
     expect(h.refreshed).toBe(1);
   });
 
+  it("keeps the Saved message when the refreshed page shows the new country, and then follows it", async () => {
+    mount({ saved: null, hasPrices: false, blocked: null });
+    await choose("CA");
+    await submit();
+    mount({ saved: { country: "CA", currency: "cad" }, hasPrices: false, blocked: null });
+    expect(host!.querySelector("[role=status]")!.textContent).toBe("Saved. Clients pay in Canadian dollars.");
+    expect(button().disabled).toBe(true);
+    mount({ saved: { country: "US", currency: "usd" }, hasPrices: false, blocked: null });
+    expect(host!.querySelector("select")!.value).toBe("US");
+  });
+
   it("a tick given for one currency does not carry over to the other", async () => {
     mount({ saved: null, hasPrices: true, blocked: null });
     await choose("CA");

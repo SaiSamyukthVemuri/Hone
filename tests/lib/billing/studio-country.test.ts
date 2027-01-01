@@ -5,6 +5,7 @@ import {
   COUNTRY_REFUSALS,
   OWNER_COUNTRY_RESULTS,
   countryBlock,
+  countryNotSet,
   describeJurisdiction,
   jurisdictionFor,
   parseCountry,
@@ -69,7 +70,9 @@ describe("studio country and currency", () => {
     expect(COUNTRY_REFUSALS.refused_tax_collection_on.fix).toBe("taxes");
     expect(COUNTRY_REFUSALS.refused_account_unobserved.fix).toBe("payment_setup");
     expect(COUNTRY_REFUSALS.refused_currency_history.message("CA")).toContain("not in Canadian dollars, so your studio can't be set to Canada")
-    expect(COUNTRY_REFUSALS.refused_currency_history.message("US")).toContain("not in US dollars, so your studio can't be set to United States");
+    expect(COUNTRY_REFUSALS.refused_currency_history.message("US")).toContain("not in US dollars, so your studio can't be set to the United States");
+    expect(COUNTRY_REFUSALS.refused_account_mismatch.message("US")).toContain("not confirmed for the United States.");
+    expect(COUNTRY_REFUSALS.refused_tax_collection_on.message("CA")).toContain("If you can't turn it off, email ");
   });
 
   it("the locked page and the refused save say the same thing, for every block the database can return", () => {
@@ -82,6 +85,14 @@ describe("studio country and currency", () => {
       expect(Object.values(COUNTRY_REFUSALS).map((r) => r.message("CA"))).toContain(text);
     }
     expect(countryBlock("tax_collection_on").fix).toBe("taxes");
+  });
+
+  it("says the country is not set only when the read found none, never when it could not be read", () => {
+    expect(countryNotSet({ ok: false, reason: "missing" })).toBe(true);
+    expect(countryNotSet({ ok: false, reason: "read_failed" })).toBe(false);
+    expect(countryNotSet({ ok: false, reason: "invalid" })).toBe(false);
+    expect(countryNotSet({ ok: true, jurisdiction: { country: "CA", currency: "cad" } })).toBe(false);
+    expect(countryNotSet(null)).toBe(false);
   });
 
   it("writes UI copy without em dashes, ids or internal result names", () => {

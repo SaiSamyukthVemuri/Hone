@@ -21,7 +21,8 @@
 -- money-shaped table it does not know.
 --
 -- RACE. A compare-and-set on the country the page showed. LOCK ORDER: the studio plan lock (0601), the tax settings lock,
--- then 0214's order: studio NO KEY UPDATE, jurisdiction FOR UPDATE, studio FOR UPDATE.
+-- then 0214's order: studio NO KEY UPDATE, jurisdiction FOR UPDATE, studio FOR UPDATE. A change also locks the Books
+-- settings row before the last one, because the Books budget save takes that row first and the studio second.
 --
 -- PROVENANCE. source stays 'operator', 0214's only value. The audit row's actor is 'owner:<practitioner id>'.
 --
@@ -296,6 +297,7 @@ begin
     return;
   end if;
 
+  perform 1 from public.practice_finance_settings f where f.studio_id = p_studio_id for update;
   perform 1 from public.studios st where st.id = p_studio_id for update;
   v_block := public.studio_country_change_block(p_studio_id);
   if v_block is not null then

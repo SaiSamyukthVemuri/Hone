@@ -56,6 +56,26 @@ describe("0746 owner studio country and currency", () => {
     expect(new Set(covered).size).toBe(covered.length);
   });
 
+  it("files each table where its rows are checked, and leaves unchecked only the tables read by name", () => {
+    expect(arrayLiteral(up, "c_account_tables")).toEqual([
+      "client_payment_methods", "client_stripe_customers", "payment_recovery_tokens", "practice_stripe_reads",
+      "stripe_account_provisioning_attempts", "stripe_customer_provisioning_attempts",
+    ]);
+    expect(arrayLiteral(up, "c_books_tables")).toEqual([
+      "practice_budgets", "practice_expenses", "practice_external_income", "practice_recurring_expenses",
+    ]);
+    expect(arrayLiteral(up, "c_other_tables")).toEqual([
+      "client_pricing", "practice_finance_settings", "services", "sessions", "stripe_events", "studio_payment_settings", "studios",
+    ]);
+  });
+
+  it("locks the Books settings row before the studio row, the order the budget save uses", () => {
+    const body = up.slice(up.indexOf("create function public.set_studio_payment_country_as_owner("));
+    const books = body.indexOf("from public.practice_finance_settings f where f.studio_id = p_studio_id for update;");
+    expect(books).toBeGreaterThan(0);
+    expect(body.indexOf("from public.studios st where st.id = p_studio_id for update;")).toBeGreaterThan(books);
+  });
+
   it("checks the owner before anything else and delegates a first save to the from-history command", () => {
     const body = up.slice(up.indexOf("create function public.set_studio_payment_country_as_owner("));
     const actor = body.indexOf("v_actor := public.session_actor_practitioner(p_studio_id);");

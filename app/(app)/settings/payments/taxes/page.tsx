@@ -1,6 +1,7 @@
 import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
 import { CountryCurrencyPrompt } from "@/components/settings/country-currency-prompt";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { countryNotSet } from "@/lib/billing/studio-country";
 import { loadTaxCardRows } from "@/lib/billing/tax/settings-card-server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { CollectionForm } from "../TaxForms";
@@ -16,7 +17,7 @@ export default async function TaxesPage() {
 
   const settings = await loadTaxCardRows({ practitioner, studio });
   const jurisdiction = settings ? await getStudioPaymentJurisdiction(studio.id) : null;
-  const countryMissing = jurisdiction?.ok === false && jurisdiction.reason === "missing";
+  const countryMissing = countryNotSet(jurisdiction);
   const readyToCollect = settings !== null && settings.services.some(s => s.taxId) && settings.services.every(s => s.decided);
   return (
     <section className="flex flex-col gap-8">

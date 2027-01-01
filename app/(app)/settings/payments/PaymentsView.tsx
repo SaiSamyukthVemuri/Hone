@@ -28,6 +28,7 @@ import {
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { CountryCurrencyPrompt } from "@/components/settings/country-currency-prompt";
 import { currencyLabel } from "@/lib/billing/payment-jurisdiction";
+import { countryNotSet } from "@/lib/billing/studio-country";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { MANUAL_FEE_STATE_COPY, manualFeeEffectiveState } from "@/lib/billing/manual-fee-studio-setting";
 
@@ -185,7 +186,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
       });
   const banner = connectBannerCopy(runtimeMode, connect);
   const setupJurisdiction = view === "setup" ? await getStudioPaymentJurisdiction(studio.id) : null;
-  const countryMissing = setupJurisdiction?.ok === false && setupJurisdiction.reason === "missing";
+  const countryMissing = countryNotSet(setupJurisdiction);
   const platformFee = view === "setup" ? await readPlatformFeeStatus(studio.id) : { kind: "hidden" as const };
 
   return (

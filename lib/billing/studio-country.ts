@@ -5,6 +5,7 @@ import {
   type PaymentCountry,
   type StudioPaymentJurisdiction,
 } from "@/lib/billing/payment-jurisdiction";
+import type { JurisdictionRead } from "@/lib/billing/payment-jurisdiction-server";
 import { CONTACT_EMAIL } from "@/lib/marketing/content";
 
 export const COUNTRY_CURRENCY_PATH = "/settings/payments/country";
@@ -20,6 +21,14 @@ export function parseCountry(value: unknown): PaymentCountry | null {
 
 export function countryLabel(country: PaymentCountry): string {
   return country === "US" ? "United States" : "Canada";
+}
+
+function countryInText(country: PaymentCountry): string {
+  return country === "US" ? "the United States" : "Canada";
+}
+
+export function countryNotSet(read: JurisdictionRead | null): boolean {
+  return read?.ok === false && read.reason === "missing";
 }
 
 export function jurisdictionFor(country: PaymentCountry): StudioPaymentJurisdiction {
@@ -116,7 +125,7 @@ export const COUNTRY_REFUSALS: Readonly<Record<Exclude<OwnerCountryResult, "init
     support: true,
   },
   refused_tax_collection_on: {
-    message: () => "Turn off tax collection before you change the country.",
+    message: () => `Turn off tax collection before you change the country. If you can't turn it off, email ${CONTACT_EMAIL}.`,
     support: false,
     fix: "taxes",
   },
@@ -125,11 +134,11 @@ export const COUNTRY_REFUSALS: Readonly<Record<Exclude<OwnerCountryResult, "init
     support: false,
   },
   refused_currency_history: {
-    message: (chosen) => `Some of your recorded payments or bills are not in ${currencyName(jurisdictionFor(chosen).currency)}, so your studio can't be set to ${countryLabel(chosen)}. Choose the country they belong to, or email ${CONTACT_EMAIL}.`,
+    message: (chosen) => `Some of your recorded payments or bills are not in ${currencyName(jurisdictionFor(chosen).currency)}, so your studio can't be set to ${countryInText(chosen)}. Choose the country they belong to, or email ${CONTACT_EMAIL}.`,
     support: true,
   },
   refused_account_mismatch: {
-    message: (chosen) => `Your Stripe account is not confirmed for ${countryLabel(chosen)}. Choose the country of your Stripe account, or email ${CONTACT_EMAIL}.`,
+    message: (chosen) => `Your Stripe account is not confirmed for ${countryInText(chosen)}. Choose the country of your Stripe account, or email ${CONTACT_EMAIL}.`,
     support: true,
   },
   refused_account_unobserved: {

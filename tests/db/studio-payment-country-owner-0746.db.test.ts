@@ -364,7 +364,7 @@ describe("0746 what main gained since: Books, the platform fee and plan payments
 });
 
 // Two real connections: the first holds its transaction open, the second must wait for it and then see its result.
-async function race(first: (q: Client) => Promise<unknown>, second: () => Promise<{ out_result: string }>) {
+async function race(first: (q: Client) => Promise<unknown>, second: () => Promise<{ out_result: string }>, whileWaiting?: (q: Client) => Promise<unknown>) {
   const a = new Client({ connectionString: resolveLocalDbUrl() });
   await a.connect();
   try {
@@ -375,6 +375,7 @@ async function race(first: (q: Client) => Promise<unknown>, second: () => Promis
     void running.finally(() => { settled = true; }).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 400));
     const waited = !settled;
+    await whileWaiting?.(a);
     await a.query("commit");
     return { waited, result: (await running).out_result };
   } finally {
@@ -476,6 +477,17 @@ describe("0746 races end in one clean state", () => {
     const r = await race((a) => a.query(
       `insert into public.practice_budgets (studio_id, category_key, monthly_cents) values ($1,'supplies',2500)`, [s.studioId]),
     () => save(s.userId, s.studioId, "CA", "US"));
+    expect(r).toEqual({ waited: true, result: "refused_books_history" });
+  });
+
+  it("a Books target being saved at the same moment refuses the change, with no deadlock against the budget save", async () => {
+    const s = await studio("race-target");
+    await save(s.userId, s.studioId, null, "CA");
+    await raw("practice_finance_settings", { studio_id: s.studioId, revenue_target_monthly_cents: null, budget_currency: "CAD" });
+    const r = await race(async (a) => {
+      await a.query(`update public.practice_finance_settings set revenue_target_monthly_cents = 2500 where studio_id = $1`, [s.studioId]);
+    }, () => save(s.userId, s.studioId, "CA", "US"), (a) => a.query(
+      `insert into public.practice_budgets (studio_id, category_key, monthly_cents) values ($1,'supplies',2500)`, [s.studioId]));
     expect(r).toEqual({ waited: true, result: "refused_books_history" });
   });
 

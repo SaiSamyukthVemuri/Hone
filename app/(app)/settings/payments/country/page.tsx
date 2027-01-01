@@ -18,7 +18,7 @@ export default async function CountryCurrencyPage() {
         Where your studio operates, and the currency your clients pay in.
       </SettingsViewHeading>
       {view ? (
-        <CountryCurrencyForm key={view.saved?.country ?? "unset"} view={view} />
+        <CountryCurrencyForm view={view} />
       ) : (
         <p role="alert" className="rounded-lg border border-line bg-surface p-4 text-sm text-fg">
           Country and currency can&apos;t be loaded right now. Refresh the page to try again.

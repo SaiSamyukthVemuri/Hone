@@ -34,6 +34,11 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
   const router = useRouter();
   const savedCountry = view.saved?.country ?? "";
   const [choice, setChoice] = useState<string>(savedCountry);
+  const [shownSaved, setShownSaved] = useState(savedCountry);
+  if (shownSaved !== savedCountry) {
+    setShownSaved(savedCountry);
+    setChoice(savedCountry);
+  }
   const [message, setMessage] = useState<Message>(null);
   const [pending, startTransition] = useTransition();
   const chosen = parseCountry(choice);
