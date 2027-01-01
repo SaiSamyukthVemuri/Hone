@@ -90,10 +90,20 @@ const KEEP_TEXTING = new RegExp(
   `^(?:(?:but|and|please|just|you can|do) )*(?:keep|continue) (?:(?:texting|messaging)(?= (?:me|us)\\b|$)|(?:(?:sending|getting|receiving|with|me|the|my|your|appointment|booking|visit) )*(?:texts|messages|reminders))\\b(?! (?:me )?and (?:i|ill|we)\\b)(?! (?:to|for) ${SOMEONE_ELSE})(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
 );
 
+const ASKED_PART = /[^.!?,;:\n]*\?/g;
+
+function wantsTexts(body: string): boolean {
+  return body
+    .replace(ASKED_PART, ".")
+    .split(CLAUSE_BREAKS)
+    .flatMap((clause) => plainWords(clause).split(/ but |^but /))
+    .some((clause) => STILL_WANTS_TEXTS.test(clause) || KEEP_TEXTING.test(clause));
+}
+
 // Constraint: a phone's reaction quotes Hone's own "Reply STOP to opt out" back, and that is not a request.
 export function isFreeTextOptOut(body: string): boolean {
   const clauses = body.replace(RUN_ON_LINE, "$1$2 ").split(CLAUSE_BREAKS).map(plainWords);
-  if (clauses.some((clause) => STILL_WANTS_TEXTS.test(clause) || KEEP_TEXTING.test(clause))) return false;
+  if (wantsTexts(body)) return false;
   return clauses.some((clause) => {
     const rest = NOT_A_REQUEST.reduce((words, r) => words.replace(r, "|"), clause);
     return REQUESTS.some((r) => r.test(rest));
