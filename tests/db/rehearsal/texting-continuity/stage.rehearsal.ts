@@ -340,6 +340,8 @@ async function besideAUsStudio(expected: number) {
 const withUsAccount = async () => {
   const stage = STAGE as "8-us-account-on";
   await acrossTheSwitch(STAGE === "7-us-account-present" ? {} : { agreed: 1 });
+  // Constraint: one run reads at most 200 appointments and no stage carries its place over. The check above proved that none of the earlier ones is sent again.
+  await adminQuery("update public.appointments set status = 'cancelled' where studio_id = $1 and status = 'confirmed' and created_at < $2", [w.studio.studioId, w.times[`${STAGE} start`]]);
   await everyone(EXPECTED[stage]);
   await waitlist(EXPECTED_WAITLIST[stage]);
   await besideAUsStudio(US_STUDIO_TEXTS[STAGE]!);

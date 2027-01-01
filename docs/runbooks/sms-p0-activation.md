@@ -89,7 +89,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 6. Read the 24 versions back, post the signed `hone/production-apply` status on the same commit and edit the PR description, which starts a new `production apply evidence` check. No other check runs again. Merge, and wait until the production deployment is live.
 7. Turn the job on again. Read one complete run on the admin page, then do §6.
 
-No file of the second step has to go before one of the first: where two files change the same function, the later number is still applied later. The order gives the same database as the number order.
+No file of the second step has to go before one of the first: where two files change the same function, the later number is still applied later. Both orders give the same tables, functions, rules and rights on a local copy of production's database; only the place of the column `carrier_verified_at` within its table differs, and nothing reads columns by place.
 
 Never resume the workers on the application before this release once `0507` is applied. If the deployment cannot go live, keep them paused and repair the deployment: the way back of `0507` is refused as soon as a visit is moved.
 

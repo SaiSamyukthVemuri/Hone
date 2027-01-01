@@ -10,9 +10,15 @@ import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 import { baseAppStop, inRolledBackTx } from "./helpers/deploy-first";
 import { closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 
-// Today's sender reads the client row and every opted-out row with the same phone. These cases take the eleven consent migrations
-// back, ask the sender's own functions, put the migrations on again, and ask once more. All of it is rolled back.
+// Today's sender reads the client row and every opted-out row with the same phone. These cases take the texting release and
+// then the eleven consent migrations back, ask the sender's own functions, put the eleven on again, ask, put the rest on, and ask once more.
+// All of it is rolled back.
 const RELEASE = ["0409", "0410", "0423", "0426", "0427", "0428", "0449", "0458", "0650", "0730", "0731"];
+// The release after the eleven, in the order it is applied (docs/runbooks/sms-p0-activation.md, section 0).
+const LATER = [
+  "0429", "0463", "0464", "0476", "0513", "0576", "0660", "0661", "0662", "0663", "0664", "0720", "0721", "0722", "0723",
+  "0732", "0733", "0734", "0735", "0736", "0507", "0737", "0738", "0740",
+];
 const fileOf = (dir: string, version: string) => {
   const name = readdirSync(dir).find((f) => f.startsWith(`${version}_`));
   if (!name) throw new Error(`no ${version} in ${dir}`);
@@ -20,6 +26,11 @@ const fileOf = (dir: string, version: string) => {
 };
 
 const NEW_TABLES = [
+  "us_sms_pilot_events", "appointment_reminder_deliveries", "appointment_change_sms_events", "appointment_change_sms_choices",
+  "appointment_change_sms_settings", "us_texting_number_orders", "us_texting_decisions", "studio_number_purchases",
+  "studio_shared_texting_days", "studio_shared_texting_agreements", "studio_text_choices", "studio_texting_emails", "studio_texting_costs",
+  "studio_texting_days", "studio_sms_shared_number_requests", "studio_sms_customer_profiles", "studio_sms_sender_test_verifications",
+  "studio_sms_identities", "studio_sms_sender_owner_consents",
   "sms_consent_events", "sms_client_consent_bindings", "sms_keyword_events", "sms_inbound_receipts", "sms_stop_holds",
   "sms_keyword_backfill_runs", "studio_sms_pause_events", "sms_platform_numbers", "sms_legacy_stop_attribution",
   "sms_shared_stop_carries", "waitlist_sms_reconsent_attempts", "waitlist_sms_reconsent_events", "sms_destination_blocks",
@@ -32,12 +43,12 @@ async function takeBack(q: UserQuery) {
   for (const t of NEW_TABLES) await q(`delete from public.${t}`);
   await q("update public.studio_sms_senders set account_owner = null, account_sid = null, account_country = null");
   await q("set local session_replication_role = origin");
-  for (const v of [...RELEASE].reverse()) await q(fileOf("supabase/rollbacks", v));
+  for (const v of [...RELEASE, ...LATER].reverse()) await q(fileOf("supabase/rollbacks", v));
   expect((await q("select to_regclass('public.sms_consent_events') as t")).rows[0]!.t).toBeNull();
 }
-async function putOn(q: UserQuery) {
+async function putOn(q: UserQuery, versions: string[]) {
   await q("set constraints all immediate");
-  for (const v of RELEASE) await q(fileOf("supabase/migrations", v));
+  for (const v of versions) await q(fileOf("supabase/migrations", v));
   expect((await q("select to_regclass('public.sms_renewal_revisions') as t")).rows[0]!.t).not.toBeNull();
 }
 
@@ -114,16 +125,18 @@ async function renew(q: UserQuery, c: { id: string; phone: string }): Promise<nu
 }
 
 describe("today's sender decides the same with the consent migrations and after a renewal", () => {
-  it("before the eleven, after the eleven and after a renewal, each client gets the same answer and no client row changes", () =>
+  it("before the eleven, after the eleven, after the rest and after a renewal, each client gets the same answer and no client row changes", () =>
     inRolledBackTx(async (q) => {
       await takeBack(q);
       const clients = await seedClients(q);
       const before = await rows(q);
       expect(await decisions(q, clients)).toEqual(EXPECTED);
 
-      await putOn(q);
-      expect(await decisions(q, clients)).toEqual(EXPECTED);
-      expect(await rows(q)).toEqual(before);
+      for (const step of [RELEASE, LATER]) {
+        await putOn(q, step);
+        expect(await decisions(q, clients)).toEqual(EXPECTED);
+        expect(await rows(q)).toEqual(before);
+      }
 
       expect(await renew(q, clients.agreeing)).toBe(2);
       for (const who of ["stopped", "shares a stopped number"] as const) expect(await renew(q, clients[who]), who).toBe(-1);
