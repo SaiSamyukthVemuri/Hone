@@ -29,7 +29,7 @@ const REASON =
   "A cancellation or no-show fee is prepared, in progress or charged for this visit, so its outcome cannot be changed. Cancel a prepared fee, or refund a charged fee in full, then try again.";
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   m.rows = { appointments: { status: "no_show" }, appointment_audit: { created_at: new Date().toISOString() } };
   m.expire.mockResolvedValue({ ok: true, expired: 0 });
 });

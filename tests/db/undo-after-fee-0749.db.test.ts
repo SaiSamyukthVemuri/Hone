@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
+import { restAs } from "./helpers/rest-as";
 import { adminQuery, adminTx, closePool, seedHistoricalAppointmentAudit, seedStudio, type SeededStudio } from "./helpers/harness";
 
-const m = vi.hoisted(() => ({ session: vi.fn(), admin: null as unknown }));
+const m = vi.hoisted(() => ({ session: vi.fn(), admin: null as unknown, user: () => null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: m.session }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => m.admin }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => m.user() }));
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -33,6 +35,7 @@ beforeAll(async () => {
   );
 });
 beforeEach(() => {
+  m.user = () => restAs(s.userId);
   m.session.mockResolvedValue({
     practitioner: { id: s.practitionerId, user_id: s.userId, role: "owner", studio_id: s.studioId },
     studio: { id: s.studioId },

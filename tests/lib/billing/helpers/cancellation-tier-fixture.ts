@@ -52,3 +52,7 @@ export const tierFrozen = (row: unknown) =>
         ...row,
       }
     : row;
+export const feeVisit = (chargeReason: unknown) =>
+  chargeReason === "no_show_fee"
+    ? { ...TIER_TIMING, cancelled_at: null, status: "no_show" }
+    : TIER_TIMING;

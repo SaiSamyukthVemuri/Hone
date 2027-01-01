@@ -22,10 +22,10 @@ The December 28 production read-back recorded 383 applied versions through `0710
 | Field | Value |
 |---|---|
 | **Hosted (production) migration max** | **0710**, declared in `docs/production/migration-state.json` after the notification and waitlist changes. |
-| **Repo migration max** | **0710** (`0710_notification_text_is_fixed.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Repo migration max** | **0749** (`0749_undo_outcome_fee_guard.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
 | **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
-| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. |
-| **Next free number** | Next free number is **0711** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. `0749` (`0749_undo_outcome_fee_guard.sql`, no undo of a cancellation or no-show while its fee is prepared, being charged or charged) is above the hosted maximum, HELD for operator approval and NOT applied. It is applied before its application change ships and needs no other pending migration. `0711` to `0748` are reserved for other open work. |
+| **Next free number** | Next free number is **0750** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
 | **Project ref** | Canonical Hone production project. |
 
 ### December 28 notification and waitlist read-back

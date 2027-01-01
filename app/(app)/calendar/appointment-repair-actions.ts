@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { visitHasSplitMoney } from "@/lib/billing/visit-payments";
 import {
   REVERTIBLE_STATUSES,
@@ -40,7 +41,7 @@ const REVERT_MESSAGES: Record<string, string> = {
   blocked_payment_state:
     "A payment, or a payment bill, already exists for this appointment, so its outcome cannot be changed here. Use Manage payments.",
   blocked_manual_fee:
-    "A fee has already been charged for this appointment.",
+    "A cancellation or no-show fee is prepared, in progress or charged for this visit, so its outcome cannot be changed. Cancel a prepared fee, or refund a charged fee in full, then try again.",
   blocked_postcare_sent:
     "Aftercare has already been emailed to this client for this appointment.",
   blocked_postcare_in_flight:
@@ -100,10 +101,18 @@ export async function loadAppointmentRepairStateAction(
     return { repairable: false, reason: REVERT_MESSAGES.not_terminal };
   }
 
-  const { data: blocking, error: blockingErr } = await admin.rpc(
-    "appointment_has_blocking_dependents",
-    { p_appointment_id: appointmentId, p_studio_id: studioId },
-  );
+  const readBlocking = () =>
+    admin.rpc("appointment_has_blocking_dependents", { p_appointment_id: appointmentId, p_studio_id: studioId });
+  let { data: blocking, error: blockingErr } = await readBlocking();
+  if (!blockingErr && blocking === "manual_fee" && me.role === "owner" && status !== "completed") {
+    // Constraint: an expired prepared fee has no cancel button, so close it or it blocks the undo for good.
+    const expired = await expireStalePreparedCharges(admin, {
+      studioId,
+      appointmentId,
+      chargeReason: status === "no_show" ? "no_show_fee" : "late_cancellation_fee",
+    });
+    if (expired.ok && expired.expired > 0) ({ data: blocking, error: blockingErr } = await readBlocking());
+  }
   if (blockingErr) return { repairable: false, reason: GENERIC_FAILURE };
   if (typeof blocking === "string" && blocking.length > 0) {
     return {
