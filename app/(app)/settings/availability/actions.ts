@@ -179,6 +179,20 @@ async function ownerOrFailure(): Promise<
   return { ok: true, studioId: studio.id, practitionerId: practitioner.id };
 }
 
+// Constraint: a non-owner may write only blocks scoped to themselves; row security (0253) enforces the same rule.
+async function resolveBlockEditor(): Promise<{
+  studio: Studio;
+  practitioner: Practitioner;
+  ownOnly: string | null;
+}> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role === "owner") return { studio, practitioner, ownOnly: null };
+  if (studio.practitioner_capacity_enabled !== true) {
+    throw new Error("Only studio owners can change availability.");
+  }
+  return { studio, practitioner, ownOnly: practitioner.id };
+}
+
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export async function upsertDayDefaultAction(formData: FormData): Promise<ActionResult> {
@@ -330,27 +344,33 @@ export async function deleteOverrideAction(formData: FormData): Promise<ActionRe
 
 export type AvailabilityActionResult = { ok: true } | { ok: false; error: string };
 
-async function resolveScopeTarget(
-  supabase: SupabaseClient,
-  studio: Studio,
-  practitionerIdRaw: string,
-): Promise<{ ok: true; practitionerId: string | null } | { ok: false; error: string }> {
-  if (!practitionerIdRaw) return { ok: true, practitionerId: null };
+async function resolveScheduleScope(formData: FormData): Promise<
+  | { ok: true; studio: Studio; practitioner: Practitioner; practitionerId: string | null }
+  | { ok: false; error: string }
+> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  const practitionerIdRaw = trimmed(formData.get("practitioner_id"));
+  if (practitioner.role !== "owner" && practitionerIdRaw !== practitioner.id) {
+    return { ok: false, error: "You can change only your own hours." };
+  }
+  if (!practitionerIdRaw) return { ok: true, studio, practitioner, practitionerId: null };
   if (studio.practitioner_capacity_enabled !== true) {
     return {
       ok: false,
       error: "Per-practitioner schedules are not enabled for this studio.",
     };
   }
-  const { data } = await supabase
+  const supabase = await createClient();
+  const { data, error } = await supabase
     .from("practitioners")
     .select("id")
     .eq("id", practitionerIdRaw)
     .eq("studio_id", studio.id)
     .eq("active", true)
     .maybeSingle();
+  if (error) return { ok: false, error: "Could not check this schedule. Try again." };
   if (!data) return { ok: false, error: "Practitioner not found." };
-  return { ok: true, practitionerId: practitionerIdRaw };
+  return { ok: true, studio, practitioner, practitionerId: practitionerIdRaw };
 }
 
 function validateHours(
@@ -369,14 +389,9 @@ function validateHours(
 export async function upsertScopedDayDefaultAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
-  const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScheduleScope(formData);
   if (!scope.ok) return scope;
+  const { studio, practitioner } = scope;
 
   const dow = Number(trimmed(formData.get("day_of_week")));
   if (!Number.isInteger(dow) || dow < 0 || dow > 6)
@@ -405,14 +420,9 @@ export async function upsertScopedDayDefaultAction(
 export async function resetPractitionerDayAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
-  const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScheduleScope(formData);
   if (!scope.ok) return scope;
+  const { studio, practitioner } = scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to reset." };
   const dow = Number(trimmed(formData.get("day_of_week")));
@@ -434,17 +444,13 @@ export async function resetPractitionerDayAction(
 export async function customizePractitionerWeekAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio } = await assertOwnerWithStudio();
-  const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScheduleScope(formData);
   if (!scope.ok) return scope;
+  const { studio } = scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to customize." };
 
+  const supabase = await createClient();
   const { data: studioRows, error: readErr } = await supabase
     .from("studio_availability_default")
     .select("day_of_week, is_open, open_time, close_time")
@@ -485,14 +491,9 @@ export async function customizePractitionerWeekAction(
 export async function resetPractitionerWeekAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
-  const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScheduleScope(formData);
   if (!scope.ok) return scope;
+  const { studio, practitioner } = scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to reset." };
 
@@ -511,14 +512,9 @@ export async function resetPractitionerWeekAction(
 export async function upsertScopedOverrideAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
-  const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScheduleScope(formData);
   if (!scope.ok) return scope;
+  const { studio, practitioner } = scope;
 
   const effectiveDate = trimmed(formData.get("effective_date"));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate))
@@ -549,14 +545,9 @@ export async function upsertScopedOverrideAction(
 export async function resetPractitionerOverrideAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
-  const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScheduleScope(formData);
   if (!scope.ok) return scope;
+  const { studio, practitioner } = scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to reset." };
   const effectiveDate = trimmed(formData.get("effective_date"));
@@ -688,7 +679,7 @@ function addDaysToIsoLocal(dateStr: string, n: number): string {
 export async function createTimedBlockAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
+  const { studio, practitioner, ownOnly } = await resolveBlockEditor();
   const dateStr = trimmed(formData.get("date"));
   const allDay = trimmed(formData.get("all_day")).toLowerCase() === "true";
   const startLocal = trimmed(formData.get("start_local"));
@@ -729,7 +720,7 @@ export async function createTimedBlockAction(
     return { ok: false, error: "Blocked time must end in the future." };
   }
 
-  const scope = resolveSubmittedScope(formData, undefined);
+  const scope = ownOnly ?? resolveSubmittedScope(formData, undefined);
 
   const supabase = await createClient();
   const { error } = await supabase.from("studio_timed_blocks").insert({
@@ -766,7 +757,7 @@ export async function createTimedBlockAction(
 export async function updateTimedBlockAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  const { studio } = await assertOwnerWithStudio();
+  const { studio, ownOnly } = await resolveBlockEditor();
   const id = trimmed(formData.get("id"));
   const keepTime = trimmed(formData.get("keep_time")) === "true";
   const allDay = trimmed(formData.get("all_day")).toLowerCase() === "true";
@@ -831,6 +822,9 @@ export async function updateTimedBlockAction(
       ? { ok: false, error: STALE_BLOCK_MESSAGE, stale: true }
       : { ok: false, error: "Block not found." };
   }
+  if (ownOnly && existing.practitioner_id !== ownOnly) {
+    return { ok: false, error: "You can change only your own blocked time." };
+  }
   if (expected.kind === "present" && existing.updated_at !== expected.value) {
     return { ok: false, error: STALE_BLOCK_MESSAGE, stale: true };
   }
@@ -843,7 +837,7 @@ export async function updateTimedBlockAction(
       return { ok: false, error: "Blocked time must end in the future." };
     }
   }
-  const scope = resolveSubmittedScope(formData, existing.practitioner_id);
+  const scope = ownOnly ?? resolveSubmittedScope(formData, existing.practitioner_id);
 
   let update = supabase
     .from("studio_timed_blocks")
@@ -887,7 +881,7 @@ export async function updateTimedBlockAction(
 export async function deleteTimedBlockAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  const { studio } = await assertOwnerWithStudio();
+  const { studio, ownOnly } = await resolveBlockEditor();
   const id = trimmed(formData.get("id"));
   if (!id) return { ok: false, error: "Missing block id." };
   const expected = readExpectedBlockVersion(formData.get("expected_updated_at"));
@@ -900,22 +894,26 @@ export async function deleteTimedBlockAction(
     .delete()
     .eq("id", id)
     .eq("studio_id", studio.id);
+  if (ownOnly) del = del.eq("practitioner_id", ownOnly);
   if (expected.kind === "present") del = del.eq("updated_at", expected.value);
   const { data: deleted, error } = await del.select("id");
   if (error) {
     logAvailabilityDbError("delete_block", "delete", dbErrorCode(error));
     return { ok: false, error: "Could not delete this block. Please try again." };
   }
-  if (expected.kind === "present" && (deleted ?? []).length === 0) {
+  if ((ownOnly || expected.kind === "present") && (deleted ?? []).length === 0) {
     const { data: still, error: checkErr } = await supabase
       .from("studio_timed_blocks")
-      .select("id")
+      .select("practitioner_id")
       .eq("id", id)
       .eq("studio_id", studio.id)
       .maybeSingle();
     if (checkErr) {
       logAvailabilityDbError("delete_block", "recheck", dbErrorCode(checkErr));
       return { ok: false, error: "Could not delete this block. Please try again." };
+    }
+    if (still && ownOnly && still.practitioner_id !== ownOnly) {
+      return { ok: false, error: "You can change only your own blocked time." };
     }
     if (still) return { ok: false, error: STALE_BLOCK_MESSAGE, stale: true };
   }

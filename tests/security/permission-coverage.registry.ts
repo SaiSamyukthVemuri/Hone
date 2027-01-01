@@ -318,17 +318,17 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveWeeklyDefaultsAction: "owner?(ownerOrFailure)+admin",
     upsertOverrideAction: "owner?(ownerOrFailure)+admin",
     deleteOverrideAction: "owner?(ownerOrFailure)+admin",
-    upsertScopedDayDefaultAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerDayAction: "owner(assertOwnerWithStudio)+admin",
-    customizePractitionerWeekAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerWeekAction: "owner(assertOwnerWithStudio)+admin",
-    upsertScopedOverrideAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerOverrideAction: "owner(assertOwnerWithStudio)+admin",
+    upsertScopedDayDefaultAction: "staff+admin",
+    resetPractitionerDayAction: "staff+admin",
+    customizePractitionerWeekAction: "staff+admin",
+    resetPractitionerWeekAction: "staff+admin",
+    upsertScopedOverrideAction: "staff+admin",
+    resetPractitionerOverrideAction: "staff+admin",
     createBlockoutAction: "owner(assertOwnerWithStudio)+admin",
     deleteBlockoutAction: "owner?(ownerOrFailure)",
-    createTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
-    updateTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
-    deleteTimedBlockAction: "owner(assertOwnerWithStudio)",
+    createTimedBlockAction: "staff+admin",
+    updateTimedBlockAction: "staff+admin",
+    deleteTimedBlockAction: "staff",
     createRecurringBreakRuleAction: "owner(assertOwnerWithStudio)+admin",
     updateRecurringBreakRuleAction: "owner(assertOwnerWithStudio)+admin",
     toggleRecurringBreakRuleActiveAction: "owner(assertOwnerWithStudio)+admin",
@@ -1552,7 +1552,8 @@ export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; f
       "the actor comes from the session, the id must appear in Google's calendar list fetched with a token minted for the actor's own connection, " +
       "and the update is filtered by the session's studio and practitioner, so it can only touch the caller's own row. Residuals, neither an access hole: " +
       "the check against Google happens at call time (a later change of Google access is not re-checked, harmless because the row is the caller's own), " +
-      "and the update uses the service-role client, so the action itself is the guard, not row security. Every availability action is owner-only, so a non-owner has no control over " +
-      "their own availability at all: the engine's own-availability key has no app surface. That is a product gap, not an access hole.",
+      "and the update uses the service-role client, so the action itself is the guard, not row security. The studio-wide availability actions " +
+      "stay owner-only. Where per-practitioner schedules are on, the scoped hours, date and blocked-time actions accept a non-owner only for the signed-in practitioner's own id; " +
+      "the database refuses any other scope too (0753 for hours and dates, row security from 0253 for blocked time).",
   },
 ];
