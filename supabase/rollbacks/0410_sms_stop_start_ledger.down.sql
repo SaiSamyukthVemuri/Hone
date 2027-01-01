@@ -1,9 +1,27 @@
 -- 0410 DOWN: drop the STOP/START ledger and its two functions, and restore 0207's waitlist invitation claim. Roll the APPLICATION back first (it calls record_sms_keyword and
 -- sms_send_permission_facts). Client and waitlist opt-out stamps were never changed by 0410 and stay as they are.
--- WARNING: dropping the ledger forgets every START (and every STOP recorded only here). The pre-0410 application reads row stamps only.
+-- WARNING: dropping the ledger forgets every START. The pre-0410 application reads row stamps only, so this REFUSES while any hold exists
+-- or any STOP other than the rows 0410 copied from those stamps.
 -- IDEMPOTENT.
 begin;
 set local lock_timeout = '5s';
+
+do $$
+begin
+  if pg_catalog.to_regclass('public.sms_keyword_events') is not null then
+    lock table public.sms_keyword_events in access exclusive mode;
+    if exists (select 1 from public.sms_keyword_events where kind = 'stop' and source <> 'legacy_row_opt_out') then
+      raise exception '0410 rollback refused: a STOP is recorded only in the ledger' using errcode = '55000';
+    end if;
+  end if;
+  if pg_catalog.to_regclass('public.sms_stop_holds') is not null then
+    lock table public.sms_stop_holds in access exclusive mode;
+    if exists (select 1 from public.sms_stop_holds) then
+      raise exception '0410 rollback refused: a STOP is still held' using errcode = '55000';
+    end if;
+  end if;
+end;
+$$;
 
 drop function if exists public.sms_send_permission_facts(uuid, text, timestamptz);
 drop function if exists public.sms_stop_event_state(text);
