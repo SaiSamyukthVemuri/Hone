@@ -24,3 +24,8 @@ export const RECOVERY = {
   hold: "Tie the row stamps to the message",
   record: "Record the STOP with the tool",
 } as const;
+
+export const ROLLBACK = {
+  still_on: "**List each paused studio that still has a texting choice on, read-only.**",
+  turn_off: "**Turn off all four texting choices of each studio on that list.**",
+} as const;

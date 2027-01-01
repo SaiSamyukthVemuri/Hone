@@ -7,12 +7,11 @@ import { fileURLToPath } from "node:url";
 export const USAGE = [
   "Rehearse the texting release for the studio that already texts (docs/runbooks/sms-p0-activation.md section 9). Local stack only.",
   "",
-  "  E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continuity.mjs --today <dir> --out <dir> [--previous <dir>]",
+  "  E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continuity.mjs --today <dir> --out <dir>",
   "",
   "--today is a checkout of the application that is live now; the new application is this checkout. --out is a new evidence folder.",
-  "--previous is a checkout of the release just before this one, with the same migrations: the run ends by going back to it.",
   "The database starts with the migrations production has. The run applies the rest itself, in the order of the runbook: today's application",
-  "before them, after the first eleven, after the next twenty and after the last four, then the new one, back, forward again with the runbook's recovery, then the failure drills and the US account present, on and failing. It stops at the first failure.",
+  "before them, after the first eleven, after the next twenty and after the last four, then the new one, back, forward again with the runbook's recovery, then the failure drills, the US account present, on and failing, and last the way back after US texts. It stops at the first failure.",
 ].join("\n");
 
 const NEW = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,21 +32,20 @@ const STAGES = [
   ["7-us-account-present", "new"],
   ["8-us-account-on", "new"],
   ["9-us-account-failing", "new"],
-  ["10-back-to-previous", "previous"],
+  ["10-rolled-back-after-us-texts", "today"],
 ];
 
 export function parseRehearsalArgs(argv, env) {
   if (argv.includes("--help")) return { help: true };
   const value = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-  const [today, out, previous] = [value("--today"), value("--out"), value("--previous")];
+  const [today, out] = [value("--today"), value("--out")];
   if (!today || !path.isAbsolute(today)) return { error: "--today <absolute dir> is required" };
   if (!out || !path.isAbsolute(out)) return { error: "--out <absolute dir> is required" };
-  if (argv.includes("--previous") && !path.isAbsolute(previous ?? "")) return { error: "--previous needs an <absolute dir>" };
   for (const name of ["E2E_SUPABASE_URL", "HONE_LOCAL_DB_URL"]) {
     if (!URL.canParse(env[name] ?? "")) return { error: `${name} is required: the isolated local stack` };
     if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(env[name]).hostname)) return { error: `${name} is not this machine: refused` };
   }
-  return { today, out, ...(previous ? { previous } : {}) };
+  return { today, out };
 }
 
 export function releaseMigrations(today, next) {
@@ -92,7 +90,7 @@ async function main() {
       cwd: NEW,
       encoding: "utf8",
       maxBuffer: 1 << 26,
-      env: { ...process.env, REHEARSAL_APP: { new: NEW, today: ask.today, previous: ask.previous }[release], REHEARSAL_STAGE: name, REHEARSAL_OUT: ask.out },
+      env: { ...process.env, REHEARSAL_APP: { new: NEW, today: ask.today }[release], REHEARSAL_STAGE: name, REHEARSAL_OUT: ask.out },
     });
     writeFileSync(path.join(ask.out, `${name}.log`), `${r.stdout}${r.stderr}`);
     summary.stages.push({ name, release, passed: r.status === 0, seconds: Math.round((Date.now() - started) / 1000) });
@@ -124,7 +122,7 @@ async function main() {
     await migrate(pending.filter((name) => part(name) === 1));
     stage(STAGES[2]);
     await migrate(pending.filter((name) => part(name) === 2));
-    for (const next of STAGES.slice(3)) if (next[1] !== "previous" || ask.previous) stage(next);
+    for (const next of STAGES.slice(3)) stage(next);
     console.log("PASS texting continuity rehearsal");
     return 0;
   } finally {

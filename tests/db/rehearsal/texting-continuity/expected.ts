@@ -1,8 +1,7 @@
 // What each stage must do for a studio shaped like the first one to use texts: one row per person, one word per kind of text.
-export const STAGES = ["1-today", "1a-today-first-step", "1b-today-workers-running", "2-today-after-migrations", "3-new", "4-rolled-back", "5-forward-again", "6-failures", "7-us-account-present", "8-us-account-on", "9-us-account-failing", "10-back-to-previous"] as const;
+export const STAGES = ["1-today", "1a-today-first-step", "1b-today-workers-running", "2-today-after-migrations", "3-new", "4-rolled-back", "5-forward-again", "6-failures", "7-us-account-present", "8-us-account-on", "9-us-account-failing", "10-rolled-back-after-us-texts"] as const;
 export type Stage = (typeof STAGES)[number];
-// "previous" is the release just before this one, with the same migrations: the one an operator goes back to.
-export type Release = "today" | "new" | "previous";
+export type Release = "today" | "new";
 export const RELEASE: Record<Stage, Release> = {
   "1-today": "today",
   "1a-today-first-step": "today",
@@ -15,11 +14,11 @@ export const RELEASE: Record<Stage, Release> = {
   "7-us-account-present": "new",
   "8-us-account-on": "new",
   "9-us-account-failing": "new",
-  "10-back-to-previous": "previous",
+  "10-rolled-back-after-us-texts": "today",
 };
 
 // What a US studio with its own approved number gets for one reminder, on its own account, beside the Canadian studio's.
-export const US_STUDIO_TEXTS: Partial<Record<Stage, number>> = { "7-us-account-present": 0, "8-us-account-on": 1, "9-us-account-failing": 0, "10-back-to-previous": 0 };
+export const US_STUDIO_TEXTS: Partial<Record<Stage, number>> = { "7-us-account-present": 0, "8-us-account-on": 1, "9-us-account-failing": 0, "10-rolled-back-after-us-texts": 0 };
 
 // The studio that texts today has its two-hour texts off; REHEARSAL_TWO_HOUR_TEXTS=off gives the made-up studio the same switches.
 export const TWO_HOUR_TEXTS = process.env.REHEARSAL_TWO_HOUR_TEXTS !== "off";
@@ -51,6 +50,7 @@ type Row = Partial<Record<Person, number>>;
 
 const AFTER_THE_RELEASE: Row = { agreed: YES, agreed_no_email: YES, agreed_then_changed_phone: NO, no_consent: NO, stopped: NO, agreed_us_phone: NO, stopped_then_started: NO, stopped_after_the_first_step: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: NO, agreed_in_the_gap: YES, agreed_on_new: YES, agreed_in_the_rollback: YES, changed_phone_after_the_apply: NO, started_on_new: NO };
 const ALWAYS: Row = { agreed: YES, agreed_no_email: YES, agreed_then_changed_phone: YES, no_consent: NO, stopped: NO };
+const BACK_ON_TODAY: Row = { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_after_the_first_step: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: NO, agreed_in_the_gap: YES, agreed_on_new: YES, agreed_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO };
 
 // Texts of each kind a person gets for one appointment. 1 is sent once, 0 is not sent.
 // Constraint: a START lifts only a sender stop and cannot establish a client's phone agreement.
@@ -61,12 +61,12 @@ export const EXPECTED: Record<Exclude<Stage, "6-failures">, Row> = {
   "1b-today-workers-running": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_after_the_first_step: NO, stopped_with_workers_running: NO, stopped_in_the_gap: YES, stopped_on_new: YES, stopped_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
   "2-today-after-migrations": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_after_the_first_step: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: YES, stopped_in_the_rollback: YES, agreed_in_the_gap: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
   "3-new": { ...ALWAYS, agreed_then_changed_phone: NO, agreed_us_phone: NO, stopped_then_started: NO, stopped_after_the_first_step: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: YES, agreed_in_the_gap: YES, agreed_on_new: YES, changed_phone_after_the_apply: NO, started_on_new: NO },
-  "4-rolled-back": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_after_the_first_step: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: NO, agreed_in_the_gap: YES, agreed_on_new: YES, agreed_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
+  "4-rolled-back": BACK_ON_TODAY,
   "5-forward-again": AFTER_THE_RELEASE,
   "7-us-account-present": AFTER_THE_RELEASE,
   "8-us-account-on": AFTER_THE_RELEASE,
   "9-us-account-failing": AFTER_THE_RELEASE,
-  "10-back-to-previous": AFTER_THE_RELEASE,
+  "10-rolled-back-after-us-texts": BACK_ON_TODAY,
 };
 
 // Today's application tries the US phone once for each kind of text that is on, and the carrier refuses it; the new one never tries.
@@ -88,7 +88,7 @@ export const EXPECTED_ALERTS: Record<Stage, Record<string, number>> = {
   "7-us-account-present": {},
   "8-us-account-on": {},
   "9-us-account-failing": { sms_send_failed: 1 },
-  "10-back-to-previous": { sms_send_failed: 1 },
+  "10-rolled-back-after-us-texts": { sms_delivery_failed: REFUSED_US_TEXTS },
 };
 
 export type WaitlistPerson = "answered_yes" | "recorded_by_studio" | "answered_no";
@@ -103,5 +103,5 @@ export const EXPECTED_WAITLIST: Record<Exclude<Stage, "6-failures">, Record<Wait
   "7-us-account-present": { answered_yes: YES, recorded_by_studio: NO, answered_no: NO },
   "8-us-account-on": { answered_yes: YES, recorded_by_studio: NO, answered_no: NO },
   "9-us-account-failing": { answered_yes: YES, recorded_by_studio: NO, answered_no: NO },
-  "10-back-to-previous": { answered_yes: YES, recorded_by_studio: NO, answered_no: NO },
+  "10-rolled-back-after-us-texts": { answered_yes: YES, recorded_by_studio: NO, answered_no: NO },
 };

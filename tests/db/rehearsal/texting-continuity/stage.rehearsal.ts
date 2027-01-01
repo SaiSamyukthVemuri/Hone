@@ -9,7 +9,7 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../../../e2e/helpers/
 import { compareContinuity } from "../../../../scripts/sms-continuity-check.mjs";
 import { adminQuery, closePool, resolveLocalDbUrl } from "../../helpers/harness";
 import { EXPECTED, EXPECTED_ALERTS, EXPECTED_WAITLIST, REFUSED_US_TEXTS, RELEASE, TWO_HOUR_TEXTS, US_STUDIO_TEXTS, type Person, type Stage, type WaitlistPerson } from "./expected";
-import { RECOVERY, runbookSql } from "./runbook-sql";
+import { RECOVERY, ROLLBACK, runbookSql } from "./runbook-sql";
 import {
   addClient, AUTH_TOKEN, book, CA_ACCOUNT, changePhone, fakeProviders, inviteAgain, kindOf, loadWorld, newSid, openUsStudio, ORIGIN, reservePhones, saveResult, saveWorld,
   seedWorld, setAdmission, SHARED_NUMBER, twilioRequest, US_ACCOUNT, US_ACCOUNT_KEY, US_NUMBER, US_SUBACCOUNT, wordingOf, zoneAtNight, type Kind, type Provider, type World,
@@ -55,7 +55,7 @@ const found: Record<string, unknown> = {};
 const US_ACCOUNT_SET = { TWILIO_HONE_ACCOUNT_SID: US_ACCOUNT, TWILIO_HONE_AUTH_TOKEN: US_ACCOUNT_KEY };
 const US_ACCOUNT_ON = { ...US_ACCOUNT_SET, TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: "true" };
 const US_SETTINGS: Partial<Record<Stage, Record<string, string>>> = {
-  "7-us-account-present": US_ACCOUNT_SET, "8-us-account-on": US_ACCOUNT_ON, "9-us-account-failing": US_ACCOUNT_ON, "10-back-to-previous": US_ACCOUNT_ON,
+  "7-us-account-present": US_ACCOUNT_SET, "8-us-account-on": US_ACCOUNT_ON, "9-us-account-failing": US_ACCOUNT_ON, "10-rolled-back-after-us-texts": US_ACCOUNT_SET,
 };
 
 const productionEnv = () => {
@@ -317,29 +317,32 @@ async function continuityCheck(phase: "before" | "after", at: string) {
 async function besideAUsStudio(expected: number) {
   w.us ??= await openUsStudio(w);
   const theirs = await addClient(w, { consented: true, studio: w.us, area: "646" });
-  const { recordSmsConsent } = await import("@/lib/sms/consent-ledger-store");
-  const agreed = await recordSmsConsent(admin as never, {
-    studioId: w.us.studioId, clientId: theirs.id, agreedPhone: theirs.phone, purposes: ["appointment_confirmations", "appointment_reminders"],
-    wordingText: "Text me appointment reminders from the studio.", wordingVersion: "appointment_sms_consent_v3", source: "public_booking",
-  });
-  expect(agreed).toMatchObject({ ok: true });
+  if (RELEASE_NOW === "today") await agreeInPerson(w.us.studioId, theirs);
+  else {
+    const { recordSmsConsent } = await import("@/lib/sms/consent-ledger-store");
+    const agreed = await recordSmsConsent(admin as never, {
+      studioId: w.us.studioId, clientId: theirs.id, agreedPhone: theirs.phone, purposes: ["appointment_confirmations", "appointment_reminders"],
+      wordingText: "Text me appointment reminders from the studio.", wordingVersion: "appointment_sms_consent_v3", source: "public_booking",
+    });
+    expect(agreed).toMatchObject({ ok: true });
+  }
   const reminder = await book(w, theirs.id, "24h", w.us);
   await book(w, person("agreed").id, "24h");
   provider.requestsTo.length = 0;
-  const { texts } = await runReminders();
+  const { texts, emails } = await runReminders();
   const asked = [...provider.requestsTo];
   const fromUs = texts.filter((t) => t.to === theirs.phone);
-  found.beside_a_us_studio = { ours: tally("24h", texts.filter((t) => t.to !== theirs.phone)), theirs: fromUs.length, asked: { canadian: asked.filter((a) => a === CA_ACCOUNT).length, us: asked.filter((a) => a === US_ACCOUNT || a === US_SUBACCOUNT).length } };
-  expect(found.beside_a_us_studio).toMatchObject({ ours: { agreed: 1 }, theirs: expected, ...(STAGE === "7-us-account-present" ? { asked: { us: 0 } } : {}) });
+  found.beside_a_us_studio = { ours: tally("24h", texts.filter((t) => t.to !== theirs.phone)), theirs: fromUs.length, emailed: emails.includes(theirs.email!), asked: { canadian: asked.filter((a) => a === CA_ACCOUNT).length, us: asked.filter((a) => a === US_ACCOUNT || a === US_SUBACCOUNT).length } };
+  expect(found.beside_a_us_studio).toMatchObject({ ours: { agreed: 1 }, theirs: expected, emailed: true, ...(STAGE === "7-us-account-present" || STAGE === "10-rolled-back-after-us-texts" ? { asked: { us: 0 } } : {}) });
   expect(fromUs.every((t) => t.account === US_SUBACCOUNT && t.from === US_NUMBER)).toBe(true);
   // Taken off the day, so that no later stage sends it.
   await adminQuery("update public.appointments set status = 'cancelled' where id = $1", [reminder.id]);
   // Constraint: the plan of the US studio has three seats, so each stage gives its seat back.
   await adminQuery("update public.practitioners p set active = false from public.appointments a where a.id = $1 and p.id = a.practitioner_id", [reminder.id]);
 }
-const withUsAccount = async () => {
+const withUsAccount = async (stillDue: Record<string, number> = {}) => {
   const stage = STAGE as "8-us-account-on";
-  await acrossTheSwitch(STAGE === "7-us-account-present" ? {} : { agreed: 1 });
+  await acrossTheSwitch(STAGE === "7-us-account-present" ? {} : { agreed: 1, ...stillDue }, stillDue);
   // Constraint: one run reads at most 200 appointments and no stage carries its place over. The check above proved that none of the earlier ones is sent again.
   await adminQuery("update public.appointments set status = 'cancelled' where studio_id = $1 and status = 'confirmed' and created_at < $2", [w.studio.studioId, w.times[`${STAGE} start`]]);
   await everyone(EXPECTED[stage]);
@@ -348,16 +351,40 @@ const withUsAccount = async () => {
   await leaveOneReminderUnsent("agreed");
 };
 
-async function agreePersonally(name: Person) {
-  const who = person(name);
+// What an operator does before the older application goes live: it reads neither the pause nor the list of studios.
+async function stopPausedStudiosBeforeGoingBack() {
+  spawnPause(true, w.us!.studioId, "rehearsal: going back after US texts");
+  const stillOn = async () => (await adminQuery(runbookSql(ROLLBACK.still_on))).rows.map((r) => String(r.studio_id)).sort();
+  const listed = await stillOn();
+  for (const id of listed) await adminQuery(runbookSql(ROLLBACK.turn_off, { "studio id": id }));
+  found.before_going_back = { paused_with_choices_on: listed.length, left_on: (await stillOn()).length };
+  expect(listed).toEqual([w.us!.studioId, w.other.studioId].sort());
+  expect(await stillOn()).toEqual([]);
+  return stillOn;
+}
+
+async function ownerCannotReopenTexts(studio: { userId: string; studioId: string }) {
+  const { setStudioSmsSettingsAction } = await import("@/app/(app)/settings/studio/sms-settings-actions");
+  const { setWaitlistTextsAction } = await import("@/app/(app)/settings/waitlist/texts-actions");
+  const form = new FormData();
+  for (const name of ["send_confirmation_sms", "send_24h_sms_reminders", "send_2h_sms_reminders", "send_waitlist_invitation_sms"]) form.set(name, "true");
+  Object.assign(session, { userId: studio.userId, studioId: studio.studioId });
+  const answers = [await setStudioSmsSettingsAction(form), await setWaitlistTextsAction(form)];
+  Object.assign(session, { userId: w.studio.userId, studioId: w.studio.studioId });
+  found.owner_turns_texts_on = answers;
+  expect(answers).toMatchObject([{ ok: false }, { ok: false }]);
+}
+
+async function agreeInPerson(studioId: string, who: { id: string; phone: string }) {
   const result = await adminQuery(
     `select public.record_sms_consent($1, $2, $3,
        '{appointment_confirmations,appointment_reminders}'::public.sms_consent_purpose[],
        'Text me appointment confirmations and reminders from the studio.', 'appointment_sms_consent_v3') as count`,
-    [w.studio.studioId, who.id, who.phone],
+    [studioId, who.id, who.phone],
   );
-  expect(result.rows[0]!.count, name).toBe(2);
+  expect(result.rows[0]!.count).toBe(2);
 }
+const agreePersonally = (name: Person) => agreeInPerson(w.studio.studioId, person(name));
 
 async function reconfirmGap(name: "agreed_in_the_gap" | "agreed_in_the_rollback") {
   expect(tally("24h", (await runReminders()).texts)).toEqual({});
@@ -379,6 +406,8 @@ async function todayBetweenTheParts(stops: Person, books: Person) {
   await waitlist(EXPECTED_WAITLIST[stage]);
   await leaveOneReminderUnsent("agreed");
 }
+
+const HELD_BACK = { agreed_us_phone: 1, changed_phone_after_the_apply: 1, agreed_then_changed_phone: 1 };
 
 const stages: Record<Stage, () => Promise<void>> = {
   "1-today": async () => {
@@ -467,8 +496,7 @@ const stages: Record<Stage, () => Promise<void>> = {
   },
   "4-rolled-back": async () => {
     // Going back, today's rules also send what the new release held back without texting, if it is still due.
-    const heldBack = { agreed_us_phone: 1, changed_phone_after_the_apply: 1, agreed_then_changed_phone: 1 };
-    await acrossTheSwitch({ agreed: 1, agreed_on_new: 1, ...heldBack }, heldBack);
+    await acrossTheSwitch({ agreed: 1, agreed_on_new: 1, ...HELD_BACK }, HELD_BACK);
     await inbound(person("stopped_in_the_rollback").phone, "STOP");
     await agreeOnTheBookingForm("agreed_in_the_rollback");
     await everyone(EXPECTED[STAGE as "4-rolled-back"]);
@@ -488,10 +516,15 @@ const stages: Record<Stage, () => Promise<void>> = {
     expect(tally("24h", (await runReminders()).texts)).toEqual({});
   },
   "6-failures": failures,
-  "7-us-account-present": withUsAccount,
-  "8-us-account-on": withUsAccount,
-  "9-us-account-failing": withUsAccount,
-  "10-back-to-previous": withUsAccount,
+  "7-us-account-present": () => withUsAccount(),
+  "8-us-account-on": () => withUsAccount(),
+  "9-us-account-failing": () => withUsAccount(),
+  "10-rolled-back-after-us-texts": async () => {
+    const stillOn = await stopPausedStudiosBeforeGoingBack();
+    await ownerCannotReopenTexts(w.us!);
+    await withUsAccount(HELD_BACK);
+    expect(await stillOn(), "the choices are still off while the older application is live").toEqual([]);
+  },
 };
 
 async function settingsPage() {
@@ -608,12 +641,12 @@ async function failures() {
   // Paused by mistake: nothing is spent, and resuming sends what is still due.
   await recovers("studio_paused", () => spawnPause(true), () => spawnPause(false));
 }
-function spawnPause(on: boolean) {
-  const r = script("sms-studio-pause.mjs", ["--studio", w.studio.studioId, on ? "--pause" : "--resume", "--actor", "rehearsal", "--reason", "rehearsal: paused by mistake"]);
+function spawnPause(on: boolean, studioId = w.studio.studioId, reason = "rehearsal: paused by mistake") {
+  const r = script("sms-studio-pause.mjs", ["--studio", studioId, on ? "--pause" : "--resume", "--actor", "rehearsal", "--reason", reason]);
   expect(r.code, r.err).toBe(0);
 }
 
-describe(`texting continuity, stage ${STAGE} (${{ today: "today's application", new: "the new application", previous: "the release before it" }[RELEASE_NOW]})`, () => {
+describe(`texting continuity, stage ${STAGE} (${{ today: "today's application", new: "the new application" }[RELEASE_NOW]})`, () => {
   it("texts exactly the people it should, once each", async () => {
     await stages[STAGE]();
     const twice = await adminQuery(

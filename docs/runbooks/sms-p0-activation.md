@@ -600,11 +600,31 @@ account, never the studio's country or the client's phone, and one account is ne
      the number or the setting right first, or the next text is refused in the same way.
   3. **Never record the START for the client.** Once it is right, the studio may ask the client, in person, by phone or by email, to send
      START to the number again if they still want texts. Until then nothing is sent to them.
-- **Rollback after dedicated traffic.** Turn both US switches off. Leave the corrected handling of inbound messages
-  and opt-outs running. Pause each affected studio and turn off all four texting choices before considering an older
-  build that ignores the pause. Confirm the settings remain off and cannot be reopened on the old build. Preserve
-  email-only choices. If these conditions cannot be proved, hold the rollback and correct forward. Keep unrelated
-  Canadian studios on their existing sender. Never roll back the database as part of application recovery.
+- **Rollback after dedicated traffic.** The older build is the one that was live before this release. It knows none of
+  the US switches, the pause and the studio allowlist, and it texts every studio whose choices are on from the shared
+  Canadian number. So do steps 1 to 5 while this release is still live:
+  1. Turn both US switches off and deploy that. Keep the commercial account and its token, so that incoming STOPs are still taken.
+  2. Pause each studio that has its own US number (sms-account-suspension.md, §2a).
+  3. **List each paused studio that still has a texting choice on, read-only.**
+     ```sql
+     select s.id as studio_id
+       from public.studios s
+      where (s.send_confirmation_sms or s.send_24h_sms_reminders or s.send_2h_sms_reminders or s.send_waitlist_invitation_sms)
+        and (select e.action from public.studio_sms_pause_events e where e.studio_id = s.id order by e.id desc limit 1) = 'paused';
+     ```
+  4. **Turn off all four texting choices of each studio on that list.** Write down which were on. Then run step 3 again: no rows.
+     ```sql
+     update public.studios
+        set send_confirmation_sms = false, send_24h_sms_reminders = false, send_2h_sms_reminders = false, send_waitlist_invitation_sms = false
+      where id = '<studio id>';
+     ```
+  5. Confirm that the owner cannot turn them on again on the older build. The build of 1 Jan 2027 refuses it only for a studio
+     created on or after 23 Dec 2026 (UTC). The owner of an earlier studio can turn them on there.
+  6. Go back to the older build. While it is live, run step 3 again: no rows. Appointment emails go on by their own choices.
+
+  Preserve email-only choices (§7). If one of these conditions cannot be proved, hold the rollback and correct forward.
+  Keep unrelated Canadian studios on their existing sender. Never roll back the database as part of application recovery.
+  The older build refuses what Twilio posts for a US number, so a STOP sent there is only in that account's Twilio log.
   Before reopening, follow §7 to reconcile inbound history, including any gaps on the older build. Verify both STOP
   orders and both restart directions against the resulting state.
 
@@ -1035,7 +1055,8 @@ After the move and the cancellation only the moved visit gets a reminder, at its
 The run calls the application's own actions inside one process, signed in as the studio's owner. It does not press the buttons in a browser.
 `REHEARSAL_TWO_HOUR_TEXTS=off` gives that studio no two-hour texts; `REHEARSAL_HOLD_UNTIL=YYYY-MM-DD` sets the shared number's day.
 It also runs that studio beside a US studio with its own approved number while the commercial account is present, on, and failing.
-`--previous <checkout of the release before this one>` ends the run by going back to that release.
+The run ends with *Rollback after dedicated traffic* (§2d): after US texts, both US switches off, the paused studios' choices off by the SQL printed
+there, then the live application again. No US text goes out, the US client still gets the email, and the Canadian studio texts as it does today.
 It runs the recovery SQL of §6 as printed there, so a change to that SQL is tested by running this again.
 
 ## Known limitations (deliberate, follow-ups)
