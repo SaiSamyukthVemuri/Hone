@@ -97,7 +97,7 @@ test.describe("HON-142 P5 Payment methods", () => {
   for (const vp of VIEWPORTS) {
     test(`the card saved at booking shows brand, last four and expiry with Replace card (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, { booking: "legacy" });
       await seedE2eCardOnFileCapability(seed);
       const { clientId } = await bookedClient(page, seed);
       await signCardAuthorization(seed.studioId, clientId);
@@ -118,7 +118,7 @@ test.describe("HON-142 P5 Payment methods", () => {
 
     test(`explains why cards can't be added at a studio that takes none online (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, { booking: "legacy" });
       const { clientId } = await bookedClient(page, seed);
       await signIn(page, seed.studioId, clientId);
       await page.goto("/portal?view=payments");
@@ -136,7 +136,7 @@ test.describe("HON-142 P6 rescheduling", () => {
   for (const vp of VIEWPORTS) {
     test(`Back and Cancel keep the original; a failed move keeps it; success refreshes the list (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, { booking: "legacy" });
       const { clientId, appointmentId } = await bookedClient(page, seed);
       const original = await appointment(appointmentId);
       await signIn(page, seed.studioId, clientId);
@@ -204,7 +204,7 @@ test.describe("HON-142 P7 notification preferences", () => {
   for (const vp of VIEWPORTS) {
     test(`shows Saving and Saved, keeps the choice across refresh and sign-in, and explains a failed save (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, { booking: "legacy" });
       await sql(`update public.studios set send_24h_reminders = true, send_2h_reminders = true where id = $1`, [seed.studioId]);
       const { clientId } = await bookedClient(page, seed);
       const consents = () => sql<{ sms: string | null; optedOut: string | null; marketing: number }>(
@@ -217,36 +217,36 @@ test.describe("HON-142 P7 notification preferences", () => {
       await openView(page, "Notifications");
 
       const row = page.locator('[data-reminder="email_2h"]');
-      const box = row.getByRole("checkbox");
+      const box = row.getByRole("switch");
       const initial = await box.isChecked();
       await box.click();
-      await expect(row.getByRole("status")).toHaveText(/Saving…|✓ Saved/);
-      await expect(row.getByRole("status")).toHaveText("✓ Saved");
+      await expect(row.getByRole("status")).toHaveText(/Saving…|Saved/);
+      await expect(row.getByRole("status")).toHaveText("Saved");
       await shot(page, `p7-saved-${vp.name}`);
 
       await page.reload();
-      await expect(page.locator('[data-reminder="email_2h"]').getByRole("checkbox")).toBeChecked({ checked: !initial });
+      await expect(page.locator('[data-reminder="email_2h"]').getByRole("switch")).toBeChecked({ checked: !initial });
 
       await page.getByRole("button", { name: "Sign out" }).click();
       await expect(page).toHaveURL(/\/portal\/login/);
       await signIn(page, seed.studioId, clientId);
       await page.goto("/portal?view=notifications");
-      await expect(page.locator('[data-reminder="email_2h"]').getByRole("checkbox")).toBeChecked({ checked: !initial });
+      await expect(page.locator('[data-reminder="email_2h"]').getByRole("switch")).toBeChecked({ checked: !initial });
 
       const failing = page.locator('[data-reminder="email_24h"]');
-      const before = await failing.getByRole("checkbox").isChecked();
+      const before = await failing.getByRole("switch").isChecked();
       await page.route("**/portal**", route => route.request().method() === "POST" && route.request().headers()["next-action"]
         ? route.abort("internetdisconnected") : route.continue());
-      await failing.getByRole("checkbox").click();
+      await failing.getByRole("switch").click();
       const alert = failing.getByRole("alert");
       await expect(alert).toContainText("Check your connection");
-      await expect(failing.getByRole("checkbox")).toBeChecked({ checked: before });
+      await expect(failing.getByRole("switch")).toBeChecked({ checked: before });
       await noSideways(page);
       await shot(page, `p7-failed-${vp.name}`);
       await page.unroute("**/portal**");
       await alert.getByRole("button", { name: "Try again" }).click();
-      await expect(failing.getByRole("status")).toHaveText("✓ Saved");
-      await expect(failing.getByRole("checkbox")).toBeChecked({ checked: !before });
+      await expect(failing.getByRole("status")).toHaveText("Saved");
+      await expect(failing.getByRole("switch")).toBeChecked({ checked: !before });
 
       expect(await consents()).toEqual(consentsBefore);
     });

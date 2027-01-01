@@ -31,6 +31,16 @@ describe("timezoneWithLocalMorning", () => {
     }
   });
 });
+describe("a fixed instant shown as a day in the seeded studio", () => {
+  it("the memory spec's previous treatment is 1 January at every hour a run can start", () => {
+    const spec = readFileSync(join(process.cwd(), "e2e/point-of-care-memory.spec.ts"), "utf8");
+    const at = new Date(/const PREVIOUS_AT = "([^"]+)"/.exec(spec)![1]!);
+    for (let h = 0; h < 24; h++) {
+      const zone = timezoneWithLocalMorning(new Date(Date.UTC(2026, 5, 13, h)));
+      expect(new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at), `utc hour ${h} in ${zone}`).toBe("2026-01-01");
+    }
+  });
+});
 describe("seed fixture", () => {
   it("the studio insert uses the morning zone, not a hardcoded timezone", () => {
     expect(SEED).toMatch(/timezoneWithLocalMorning\(\)/);

@@ -22,7 +22,7 @@ test("overdue disinfectant surfaces in Notification Centre and resolves on repla
   await seedE2eOverdueDisinfectant(otherStudio, { name: "OtherStudio Cavicide" });
   await loginAsOwner(page, studio);
   await expect(
-    page.getByRole("link", { name: /Notifications, \d+ unread/i }).first(),
+    page.getByRole("button", { name: /Notifications, \d+ unread/i }).first(),
   ).toBeVisible();
   await page.goto("/notifications");
   const alerts = page.getByTestId("operational-alerts");

@@ -107,7 +107,8 @@ test("one settings block treats multiple areas with independent laterality", asy
     await expect(page).toHaveURL(
       new RegExp(`/clients/${clientId}/sessions/${sessionId}`),
     );
-    await expect(page.getByText("Left Cheeks", { exact: false })).toBeVisible({ timeout: T });
+    // The chart's own heading: the search menu fades out over the same words for a moment after a result is opened.
+    await expect(page.getByRole("heading", { name: "Left Cheeks · Right Sideburns" })).toBeVisible({ timeout: T });
   });
   await test.step("a foreign studio's area value returns nothing", async () => {
     const other = await seedE2eStudio(undefined, { chartingView: "current" });

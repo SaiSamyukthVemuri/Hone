@@ -532,9 +532,19 @@ test.describe("UX-01 QW5 · the off-system radius is gone", () => {
     const radius = await week.evaluate(
       (el) => getComputedStyle(el).borderTopLeftRadius,
     );
-    // 5px was the off-system dialect; `rounded-md` is 6px.
+    // 5px was the off-system dialect. The system radius is whatever the
+    // `--radius-md` token paints, so the toggle must equal the token.
+    const system = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.borderRadius = "var(--radius-md)";
+      document.body.append(probe);
+      const painted = getComputedStyle(probe).borderTopLeftRadius;
+      probe.remove();
+      return painted;
+    });
+    expect(system).toMatch(/^[1-9]/);
     expect(radius).not.toBe("5px");
-    expect(radius).toBe("6px");
+    expect(radius).toBe(system);
   });
 });
 

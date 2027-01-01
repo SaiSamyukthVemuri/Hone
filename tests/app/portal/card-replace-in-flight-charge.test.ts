@@ -49,6 +49,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const { createCardSetupIntentAction } = await import("@/app/portal/payment-method-actions");
+const { portalPageOwner } = await import("@/lib/portal/page-owner");
+const OWNER = portalPageOwner({ studioId: "studio-1", clientId: "client-1" });
 
 beforeEach(() => {
   h.setupIntentCalls = 0;
@@ -59,7 +61,7 @@ beforeEach(() => {
 
 it("refuses to start a replacement while a charge on the current card is in flight", async () => {
   h.attempts = [{ id: "attempt-1" }];
-  const result = await createCardSetupIntentAction();
+  const result = await createCardSetupIntentAction(OWNER);
   expect(result).toEqual({ ok: false, error: expect.stringContaining("payment on your current card is still processing") });
   expect(h.setupIntentCalls).toBe(0);
   expect(h.customerCalls).toBe(0);
@@ -74,13 +76,13 @@ it("refuses to start a replacement while a charge on the current card is in flig
 
 it("fails closed when the in-flight check cannot be read", async () => {
   h.attempts = null;
-  const result = await createCardSetupIntentAction();
+  const result = await createCardSetupIntentAction(OWNER);
   expect(result.ok).toBe(false);
   expect(h.setupIntentCalls).toBe(0);
 });
 
 it("starts the replacement when no charge is in flight (control)", async () => {
-  const result = await createCardSetupIntentAction();
+  const result = await createCardSetupIntentAction(OWNER);
   expect(result.ok).toBe(true);
   expect(h.setupIntentCalls).toBe(1);
 });

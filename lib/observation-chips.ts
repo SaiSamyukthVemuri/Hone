@@ -3,6 +3,7 @@ import {
   REACTION_CHIP_LABELS,
   isReactionType,
   isReactionChipLabel,
+  isClinicalResponseLabel,
   reactionTypeLabel,
   type ReactionType,
 } from "@/lib/sessions/clinical-response";
@@ -58,6 +59,11 @@ export function normalizeChips(value: unknown): string[] {
     }
   }
   return out;
+}
+
+// Constraint: A word in a note can describe an absent finding.
+export function recordedFindings(observationChips: unknown, comments: string | null | undefined) {
+  return { chips: normalizeChips(observationChips), note: comments ?? "" };
 }
 
 export function resolveDisplayChips(
@@ -123,13 +129,12 @@ export function toggleChip(chips: readonly string[], chip: string): string[] {
 
 export function toggleFindingChip(chips: readonly string[], chip: string): string[] {
   const next = toggleChip(chips, chip);
-  if (!isChipSelected(next, chip) || !isReactionChipLabel(chip)) return next;
-  const isNone = chip.trim().toLowerCase() === NO_REACTION_LABEL.toLowerCase();
-  return next.filter((c) => {
-    if (!isReactionChipLabel(c)) return true;
-    const cIsNone = c.trim().toLowerCase() === NO_REACTION_LABEL.toLowerCase();
-    return isNone ? cIsNone || c === chip : !cIsNone;
-  });
+  const selected = canonicalFor(chip);
+  if (!selected || !isChipSelected(next, selected) || !isClinicalResponseLabel(selected)) return next;
+  if (selected === NO_REACTION_LABEL) {
+    return next.filter((c) => !isClinicalResponseLabel(c) || c === NO_REACTION_LABEL);
+  }
+  return next.filter((c) => c.trim().toLowerCase() !== NO_REACTION_LABEL.toLowerCase());
 }
 
 export function mergeReactionIntoChips(
@@ -186,6 +191,21 @@ const CHIP_GROUP: Readonly<Record<string, ObservationChipGroupKey>> = {
   "sensitive skin": "sensitivity",
   sensitivity: "sensitivity",
 };
+
+export type FindingRow = { key: string; label: string; chips: string[] };
+
+const FOLLICLE = ["coarse hair", "fine hair", "deep follicles", "curved follicles", "shallow follicles", "dehydrated follicles"];
+const GROWTH = ["lots of anagen", "lots of catagen", "lots of telogen"];
+
+export function findingRows(group: ObservationChipGroup, split: boolean): FindingRow[] {
+  if (!split || group.key !== "more") return [group];
+  const of = (names: readonly string[]) => names.flatMap((name) => group.chips.filter((c) => c.trim().toLowerCase() === name));
+  return [
+    { key: "hair", label: "Hair & follicle", chips: of(FOLLICLE) },
+    { key: "growth", label: "Growth", chips: of(GROWTH) },
+    { key: group.key, label: "Other", chips: group.chips.filter((c) => ![...FOLLICLE, ...GROWTH].includes(c.trim().toLowerCase())) },
+  ].filter((row) => row.chips.length > 0);
+}
 
 export function observationChipGroups(chips: ReadonlyArray<string>): ObservationChipGroup[] {
   const buckets = new Map<ObservationChipGroupKey, string[]>(GROUP_LABELS.map(([k]) => [k, []]));

@@ -171,12 +171,11 @@ export function PublicPolicyReminderCard({
   return (
     <section
       aria-labelledby="public-policy-heading"
-      className="flex flex-col gap-5 p-6"
-      style={{ backgroundColor: "#FAFAF7", border: "1px solid #E5E2D9" }}
+      className="flex flex-col gap-4 rounded-2xl border border-[#dedfd8] bg-white p-5 sm:p-6"
     >
       <h2
         id="public-policy-heading"
-        className="font-[var(--font-fraunces)] text-[20px] font-bold leading-snug md:text-[22px]"
+        className="font-[var(--font-fraunces)] text-[17px] font-semibold leading-snug"
         style={{ letterSpacing: "-0.02em", color: "#0A0A0A" }}
       >
         Please review {studioName}&rsquo;s appointment policies before
@@ -185,8 +184,7 @@ export function PublicPolicyReminderCard({
       {hasCancellation && (
         <div className="flex flex-col gap-2">
           <h3
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium text-[#5F5F5A]"
           >
             Cancellation policy
           </h3>
@@ -196,8 +194,7 @@ export function PublicPolicyReminderCard({
       {hasNoShow && (
         <div className="flex flex-col gap-2">
           <h3
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium text-[#5F5F5A]"
           >
             No-show policy
           </h3>

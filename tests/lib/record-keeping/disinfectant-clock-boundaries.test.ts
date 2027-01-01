@@ -7,7 +7,7 @@ const unavailableState = vi.hoisted(() => ({ check: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { id: "p" }, studio: { id: "s", name: "Studio", timezone: "UTC" } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => ({ select: () => ({ eq: () => ({}) }) }) }) }));
-vi.mock("@/lib/notifications/owner-only-events", () => ({ scopeNotificationsToViewer: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }));
+vi.mock("@/lib/notifications/owner-only-events", () => ({ scopeNotificationsToViewer: () => ({ order: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) }) }));
 vi.mock("@/app/(app)/notifications/actions", () => ({ markAllNotificationsAsReadAction: async () => ({ ok: true, updated: 0 }) }));
 vi.mock("@/components/pending-button", () => ({ PendingButton: () => null }));
 vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: () => null }));
@@ -118,7 +118,7 @@ describe("the Notification Centre, rendered, when the check is unavailable", () 
   it("shows the notice and not the empty state", async () => {
     unavailableState.check = { status: "unavailable" };
     const { default: Page } = await import("@/app/(app)/notifications/page");
-    const html = renderToStaticMarkup(await Page());
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("disinfectant-check-unavailable");
     expect(html).toContain("check disinfectant dates");
     expect(html).not.toContain("No notifications yet");
@@ -127,7 +127,7 @@ describe("the Notification Centre, rendered, when the check is unavailable", () 
   it("a successful empty check shows no notice and the normal empty state", async () => {
     unavailableState.check = { status: "ok", alerts: [] };
     const { default: Page } = await import("@/app/(app)/notifications/page");
-    const html = renderToStaticMarkup(await Page());
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
     expect(html).not.toContain("disinfectant-check-unavailable");
     expect(html).toContain("No notifications yet");
     unavailableState.check = null;

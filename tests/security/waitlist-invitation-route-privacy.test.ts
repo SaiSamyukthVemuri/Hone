@@ -61,7 +61,10 @@ const APP_DIR = join(ROOT, "app");
  * carries a credential belongs in TOKEN_ROUTE_PREFIXES instead.
  */
 const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
+  { prefix: "/admin/taxes", why: "platform-operator surface behind isAdmin; the segment is Stripe's id of a tax registration, not a credential" },
   { prefix: "/admin/studios", why: "platform-operator surface behind isAdmin; the segment is a studio row id, not a credential" },
+  { prefix: "/admin/studios/[id]/support", why: "platform-operator surface behind isAdmin; the segment is a support request row id, and the database opens it only for the operator the owner allowed" },
+  { prefix: "/admin/studios/[id]/support/[session]", why: "platform-operator surface behind isAdmin; the segment is one of three part names, not a credential" },
   { prefix: "/book", why: "public booking page keyed by the studio's PUBLIC slug — the slug is meant to be shared" },
   { prefix: "/calendar", why: "authenticated app route; the segment is an appointment row id" },
   { prefix: "/clients", why: "authenticated app route; the segment is a client row id" },
@@ -72,6 +75,7 @@ const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
   { prefix: "/clients/[id]/receipts", why: "authenticated owner-only app route nested under a client (HON-140); the segment is a payment attempt row id, scoped by studio and client on read, and not a credential" },
   { prefix: "/clients/[id]/receipts/recorded", why: "authenticated owner-only recorded-receipt download; the segment identifies the settlement or external-payment source" },
   { prefix: "/clients/[id]/receipts/recorded/[source]", why: "same owner-only download, nested; the payment row id is verified against the signed-in studio and client before rendering" },
+  { prefix: "/notifications", why: "authenticated app route; the segment is a notification row id, read through the viewer's own studio and role filter, never a credential" },
   { prefix: "/portal/documents", why: "client-portal PDF download (#2249) behind the hone_portal_session cookie; the segment is a fixed document kind (intake, consent or receipt), never a credential" },
   { prefix: "/portal/documents/[kind]", why: "same route, nested; the segment is the document's row id, read only when it belongs to the session's studio and client, with no-store responses, never a credential" },
   { prefix: "/e2e-fault", why: "E2E fault-injection harness, not a production surface" },

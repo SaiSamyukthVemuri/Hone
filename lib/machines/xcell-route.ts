@@ -16,7 +16,7 @@ export function xcellMultiplexRoute(input: {
   studioId: string;
   savedUnitId?: string | null;
   publishedModes: readonly string[] | null;
-  preferredUnitId?: string | null;
+  preferredUnitIds?: readonly (string | null)[];
 }): XcellMultiplexRoute | null {
   if (input.publishedModes === null) return null;
   const profile = currentProfile(input.catalogue, XCELL_PUR_PROFILE_ID);
@@ -29,7 +29,8 @@ export function xcellMultiplexRoute(input: {
     const live = input.devices
       .filter((d) => d.isUnspecified !== true && d.profileId === profile.profileId && d.profileVersion === profile.version && d.retiredAt === null)
       .sort((a, b) => a.deviceId.localeCompare(b.deviceId));
-    const unit = (input.preferredUnitId ? live.find((d) => d.deviceId === input.preferredUnitId) : undefined) ?? live[0];
+    const preferred = (input.preferredUnitIds ?? []).find((id) => live.some((d) => d.deviceId === id));
+    const unit = live.find((d) => d.deviceId === preferred) ?? live[0];
     if (unit) return { deviceId: unit.deviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, unspecified: false };
   }
   const placeholder = unspecifiedDeviceFor(input.studioId, profile.version, input.unspecifiedUnits);
@@ -41,10 +42,12 @@ export type XcellModelSwitch = { available: false } | { available: true; enabled
 export function resolveXcellMultiplexOffer(input: {
   switchState: XcellModelSwitch;
   clientLastUnitId: string | null;
-  route: Omit<Parameters<typeof xcellMultiplexRoute>[0], "preferredUnitId">;
+  designatedUnitIds?: readonly (string | null)[];
+  route: Omit<Parameters<typeof xcellMultiplexRoute>[0], "preferredUnitIds">;
 }): XcellMultiplexRoute | null {
   const sw = input.switchState;
-  if (!sw.available) return xcellMultiplexRoute(input.route);
+  const designated = input.designatedUnitIds ?? [];
+  if (!sw.available) return xcellMultiplexRoute({ ...input.route, preferredUnitIds: designated });
   if (!sw.enabled) return xcellMultiplexRoute({ ...input.route, registeredUnitAllowed: false });
-  return xcellMultiplexRoute({ ...input.route, preferredUnitId: input.clientLastUnitId });
+  return xcellMultiplexRoute({ ...input.route, preferredUnitIds: [...designated, input.clientLastUnitId] });
 }

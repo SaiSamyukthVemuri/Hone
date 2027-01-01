@@ -1,5 +1,6 @@
 "use client";
 
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import FirstVisitCardField from "@/components/booking/FirstVisitCardField";
 import type { FirstVisitCardFieldHandle } from "@/lib/booking/card-slot-contract";
@@ -7,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { BookingConfirmed } from "@/components/booking/BookingConfirmed";
 import { fieldControlClass } from "@/components/ui/field";
-import type { Service } from "@/lib/types/database";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import type { Slot } from "@/lib/booking/slots";
 import type { FirstVisitConsent, FirstVisitSetup } from "@/lib/booking/first-visit-setup";
 import { contactErrors, formsBeforeBooking } from "@/lib/booking/first-visit-request";
@@ -37,7 +38,7 @@ import { firstVisitFinishHref } from "@/lib/booking/finish-policy-hash";
 type Props = {
   slug: string;
   studioName: string;
-  services: Service[];
+  services: ServiceMenuItem[];
   setup: FirstVisitSetup;
   defaultDate: string;
   minDate: string;
@@ -149,14 +150,15 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
   const [monthAnchor, setMonthAnchor] = useState(defaultDate);
   const [date, setDate] = useState(defaultDate);
   const [days, setDays] = useState<{ date: string; slots: Slot[] }[]>([]);
+  const [practitionerRetry, setPractitionerRetry] = useState(0);
+  const [slotsRetry, setSlotsRetry] = useState(0);
   const [slotsState, setSlotsState] = useState<"loading" | "ready" | "failed">("loading");
   const [picked, setPicked] = useState<Slot | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [agreed, setAgreed] = useState<Record<string, boolean>>({});
-  const [policyOk, setPolicyOk] = useState(false);
-  const [signature, setSignature] = useState("");
+  const [agreed, setAgreed] = useState<Record<string, string | undefined>>({});
+  const [acceptedPolicy, setAcceptedPolicy] = useState<string | null>(null);
   const cardRef = useRef<FirstVisitCardFieldHandle>(null);
   const [cardSelected, setCardSelected] = useState(setup.cardPolicy === "required");
   const [cardComplete, setCardComplete] = useState(false);
@@ -179,6 +181,17 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     [setup, cardSelected],
   );
   const askPolicy = setup.policyText != null;
+  const policyKey = JSON.stringify([setup.policyHash, setup.policyText]);
+  const policyOk = acceptedPolicy === policyKey;
+  function formKey(f: FirstVisitConsent) {
+    return JSON.stringify([f.form_type, f.templateHash]);
+  }
+  function isAgreed(f: FirstVisitConsent) {
+    return !!f.templateHash && agreed[f.id] === formKey(f);
+  }
+  const signingFor = JSON.stringify(forms.map((f) => [f.id, formKey(f)]));
+  const [signedName, setSignedName] = useState({ signingFor, value: "" });
+  const signature = signedName.signingFor === signingFor ? signedName.value : "";
   const signsAfterIntake = intakeNext && setup.consents.length > formsBeforeBooking(setup).length;
 
   useEffect(() => {
@@ -186,23 +199,29 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     let live = true;
     setPractitioners(null);
     setPractitionerChoice(ANY);
-    void firstVisitPractitionersAction({ slug, serviceId }).then((r) => {
-      if (live) setPractitioners(r.ok ? r.practitioners : []);
+    setSlotsState("loading");
+    void firstVisitPractitionersAction({ slug, serviceId }).catch(absorbUnconfirmedResponse).then((r) => {
+      if (!live) return;
+      if (!r || !r.ok) setSlotsState("failed");
+      else setPractitioners(r.practitioners);
     });
     return () => {
       live = false;
     };
-  }, [slug, serviceId]);
+  }, [slug, serviceId, practitionerRetry]);
 
-  const range = view === "week" ? weekRange(weekStart, minDate, maxDate) : monthRange(monthAnchor, minDate, maxDate);
+  const range = useMemo(
+    () => view === "week" ? weekRange(weekStart, minDate, maxDate) : monthRange(monthAnchor, minDate, maxDate),
+    [view, weekStart, monthAnchor, minDate, maxDate],
+  );
   const rangeKey = range ? `${range.from}:${range.days}` : "none";
   useEffect(() => {
     if (!serviceId || practitioners === null || !range) return;
     let live = true;
     setSlotsState("loading");
-    void firstVisitSlotsAction({ slug, serviceId, practitionerId, from: range.from, days: range.days }).then((r) => {
+    void firstVisitSlotsAction({ slug, serviceId, practitionerId, from: range.from, days: range.days }).catch(absorbUnconfirmedResponse).then((r) => {
       if (!live) return;
-      if (!r.ok) {
+      if (!r || !r.ok) {
         setSlotsState("failed");
         setDays([]);
         return;
@@ -216,10 +235,40 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, serviceId, practitionerId, practitioners, rangeKey]);
+  }, [slug, serviceId, practitionerId, practitioners, rangeKey, slotsRetry]);
+
+  const calendarHeading = useMemo(
+    () => view === "week" ? dayLabel(date, { weekday: "long", month: "long", day: "numeric" }) : monthYearLabel(monthAnchor),
+    [view, date, monthAnchor],
+  );
+  const weekDays = useMemo(() => {
+    if (view !== "week" || !range) return [];
+    return Array.from({ length: range.days }, (_, i) => {
+      const date = addDays(range.from, i);
+      return { date, weekday: dayLabel(date, { weekday: "short" }) };
+    });
+  }, [view, range]);
+  const month = useMemo(() => {
+    const cells = view === "month" ? monthCells(monthAnchor) : [];
+    return {
+      weekdays: cells.slice(0, 7).map(({ date }) => ({ date, label: dayLabel(date, { weekday: "short" }) })),
+      cells: cells.map((cell) => ({
+        ...cell,
+        label: dayLabel(cell.date, { weekday: "long", month: "long", day: "numeric" }),
+      })),
+    };
+  }, [view, monthAnchor]);
 
   const slots = days.find((d) => d.date === date)?.slots ?? [];
   const openDates = new Set(days.filter((d) => d.slots.length > 0).map((d) => d.date));
+
+  function changeService(next: string) {
+    setServiceId(next);
+    setPractitioners(null);
+    setSlotsState("loading");
+    setDays([]);
+    setPicked(null);
+  }
 
   function pickSlot(slot: Slot) {
     setPicked(slot);
@@ -253,7 +302,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     if (setup.cardPolicy === "required" && !cardSelected) errors.card = `${studioName} asks for a card on file to book online.`;
     else if (cardSelected && !setup.cardConnection) errors.card = "Card setup is unavailable. Please contact the studio.";
     else if (cardSelected && !cardComplete) errors.card = "Complete the card details before continuing.";
-    for (const f of forms) if (!agreed[f.id]) errors[`agree-${f.id}`] = `Check the box to agree to “${f.title}”.`;
+    for (const f of forms) if (!isAgreed(f)) errors[`agree-${f.id}`] = `Check the box to agree to “${f.title}”.`;
     if (askPolicy && !policyOk) errors.policy = "Check the box to accept the booking policy.";
     if (forms.length > 0 && signature.trim().length < 2) errors.signature = "Type your full name to sign.";
     return errors;
@@ -355,10 +404,9 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     );
   }
 
-  const weekDays = range && view === "week" ? Array.from({ length: range.days }, (_, i) => addDays(range.from, i)) : [];
-
   return (
     <form onSubmit={submit} className="flex flex-col gap-8" noValidate>
+      <fieldset disabled={pending} className="contents">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-[13px] text-fg-muted">Booking your first visit</p>
         <button type="button" onClick={onChangeClientType} className="text-[13px] underline">Change</button>
@@ -368,7 +416,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
         <legend className="mb-2 text-lg font-semibold">Service</legend>
         {services.map((s) => (
           <label key={s.id} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 ${s.id === serviceId ? "border-fg" : "border-line"}`}>
-            <input type="radio" name="service" className="mt-1" checked={s.id === serviceId} onChange={() => { setServiceId(s.id); setPicked(null); }} />
+            <input type="radio" name="service" className="mt-1" checked={s.id === serviceId} onChange={() => changeService(s.id)} />
             <span className="flex flex-col">
               <span className="text-sm font-semibold">{s.name}</span>
               <span className="text-[13px] text-fg-muted">
@@ -380,7 +428,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
       </fieldset>
 
       {practitioners === null ? (
-        <p className="text-sm text-fg-muted">Loading practitioners…</p>
+        slotsState === "loading" && <p className="text-sm text-fg-muted">Loading practitioners…</p>
       ) : single ? (
         <p className="flex items-center gap-3 text-sm"><Avatar name={single.name} /> With {single.name}</p>
       ) : practitioners.length > 1 ? (
@@ -401,7 +449,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
       <section className="flex flex-col gap-4" aria-labelledby="first-visit-date-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="first-visit-date-heading" className="text-lg font-semibold">
-            {view === "week" ? dayLabel(date, { weekday: "long", month: "long", day: "numeric" }) : monthYearLabel(monthAnchor)}
+            {calendarHeading}
           </h2>
           <div role="group" aria-label="Calendar view" className="inline-flex rounded-lg border border-line p-0.5">
             {(["week", "month"] as const).map((v) => (
@@ -416,9 +464,9 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Previous week" disabled={weekStart <= minDate} onClick={() => showWeek(addDays(weekStart, -7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
             <div className="grid flex-1 grid-cols-7 gap-1">
-              {weekDays.map((d) => (
+              {weekDays.map(({ date: d, weekday }) => (
                 <button key={d} type="button" aria-pressed={d === date} onClick={() => showDate(d)} className={`flex min-h-14 flex-col items-center justify-center rounded-md border text-[13px] ${d === date ? "border-fg font-semibold" : "border-line"} ${openDates.has(d) ? "" : "text-fg-muted"}`}>
-                  <span>{dayLabel(d, { weekday: "short" })}</span>
+                  <span>{weekday}</span>
                   <span>{dayOfMonth(d)}</span>
                 </button>
               ))}
@@ -432,10 +480,10 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
               <button type="button" aria-label="Next month" disabled={!canShowNextMonth(monthAnchor, maxDate)} onClick={() => showMonth(nextMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center text-xs text-fg-muted" aria-hidden="true" data-testid="month-weekdays">
-              {monthCells(monthAnchor).slice(0, 7).map(({ date: d }) => <span key={d}>{dayLabel(d, { weekday: "short" })}</span>)}
+              {month.weekdays.map(({ date, label }) => <span key={date}>{label}</span>)}
             </div>
-            <div className="grid grid-cols-7 gap-1" role="grid" aria-label={monthYearLabel(monthAnchor)}>
-              {monthCells(monthAnchor).map(({ date: d, inMonth }) => {
+            <div className="grid grid-cols-7 gap-1" role="grid" aria-label={calendarHeading}>
+              {month.cells.map(({ date: d, inMonth, label }) => {
                 const open = inMonth && openDates.has(d);
                 return (
                   <button
@@ -444,7 +492,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
                     role="gridcell"
                     disabled={!open}
                     aria-selected={d === date}
-                    aria-label={`${dayLabel(d, { weekday: "long", month: "long", day: "numeric" })}${open ? "" : ", no times"}`}
+                    aria-label={`${label}${slotsState === "ready" && !open ? ", no times" : ""}`}
                     onClick={() => showDate(d)}
                     className={`min-h-11 rounded-md text-sm ${inMonth ? "" : "invisible"} ${d === date ? "bg-fg text-white" : open ? "border border-line font-semibold" : "text-fg-muted"}`}
                   >
@@ -459,7 +507,13 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
         {slotsState === "loading" ? (
           <p className="text-sm text-fg-muted">Loading times…</p>
         ) : slotsState === "failed" ? (
-          <p className="text-sm">We couldn&apos;t load times. Please try again.</p>
+          <div className="flex flex-col items-start gap-2">
+            <p role="alert" className="text-sm">We couldn&apos;t load times. Please try again.</p>
+            <Button onClick={() => {
+              if (practitioners === null) setPractitionerRetry((n) => n + 1);
+              else setSlotsRetry((n) => n + 1);
+            }}>Try again</Button>
+          </div>
         ) : openDates.size === 0 ? (
           <p className="text-sm">No times are open {view === "week" ? "this week" : "this month"}. Try the next {view}.</p>
         ) : slots.length === 0 ? (
@@ -507,8 +561,8 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
           ) : null}
 
           {forms.map((f) => (
-            <ConsentRow key={f.id} form={f} checked={!!agreed[f.id]} error={fieldErrors[`agree-${f.id}`]}
-              onChange={(v) => { setAgreed((a) => ({ ...a, [f.id]: v })); clearError(`agree-${f.id}`); }} />
+            <ConsentRow key={f.id} form={f} checked={isAgreed(f)} error={fieldErrors[`agree-${f.id}`]}
+              onChange={(v) => { setAgreed((a) => ({ ...a, [f.id]: v ? formKey(f) : undefined })); clearError(`agree-${f.id}`); }} />
           ))}
           {askPolicy ? (
             <div className="border-t border-line pt-3">
@@ -517,7 +571,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
                 <p className="mt-3 whitespace-pre-wrap text-sm">{setup.policyText}</p>
               </details>
               <Tick id={fieldId("policy")} label="I accept the studio's booking policy." checked={policyOk} error={fieldErrors.policy}
-                onChange={(v) => { setPolicyOk(v); clearError("policy"); }} />
+                onChange={(v) => { setAcceptedPolicy(v ? policyKey : null); clearError("policy"); }} />
             </div>
           ) : null}
           {forms.length > 0 ? (
@@ -534,7 +588,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
               placeholder={name || "Your full name"}
               value={signature}
               error={fieldErrors.signature}
-              onChange={(v) => { setSignature(v); clearError("signature"); }}
+              onChange={(v) => { setSignedName({ signingFor, value: v }); clearError("signature"); }}
             />
           ) : null}
 
@@ -544,6 +598,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
         </section>
       ) : null}
       <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
+      </fieldset>
     </form>
   );
 }

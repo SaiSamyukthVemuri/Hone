@@ -4,6 +4,7 @@ export const WAITLIST_SEARCH_PATH = `${WAITLIST_PATH}/search`;
 export const WAITLIST_REPLIES_PATH = `${WAITLIST_PATH}/replies`;
 export const WAITLIST_ARCHIVED_PATH = `${WAITLIST_PATH}/archived`;
 export const WAITLIST_RELEASED_PATH = `${WAITLIST_PATH}/released`;
+export const WAITLIST_SECTION_PAGE_SIZE = 100;
 export const WAITLIST_OVER_INVITE_PATH = `${WAITLIST_PATH}/over-invite`;
 
 export const LEGACY_WAITLIST_ROUTES = [

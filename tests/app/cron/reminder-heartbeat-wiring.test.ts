@@ -6,7 +6,7 @@ const read = (rel: string): string =>
   readFileSync(path.join(REPO_ROOT, rel), "utf8");
 const ROUTE = read("app/api/cron/appointment-reminders/route.ts");
 const HEARTBEAT = read("lib/cron/reminder-heartbeat.ts");
-const ADMIN = read("app/admin/page.tsx");
+const ADMIN = read("app/admin/system-cards.tsx");
 const MATERIALIZE = read("app/api/cron/materialize-recurring-breaks/route.ts");
 const RECONCILE = read("app/api/cron/calendar-reconcile/route.ts");
 const SYNC = read("app/api/cron/calendar-sync/route.ts");

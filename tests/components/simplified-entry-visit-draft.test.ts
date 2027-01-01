@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 const add = vi.hoisted(() => ({ fn: vi.fn(), load: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ loadMachineSetupContext: add.load }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ addElectrolysisEntryAction: add.fn }));
@@ -23,6 +24,7 @@ afterEach(() => {
   root = host = null;
   vi.clearAllMocks();
 });
+clearWindowTimersAfterEach();
 async function mount(block: Record<string, unknown> = BLOCK, view: "current" | "new" = "new") {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -54,6 +56,13 @@ describe('"Add another pass" reports to This visit', () => {
     expect(out().dataset.u).toBe("false");
     await type(textarea(), "a note");
     expect(out().dataset.u).toBe("true");
+  });
+  it("Classic asks for the area as before, also for a treatment with one area", async () => {
+    await mount({ ...BLOCK, primary_area: "Chin", structured_areas: [{ area: "Chin", laterality: "left" }] }, "current");
+    expect(form().querySelector("[data-pass-area]")).toBeNull();
+    await submit();
+    expect(add.fn).not.toHaveBeenCalled();
+    expect(form().querySelector('[role="alert"]')!.textContent).toBe("Pick at least one area.");
   });
   it("a failed submission shows as needing attention and stays unsaved", async () => {
     await mount();

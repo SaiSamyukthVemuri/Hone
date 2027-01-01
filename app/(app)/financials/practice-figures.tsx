@@ -54,16 +54,20 @@ function Unavailable() {
   return <p className="text-sm text-fg">{UNKNOWN_EXPLANATION.unavailable}</p>;
 }
 
-function Figure({ label, value }: { label: string; value: string | number }) {
+function Figure({ label, value, note }: { label: string; value: string | number; note?: string | null }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-t border-line py-3 first:border-t-0">
-      <span className="text-sm">{label}</span>
-      <span className="tabular-nums text-sm font-medium">{value}</span>
+    <div className="border-t border-line py-3 first:border-t-0">
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="text-sm">{label}</span>
+        <span className="tabular-nums text-sm font-medium">{value}</span>
+      </div>
+      {note ? <p className="text-xs text-fg">{note}</p> : null}
     </div>
   );
 }
 
-const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const dollars = (cents: number | null) => (cents === null ? "Not available" : `$${(cents / 100).toFixed(2)}`);
+const withoutPriceNote = (n: number) => (n === 0 ? null : n === 1 ? "1 visit has no price and is left out." : `${n} visits have no price and are left out.`);
 
 function ServiceValue({ money }: { money: PracticeMoneyFigures | null }) {
   return (
@@ -72,8 +76,8 @@ function ServiceValue({ money }: { money: PracticeMoneyFigures | null }) {
       {money ? (
         <>
           <div className="flex flex-col">
-            <Figure label="Booked service value" value={dollars(money.bookedValueCents)} />
-            <Figure label="Completed service value" value={dollars(money.completedValueCents)} />
+            <Figure label="Booked service value" value={dollars(money.bookedValueCents)} note={withoutPriceNote(money.bookedWithoutPrice)} />
+            <Figure label="Completed service value" value={dollars(money.completedValueCents)} note={withoutPriceNote(money.completedWithoutPrice)} />
           </div>
           <p className="max-w-[68ch] text-xs leading-relaxed text-fg">
             Values are based on booked service prices, not collected live payments. Analytics can show a different

@@ -91,7 +91,7 @@ test("original link shows the rescheduled visit once across the default portal, 
 }) => {
   test.setTimeout(180_000);
   // No allow-list or saved settings: a new studio's clients get the new portal with its default copy.
-  const studio = await seedE2eStudio();
+  const studio = await seedE2eStudio(undefined, { booking: "legacy" });
   // Public booking creates the same management token, reservation, and client
   // as a real booking. Keep it well in the future throughout the round trip.
   const bookedDay = new Date();

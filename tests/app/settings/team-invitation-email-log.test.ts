@@ -59,7 +59,7 @@ describe("team invitation email failure log (MSG-LOG-RAW-ERROR)", () => {
   it("a thrown transport error never reaches the log line; the invite still succeeds", async () => {
     send.mockRejectedValue(new Error(`connect failed for ${LEAK_EMAIL} (sms ${LEAK_PHONE})`));
     const result = await invitePractitionerAction(inviteForm());
-    expect(result).toEqual({ ok: true, email: INVITEE });
+    expect(result).toEqual({ ok: true, email: INVITEE, emailed: false });
     expect(send).toHaveBeenCalledTimes(1);
     expectNoLeak();
     expect(logged).toEqual(["team_invitation_email_failed:transport_threw:Error:retryable=true"]);
@@ -74,7 +74,7 @@ describe("team invitation email failure log (MSG-LOG-RAW-ERROR)", () => {
       },
     });
     const result = await invitePractitionerAction(inviteForm());
-    expect(result).toEqual({ ok: true, email: INVITEE });
+    expect(result).toEqual({ ok: true, email: INVITEE, emailed: false });
     expectNoLeak();
     expect(logged).toEqual(["team_invitation_email_failed:provider_error:validation_error:retryable=false"]);
   });
@@ -96,7 +96,7 @@ describe("team invitation email failure log (MSG-LOG-RAW-ERROR)", () => {
   it("control: a successful send logs nothing", async () => {
     send.mockResolvedValue({ data: { id: "email-1" }, error: null });
     const result = await invitePractitionerAction(inviteForm());
-    expect(result).toEqual({ ok: true, email: INVITEE });
+    expect(result).toEqual({ ok: true, email: INVITEE, emailed: true });
     expect(logged).toEqual([]);
   });
   it("the invitation is handed to the shared transport once, to the invitee, with the studio's sender", async () => {
@@ -109,9 +109,22 @@ describe("team invitation email failure log (MSG-LOG-RAW-ERROR)", () => {
   it("no transport configured: nothing is sent, the invite still succeeds, one closed warning", async () => {
     transportRef.current = null;
     const result = await invitePractitionerAction(inviteForm());
-    expect(result).toEqual({ ok: true, email: INVITEE });
+    expect(result).toEqual({ ok: true, email: INVITEE, emailed: false });
     expect(send).not.toHaveBeenCalled();
     expectNoLeak();
     expect(logged).toEqual(["Skipping invitation email: Resend client is not configured."]);
+  });
+  it("a missing app origin never turns a saved invitation into an error: it reports the email as not sent", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
+    vi.stubEnv("VERCEL_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const result = await invitePractitionerAction(inviteForm());
+      expect(result).toEqual({ ok: true, email: INVITEE, emailed: false });
+      expect(send).not.toHaveBeenCalled();
+      expectNoLeak();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

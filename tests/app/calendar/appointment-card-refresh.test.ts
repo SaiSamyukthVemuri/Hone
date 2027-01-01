@@ -35,7 +35,7 @@ describe("appointment card renders a time range + hierarchy", () => {
     expect(tall.indexOf("{clientName}")).toBeLessThan(tall.indexOf("{timeRange}"));
   });
   it("shows service/modality on its OWN line (not mushed with time)", () => {
-    expect(DAYCOL).toMatch(/serviceName && \(\s*\n?\s*<div className="truncate text-\[10px\] opacity-70">\s*\n?\s*\{serviceName\}/);
+    expect(DAYCOL).toMatch(/serviceName && \(\s*\n?\s*<div className="truncate text-\[10px\] opacity-90">\s*\n?\s*\{serviceName\}/);
   });
   it("mutes terminal card saturation while preserving text contrast; the card opens the in-context preview", () => {
     expect(DAYCOL).toMatch(/terminal \? "saturate-75" : ""/);

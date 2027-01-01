@@ -43,7 +43,7 @@ The public homepage (`/`) is positioned around treatment memory; after PR #244 t
 
 1. Open `https://hone.care/book/willow-electrolysis`. Expect `200`.
 2. Pick "Next available day". Expect a date with at least one slot.
-3. Fill the form as a new client. Verify the service picker only shows consultation modalities.
+3. Fill the form as a new client. Verify the service picker only shows consultations. Check their order, durations and prices. On a synthetic studio, confirm the initial page response omits the service's pre-care and aftercare text.
 4. Submit. Expect a confirmation banner and a confirmation email in the inbox.
 5. SQL:
    ```sql
@@ -77,6 +77,12 @@ Confirms the unauthenticated public booking error logs never carry raw client PI
 3. Determinism: the same booker email always yields the same `emailFingerprint` (so repeated failures stay correlatable), and the fingerprint never equals the raw email.
 
 Do NOT exercise this against production data.
+
+### Interrupted form checks in an isolated studio
+
+Use fictional records and a fake payment provider. Try a double submit before the first reply. Check one intended operation. Drop a week lookup after entering booking details. Check that the selected date and entered details survive, the failed lookup is distinguishable from no availability, and Try again reloads the same week. On an untouched form, also verify the initial booking error screen and recovery.
+
+Interrupt a consent or intake save and check the recorded result before trying again. Reopen in another tab, change the applicable consent, and verify that an old signature cannot be silently applied to a different agreement. Check that a different client never sees those entries. Interrupt the reply after a successful card setup. Verify the saved card against the provider fixture and the portal before any new attempt. Check recovery after using Back and returning to the form. A message that asks for confirmation is insufficient evidence of a completed write.
 
 ## 2. Portal smoke
 
@@ -1060,6 +1066,10 @@ Flow: Copy template → paste rows (Google Sheets/Excel TSV or CSV; include the 
 
 Safety invariants, all unchanged from PR #257: two rows for the same client (e.g. Upper lip + Chin, same email) group into **one** client with two memory rows; a row matching an existing client by email/phone/name+DOB is **skipped**, never overwritten or merged; a same-name-only match is created with a "Review" warning, never merged; imported history is labelled "Imported history, not charted live in Hone." and never writes `sessions`/`session_blocks`/`appointments`; the raw pasted text is never stored or logged; 2000-row cap; no OCR, AI, API sync, upload, external fetch, email, SMS or payment.
 
+In a fresh disposable test studio, preview three fictional visits. Give rows 1 and 3 the same email but different names and put a valid unrelated visit on row 2. Verify the error names only the affected row numbers, Confirm import is absent and no clients, batches or memories exist. Repeat with conflicting birth dates and with phone only. For two real people who share a contact, keep both in one file. Choose a person who is not yet in Hone, clear every shared email and phone on all of their rows, and make their other details the same on each row. In the preview, check that this person says Create once, with all of their visits. Leaving either shared contact, or importing the two people one after the other, skips the second person as an existing client.
+
+Correct the fictional paste so rows 1 and 3 are visits by the same client. Preview again, confirm once and verify two clients, three memories and their exact attribution. After reopening, preview the corrected file again and check that both existing matches are skipped. The original conflicting file must still be refused, even after those contacts exist. Verify the saved records are unchanged.
+
 ### 3. Root fix still pending
 
 Self-service import stays disabled until a **staged / transactional / resumable** import exists — stage the rows, commit atomically or resume idempotently, plus an **attach-to-existing-client** repair path so a retry can complete a partial import instead of skipping it. That is a separate, migration-owning project. Until it ships, do **not** describe Quick Import as safe or self-service anywhere. Tracked as **L24** in [docs/production/known-limitations.md](./production/known-limitations.md); the decision is recorded under IMPORT-01 in [docs/13](./13_BACKLOG_AND_DECISIONS.md).
@@ -1515,6 +1525,16 @@ When opening a PR, the report MUST explicitly call out which smoke steps were no
 
 The DB/RLS integration lane (PR #220) removed several items from this list: cross-studio RLS isolation, audit-trail immutability and trigger behavior, the clinical delete posture, the double-booking constraint, and the claim RPCs are now exercised on a real local database in CI instead of requiring manual SQL against production. What the DB lane still cannot verify: production-specific state (data drift, policies edited outside migrations: the prod catalog audit recipe in docs/09 remains the check for that), Stripe/Resend/Twilio behavior, and the browser.
 
+## Monthly review
+
+Use a synthetic studio with seven completed months. Follow [Monthly review](./features/monthly-review.md).
+
+1. Open Sources as owner. Verify that the additional history reads begin only after opening Monthly review. Try the direct link and comparison as a practitioner, receptionist and switched studio. Expect no other studio’s figures.
+2. On phone and desktop, choose a closed month. Confirm a new client’s second visit stays with their first source. Try zero, blank and fractional spend and switch windows. Check a partial refund, a missing payment and an immature group.
+3. Check a six-month baseline with steady booking volume and a seventh month with an unusual cancellation rate. A month with nine bookings in the baseline must suppress the comparison.
+4. On Monthly review, forecast upcoming service value and save a forecast, change a list price and use the saved file after day 30. The closed comparison uses the original price. The 90-day comparison waits. Reject duplicate files, a foreign studio and a mismatched currency.
+5. Verify an appointment count mismatch withholds results. Two completed records for one client at the same instant should trigger a review warning. No record, invitation or payment should change.
+
 ## Waitlist Analytics
 
 - As an owner, open Business → Analytics → Waitlist on desktop and mobile.
@@ -1534,3 +1554,26 @@ The DB/RLS integration lane (PR #220) removed several items from this list: cros
   journey sends email/SMS or changes admission, consent or appointments.
 - A non-owner opening `/financials/analytics/waitlist` receives the owner-only
   Analytics sentence. Do not use live customer messages to exercise this check.
+
+## Studio availability follow-up (0575)
+
+On an isolated stack, check a prior pilot, a nonmember and a brand new studio without enrolling any of them.
+
+1. Confirm Machines and tax configuration are owner-only. Check the saved default machine and switches. A new studio has no registered unit and collects no tax. With untouched settings, a studio whose only unit is a Senior 3G or a Junior 3G starts a new treatment area on that machine, not on xCell. A studio with no unit starts it on Apilus xCell Pur. A studio with a registered xCell and another machine, still on the stored xCell default, is asked until it mostly charts on the xCell. The page ends after Discard and Save changes: there is one default machine list and no machine registration. Turning off the default asks for another before Save works. Turning on a Senior 3G or Junior 3G makes it ready to chart, and a studio that already has several of one model still chooses between them when charting.
+2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
+3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
+4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.
+
+## Business overview
+
+With a synthetic owner, compare confirmed bookings in the studio's time zone against
+Business → Overview for the rest of this week, next week and the week after.
+Check the week boundary, missing prices, custom prices and available hours.
+Open a day, follow an appointment and return to the same day. Repeat at phone width.
+Check that a failed read gives an unavailable state and that an empty week stays empty.
+
+With the same owner, open Dashboard and show the practice overview. Confirm the
+dashboard and its initial payload contain no projected amounts. Open Business →
+Overview, then go back and reload Dashboard. Confirm amounts stay off Dashboard.
+Verify that a practitioner cannot open the report. Compare earned value and
+collections separately against Financials and Statements for the same visits.

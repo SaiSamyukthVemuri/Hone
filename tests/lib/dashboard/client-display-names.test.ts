@@ -56,7 +56,7 @@ describe("getClientDisplayNames", () => {
   });
 });
 describe("withDisplayNamesOnDetailGaps (C1)", () => {
-  const gaps = [{ sessionId: "s1", clientId: "a", clientName: "Stored Alpha", startedAt: "2026-10-10T10:00:00Z" }];
+  const gaps = [{ sessionId: "s1", clientId: "a", clientName: "Stored Alpha", startedAt: "2026-10-10T10:00:00Z", missingOnClient: ["phone" as const], missingOnVisit: [], unread: [], readOnly: false }];
   it("replaces the stored name with the preferred name and never shows the stored one", async () => {
     const { client } = fake([{ id: "a", name: "Stored Alpha", preferred_name: "Preferred Alpha" }]);
     const out = await withDisplayNamesOnDetailGaps(client, "s", { detailGaps: gaps });
@@ -82,6 +82,7 @@ describe("withDisplayNamesOnDetailGaps (C1)", () => {
       intakesAwaitingReview: [{ clientId: "a", clientName: "Preferred Alpha", submittedAt: "2026-10-09T10:00:00Z" }],
       todo: { items: [], hasItems: false, moreCount: 0 },
       recordDetailGaps: detailGaps,
+      visitClock: { timezone: "America/Toronto", todayLocal: "2026-10-12" },
     });
     expect(new Set(out.entries.map((e) => e.clientName))).toEqual(new Set(["Preferred Alpha"]));
   });

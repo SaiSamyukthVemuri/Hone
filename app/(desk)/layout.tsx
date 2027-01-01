@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { signOutFromGate } from "@/app/(auth)/no-access/actions";
+import { BlockDraftScope } from "@/components/block-draft-scope";
+import { draftScope } from "@/lib/note-drafts/scope";
 import { PageStudioGuard } from "@/components/page-studio-guard";
 import { chooseDeskStudioAction } from "@/lib/desk/choose-actions";
 import { deskPageStudioStatusAction } from "./desk/page-studio-actions";
@@ -13,6 +15,7 @@ export default async function DeskLayout({ children }: { children: ReactNode }) 
   const identity = await requireReceptionistWithStudio();
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <BlockDraftScope scope={draftScope(identity.receptionistId, identity.studioId)} />
       <PageStudioGuard
         key={identity.studioId}
         studioId={identity.studioId}

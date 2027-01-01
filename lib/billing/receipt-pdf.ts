@@ -1,6 +1,6 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
-import type { ReceiptDocument } from "@/lib/billing/receipt-document";
+import { LIVE_PLATFORM_NOTE, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import {
   assertReceiptTextSupported,
   loadReceiptFontBytes,
@@ -27,9 +27,11 @@ export function graphemes(text: string): string[] {
   return [...text];
 }
 
+type WidthMeasurer = Pick<PDFFont, "widthOfTextAtSize">;
+
 export function splitOversizedToken(
   token: string,
-  font: PDFFont,
+  font: WidthMeasurer,
   size: number,
   maxWidth: number,
 ): string[] {
@@ -83,7 +85,7 @@ function tokenizeForWrap(text: string): Array<{ ws: string; word: string }> {
   return out;
 }
 
-export function wrapReceiptText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+export function wrapReceiptText(text: string, font: WidthMeasurer, size: number, maxWidth: number): string[] {
   const tokens = tokenizeForWrap(text).filter((t) => t.word.length > 0 || t.ws.length > 0);
   if (tokens.length === 0) return [""];
   const lines: string[] = [];
@@ -118,7 +120,7 @@ function ensureRoom(pdf: PDFDocument, cur: Cursor, needed: number): void {
 }
 
 function cacheReceiptWrapping(): typeof wrapReceiptText {
-  const cachedLines = new Map<PDFFont, Map<string, string[]>>();
+  const cachedLines = new Map<WidthMeasurer, Map<string, string[]>>();
   return (text, font, size, width) => {
     let byText = cachedLines.get(font);
     if (!byText) {
@@ -134,8 +136,45 @@ function cacheReceiptWrapping(): typeof wrapReceiptText {
   };
 }
 
-async function embedReceiptFonts(pdf: PDFDocument) {
-  pdf.registerFontkit(fontkit);
+type PdfFontkit = Parameters<PDFDocument["registerFontkit"]>[0];
+
+const COLLECTION_LABELS = new Map<string, readonly string[]>([
+  ["DejaVuSans-Bold", [
+    "Payment Receipt", "Studio-recorded payment receipt",
+    "Studio:", "Client:", "Amount:", "Reason:", "Date:", "Payment method:",
+    "Original card payment:", "Confirmed refunds:", "Net payment:", "Refund status:",
+    "Amount recorded:", "Recorded:", "Confirmed:", "Refunds recorded:", "Amount retained:",
+    "Subtotal:", "Tax:", "Tax detail:", "Tax registration:", "Tax returned:",
+    "Original visit total:", "Visit subtotal:", "Visit tax:",
+  ]],
+  ["DejaVuSans", ["Powered by Hone", LIVE_PLATFORM_NOTE]],
+]);
+
+const collectionFontkit: PdfFontkit = {
+  create(bytes, name) {
+    const face = fontkit.create(bytes, name);
+    const labels = face.postscriptName && COLLECTION_LABELS.get(face.postscriptName);
+    if (!labels) return face;
+
+    const layout = face.layout.bind(face);
+    const runs = new Map<string, ReturnType<typeof layout>>();
+    face.layout = (text, features) => {
+      if (features !== undefined) return layout(text, features);
+      // Security: retain only the literal, even when a private receipt value matches it.
+      const label = labels.find((literal) => literal === text);
+      if (!label) return layout(text);
+      const cached = runs.get(label);
+      if (cached) return cached;
+      const run = layout(label);
+      runs.set(label, run);
+      return run;
+    };
+    return face;
+  },
+};
+
+async function embedReceiptFonts(pdf: PDFDocument, kit: PdfFontkit = fontkit) {
+  pdf.registerFontkit(kit);
   const embed = (role: ReceiptFontRole) => pdf.embedFont(loadReceiptFontBytes(role), { subset: true });
   const sans = await embed("sans");
   const sansBold = await embed("sansBold");
@@ -276,7 +315,7 @@ export async function renderReceiptCollectionPdf(receipts: readonly ReceiptDocum
   const collection = await PDFDocument.create();
   collection.setTitle(title);
   collection.setProducer("Hone");
-  const fonts = await embedReceiptFonts(collection);
+  const fonts = await embedReceiptFonts(collection, receipts.length > 1 ? collectionFontkit : fontkit);
   const wrap = cacheReceiptWrapping();
   for (const receipt of receipts) drawReceipt(collection, receipt, fonts, wrap);
   return collection.save();

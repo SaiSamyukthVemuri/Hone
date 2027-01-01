@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-const PAGE = readFileSync(join(process.cwd(), "app/(app)/dashboard/page.tsx"), "utf8");
+import { DASHBOARD_WITH_ROWS } from "./helpers/dashboard-source";
+const PAGE = DASHBOARD_WITH_ROWS;
 describe("dashboard card-on-file is owner-only", () => {
   it("the card read sits behind isOwner and a non-owner gets no load at all", () => {
     expect(PAGE).toMatch(

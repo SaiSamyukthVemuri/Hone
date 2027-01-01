@@ -5,7 +5,7 @@ import {
   seedE2eDraftElectrolysisSession,
   seedE2eChartedProbeLot,
   seedE2eProbeInventoryItem,
-  enrollStudioInChartingRollout,
+  chartingRolloutEnabledFor,
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
@@ -55,7 +55,7 @@ for (const vp of VIEWPORTS) {
 
     test("a lot marked used up leaves current stock and Reselect, and undo restores it", async ({ page }, info) => {
       const seed = await seedE2eStudio();
-      await enrollStudioInChartingRollout(seed.studioId);
+      expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
       const { itemId: lot } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-UU", probeKey: F4, expiryDate: "2099-01-01" });
       const { itemId: alternative } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-NEXT", probeKey: F4, expiryDate: "2099-06-01" });
       const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -88,6 +88,13 @@ for (const vp of VIEWPORTS) {
         await page.goto("/records?section=sterile&stock=current");
         await expect(page.locator("span.font-mono", { hasText: "SYN-NEXT" })).toBeVisible({ timeout: T });
         await expect(page.locator("span.font-mono", { hasText: "SYN-UU" })).toHaveCount(0);
+        const filter = page.getByRole("navigation", { name: "Stock status" }).getByRole("link", { name: "Used up", exact: true });
+        if (vp.touch) expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await filter.click();
+        await expect(filter).toHaveAttribute("aria-current", "page", { timeout: T });
+        await expect(page.locator("span.font-mono", { hasText: "SYN-UU" })).toBeVisible();
+        await expect(page.locator("span.font-mono", { hasText: "SYN-NEXT" })).toHaveCount(0);
+        await expectNoHorizontalOverflow(page);
       });
 
       await test.step("Reselect refuses the used-up lot with the reason and offers another", async () => {

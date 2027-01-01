@@ -30,13 +30,31 @@ describe("tax evidence from Hone's recorded tax columns", () => {
   it("partial refund with recorded reversal gives net recorded tax", () => {
     expect(recordedVisitTax(ev.get("card"), { grossCollectedCents: 11300, refundsCents: 5650 })).toBe(650);
   });
-  it("an untaxed fee, an external payment or a refund without reversal makes tax unknown", () => {
+  it("an untaxed session payment, an external payment or a part refund without reversal makes tax unknown", () => {
     expect(recordedVisitTax(ev.get("fee"), { grossCollectedCents: 2500, refundsCents: 0 })).toBeNull();
     expect(recordedVisitTax(ev.get("mixed"), { grossCollectedCents: 3000, refundsCents: 0 })).toBeNull();
-    expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300, refundedCents: 11300, refundsWithoutReversal: 1 }, { grossCollectedCents: 11300, refundsCents: 11300 })).toBeNull();
+    expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300, refundedCents: 5650, refundsWithoutReversal: 1 }, { grossCollectedCents: 11300, refundsCents: 5650 })).toBeNull();
   });
-  it("a full card refund with no refund row (legacy path) leaves tax unknown", () => {
-    expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300 }, { grossCollectedCents: 11300, refundsCents: 11300 })).toBeNull();
+  // docs/decisions/studio-taxes-configured-rates.md: a fully refunded card payment reverses exactly its recorded tax, with no reversal row.
+  it("money returned in full keeps no tax, with or without a refund row", () => {
+    const paid = { ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300 };
+    expect(recordedVisitTax(paid, { grossCollectedCents: 11300, refundsCents: 11300 })).toBe(0);
+    expect(recordedVisitTax({ ...paid, refundedCents: 11300, refundsWithoutReversal: 1 }, { grossCollectedCents: 11300, refundsCents: 11300 })).toBe(0);
+  });
+  it("a refund still being checked leaves tax unknown even when the refunds look complete", () => {
+    expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300 }, { grossCollectedCents: 11300, refundsCents: 11300, unresolvedCount: 1 })).toBeNull();
+  });
+  // Same decision record: cancellation and no-show fees stay untaxed.
+  it("a no-show or cancellation fee has no tax, alone, refunded, or beside a taxed payment", () => {
+    expect(recordedVisitTax(ev.get("fee"), { grossCollectedCents: 2500, refundsCents: 0, feeCollectedCents: 2500 })).toBe(0);
+    expect(recordedVisitTax(ev.get("fee"), { grossCollectedCents: 2500, refundsCents: 2500, feeCollectedCents: 2500, feeRefundsCents: 2500 })).toBe(0);
+    const both = { ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300, untaxedCardCents: 2500 };
+    expect(recordedVisitTax(both, { grossCollectedCents: 13800, refundsCents: 0, feeCollectedCents: 2500 })).toBe(1300);
+    expect(recordedVisitTax(both, { grossCollectedCents: 13800, refundsCents: 2500, feeCollectedCents: 2500, feeRefundsCents: 2500 })).toBe(1300);
+  });
+  it("a fee does not hide a session payment with no recorded tax", () => {
+    expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, untaxedCardCents: 13800 }, { grossCollectedCents: 13800, refundsCents: 0, feeCollectedCents: 2500 })).toBeNull();
+    expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300, untaxedCardCents: 7500 }, { grossCollectedCents: 13800, refundsCents: 0, feeCollectedCents: 2500 })).toBeNull();
   });
   it("evidence that doesn't add up to the Statement's amount is not trusted", () => {
     expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 22600, taxCents: 2600 }, { grossCollectedCents: 11300, refundsCents: 0 })).toBeNull();

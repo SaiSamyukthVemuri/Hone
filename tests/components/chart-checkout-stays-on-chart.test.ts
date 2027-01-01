@@ -2,7 +2,8 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadCheckoutControls } from "@/components/load-checkout-controls";
 const { getContext } = vi.hoisted(() => ({ getContext: vi.fn() }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({
   getQuickCheckoutContextAction: getContext, openCheckoutChartAction: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => (
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(),
   sendPaymentChargeReceiptAction: vi.fn(), refundPaymentChargeAttemptAction: vi.fn(), cancelReadySessionPaymentAction: vi.fn(),
 }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions", () => ({ linkChartToVisitAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: vi.fn() }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
@@ -26,6 +28,7 @@ import { visitStates } from "@/app/(app)/clients/[id]/sessions/[sessionId]/visit
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: Root;
+beforeAll(async () => { await loadCheckoutControls(); });
 beforeEach(() => {
   vi.clearAllMocks();
   getContext.mockResolvedValue({ ok: false, isOwner: true, clientId: "client", reason: "Card payment is not available.", settlement: null });
@@ -63,9 +66,9 @@ describe("chart bottom bar and standalone charts", () => {
 
   it("tells the owner of a standalone chart where to check out, in plain words", () => {
     const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartUnlinkedCheckout)));
-    expect(el.querySelector("h2")?.textContent).toBe("Not linked to an appointment");
-    expect(el.querySelector("a")?.getAttribute("href")).toBe("/calendar");
+    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartUnlinkedCheckout, { sessionId: "s", clientId: "client", visits: [] })));
+    expect(el.querySelector("h2")?.textContent).toBe("Not linked to a visit");
+    expect(el.querySelector("a")?.getAttribute("href")).toBe("/clients/client?book=1");
     expect(el.textContent).not.toMatch(/—|_/);
   });
 });

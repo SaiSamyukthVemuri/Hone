@@ -77,6 +77,24 @@ describe("practitioner sign-in code limiter", () => {
     expect((await limitPractitionerSignInCode({ headers: fromIp(99), email: EMAIL, browserId })).allowed).toBe(true);
   });
 
+  it("a caller that asks for it is refused while the limiter backend is down, and allowed again once it works", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ask = () => limitPractitionerSignInLink({ headers: fromIp(1), email: EMAIL, refuseWhenDown: true });
+    scenario.throws = true;
+    expect(await ask()).toEqual({ allowed: false, retryAfterSeconds: 60 });
+    scenario.throws = false;
+    expect(await ask()).toEqual({ allowed: true });
+  });
+
+  it("the same caller is refused when the limiter was never set up", async () => {
+    vi.resetModules();
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    const fresh = await import("@/lib/rate-limit/public");
+    expect(await fresh.limitPractitionerSignInLink({ headers: fromIp(1), email: EMAIL, refuseWhenDown: true })).toEqual({ allowed: false, retryAfterSeconds: 60 });
+    expect(await fresh.limitPractitionerSignInLink({ headers: fromIp(1), email: EMAIL })).toEqual({ allowed: true });
+    vi.unstubAllEnvs();
+  });
+
   it("allows when the limiter backend is down, as every public limiter does", async () => {
     scenario.throws = true;
     expect(await limitPractitionerSignInCode({ headers: fromIp(1), email: EMAIL })).toEqual({ allowed: true });

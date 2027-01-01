@@ -6,6 +6,7 @@ type QueryRecord = {
   table: string;
   select: string;
   eq: Array<[string, unknown]>;
+  gt: Array<[string, string]>;
   is: Array<[string, unknown]>;
   neq: Array<[string, unknown]>;
   ilike: Array<[string, string]>;
@@ -16,6 +17,7 @@ type QueryRecord = {
 };
 const tables: Record<string, Row[]> = {};
 const queries: QueryRecord[] = [];
+const onRead = vi.fn<(q: QueryRecord, rows: Row[]) => Promise<void> | void>();
 const fault: { when: ((q: QueryRecord) => boolean) | null; failed: number } = {
   when: null,
   failed: 0,
@@ -56,6 +58,7 @@ function builder(table: string, select: string) {
     table,
     select,
     eq: [],
+    gt: [],
     is: [],
     neq: [],
     ilike: [],
@@ -71,6 +74,11 @@ function builder(table: string, select: string) {
     eq(col: string, val: unknown) {
       record.eq.push([col, val]);
       predicates.push((r) => r[col] === val);
+      return chain;
+    },
+    gt(col: string, val: string) {
+      record.gt.push([col, val]);
+      predicates.push((r) => String(r[col]) > val);
       return chain;
     },
     is(col: string, val: unknown) {
@@ -148,7 +156,7 @@ function builder(table: string, select: string) {
       }
       if (rangeWindow) rows = rows.slice(rangeWindow[0], rangeWindow[1] + 1);
       if (record.limit != null) rows = rows.slice(0, record.limit);
-      return Promise.resolve({ data: rows, error: null }).then(resolve as never);
+      return Promise.resolve(onRead(record, rows)).then(() => resolve({ data: rows, error: null }));
     },
   };
   return chain;
@@ -194,12 +202,81 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const key of Object.keys(tables)) delete tables[key];
   queries.length = 0;
+  onRead.mockReset();
   fault.when = null;
   fault.failed = 0;
   for (const t of ["session_blocks", "session_block_areas", "clients", "sessions", "record_keeping_sterile_items", "record_keeping_disinfectants", "services", "appointments"]) tables[t] = [];
   createClientSpy.mockResolvedValue(fakeSupabase);
   getCurrentPractitionerWithStudio.mockResolvedValue({ practitioner: { role: "practitioner" }, studio: { id: STUDIO_A } });
   getSessionBlockAreasByBlockIds.mockResolvedValue(new Map());
+});
+describe("service appointment search", () => {
+  beforeEach(() => {
+    tables.services = [
+      { id: "svc-a", name: "Facial", studio_id: STUDIO_A },
+      { id: "svc-b", name: "Facial", studio_id: STUDIO_B },
+    ];
+    tables.clients = [
+      { id: "c-a", name: "Facial Client", studio_id: STUDIO_A, archived_at: null },
+    ];
+    tables.appointments = [
+      appt("both", STUDIO_A, { client_id: "c-a", service_id: "svc-a" }),
+      appt("service", STUDIO_A, { service_id: "svc-a" }),
+      appt("other", STUDIO_B, { service_id: "svc-a" }),
+    ];
+  });
+
+  it("starts the service lookup with notes and both appointment lookups together", async () => {
+    let releaseNotes!: () => void;
+    let releaseClients!: () => void;
+    const notes = new Promise<void>((done) => { releaseNotes = done; });
+    const clients = new Promise<void>((done) => { releaseClients = done; });
+    const started = (table: string, column?: string) => onRead.mock.calls.some(
+      ([q]) => q.table === table && (!column || q.in.some(([key]) => key === column)),
+    );
+    onRead.mockImplementation((q) => {
+      if (q.table === "sessions") return notes;
+      if (q.table === "appointments" && q.in.some(([key]) => key === "client_id")) return clients;
+    });
+    const search = globalSearchAction("Facial");
+    try {
+      await vi.waitFor(() => expect(started("sessions")).toBe(true));
+      expect(started("services")).toBe(true);
+      releaseNotes();
+      await vi.waitFor(() => expect(started("appointments", "client_id")).toBe(true));
+      expect(started("appointments", "service_id")).toBe(true);
+    } finally {
+      releaseNotes();
+      releaseClients();
+    }
+    expect(idsOf(await search)).toEqual(["appointment:both", "appointment:service"]);
+    const serviceReads = queries.filter((q) => q.table === "services");
+    expect(serviceReads).toHaveLength(1);
+    expect(serviceReads[0].eq).toContainEqual(["studio_id", STUDIO_A]);
+    const detail = queries.filter((q) => q.in.some(([key]) => key === "service_id"));
+    expect(detail).toHaveLength(1);
+    expect(detail[0].eq).toContainEqual(["studio_id", STUDIO_A]);
+    expect(detail[0].in).toEqual([["service_id", ["svc-a"]]]);
+  });
+
+  it("does not look up appointments by service if no service matches", async () => {
+    tables.services = [];
+    expect(idsOf(await globalSearchAction("Facial"))).toEqual(["appointment:both"]);
+    expect(queries.some((q) => q.in.some(([key]) => key === "service_id"))).toBe(false);
+  });
+
+  it.each(["services", "service_id"])("refuses partial results when %s fails", async (step) => {
+    fault.when = (q) => q.table === step || q.in.some(([key]) => key === step);
+    expect(await globalSearchAction("Facial")).toEqual({ ok: false });
+    expect(fault.failed).toBe(1);
+  });
+
+  it("does not start reads without an authorized studio", async () => {
+    getCurrentPractitionerWithStudio.mockRejectedValueOnce(new Error("unavailable"));
+    expect(await globalSearchAction("Facial")).toEqual({ ok: false });
+    expect(createClientSpy).not.toHaveBeenCalled();
+    expect(queries).toHaveLength(0);
+  });
 });
 describe("appointment reference search", () => {
   it("finds the appointment from the reference as pasted (case, spaces, label), cancelled included, and lists it first", async () => {
@@ -259,6 +336,83 @@ describe("appointment reference search", () => {
   });
 });
 describe("appointment reference search: pinned defences", () => {
+  it("continues after short pages and probes past the last scanned id without matching the probe", async () => {
+    tables.appointments = [
+      appt("a", STUDIO_A),
+      appt("dup-1", STUDIO_A),
+      appt("c", STUDIO_A),
+      appt("dup-2", STUDIO_A, { starts_at: "2026-11-26T18:00:00Z" }),
+      appt("dup-3", STUDIO_A),
+    ];
+    onRead.mockImplementation((q, rows) => {
+      if (q.table === "appointments" && q.select === "id") rows.splice(1);
+    });
+    const r = await globalSearchAction("DUPDUP");
+    expect(idsOf(r)).toEqual(["appointment:dup-2", "appointment:dup-1"]);
+    expect(r.ok && r.referenceTruncated).toBe(true);
+    const scans = queries.filter((q) => q.table === "appointments" && q.select === "id");
+    expect(scans.map((q) => q.gt)).toEqual([
+      [], [["id", "a"]], [["id", "c"]], [["id", "dup-1"]], [["id", "dup-2"]],
+    ]);
+    expect(scans.map((q) => q.limit)).toEqual([2, 2, 2, 1, 1]);
+    for (const q of scans) {
+      expect(q.order).toEqual([["id", true]]);
+      expect(q.eq).toContainEqual(["studio_id", STUDIO_A]);
+    }
+  });
+  it("does not match the probe when only the first page was clipped", async () => {
+    tables.appointments = ["a", "b", "c", "d", "dup-5"].map((id) => appt(id, STUDIO_A));
+    onRead.mockImplementation((q, rows) => {
+      if (q.table === "appointments" && q.select === "id" && q.gt.length === 0) rows.splice(1);
+    });
+    const result = await globalSearchAction("DUPDUP");
+    expect(idsOf(result)).toEqual([]);
+    expect(result.ok && result.referenceTruncated).toBe(true);
+    expect(queries.filter(q => q.table === "appointments" && q.select === "id").map(q => q.limit))
+      .toEqual([2, 2, 1, 1]);
+  });
+  it.each(["missing detail", "duplicate detail", "oversize", "repeated probe"])("rejects a %s response", async (mode) => {
+    tables.appointments = ["a", "b", "dup-1", "dup-2", "dup-3"].map((id) => appt(id, STUDIO_A));
+    onRead.mockImplementation((q, rows) => {
+      if (q.table !== "appointments") return;
+      if (q.select === "id") {
+        if (mode === "oversize" && q.gt.length === 0) rows.push(appt("c", STUDIO_A));
+        if (mode === "repeated probe" && q.limit === 1) rows[0] = appt("dup-2", STUDIO_A);
+      } else if (q.in.some(([key]) => key === "id")) {
+        if (mode === "missing detail") rows.pop();
+        if (mode === "duplicate detail") rows[1] = rows[0];
+      }
+    });
+    expect(await globalSearchAction("DUPDUP")).toEqual({ ok: false });
+  });
+  it.each(["insert", "delete"])("keeps the next match after an earlier %s between pages", async (edit) => {
+    tables.appointments = ["b", "c", "dup-1", "dup-2"].map((id) => appt(id, STUDIO_A));
+    let edited = false;
+    onRead.mockImplementation((q) => {
+      if (edited || q.table !== "appointments" || q.select !== "id") return;
+      edited = true;
+      if (edit === "insert") tables.appointments.push(appt("a", STUDIO_A));
+      else tables.appointments.shift();
+    });
+    const r = await globalSearchAction("DUPDUP");
+    expect(idsOf(r).sort()).toEqual(["appointment:dup-1", "appointment:dup-2"]);
+    expect(r.ok && r.referenceTruncated).toBeUndefined();
+  });
+  it("fails if a page repeats the cursor instead of advancing", async () => {
+    tables.appointments = ["a", "b", "c"].map((id) => appt(id, STUDIO_A));
+    let reads = 0;
+    onRead.mockImplementation((q, rows) => {
+      if (q.table === "appointments" && q.select === "id" && ++reads === 2) rows[0] = appt("b", STUDIO_A);
+    });
+    expect(await globalSearchAction(emailBookingReference("a"))).toEqual({ ok: false });
+    expect(reads).toBe(2);
+  });
+  it.each(["later page", "detail"])("discards a match if the %s read fails", async (step) => {
+    tables.appointments = ["a", "b", "c"].map((id) => appt(id, STUDIO_A));
+    fault.when = (q) => q.table === "appointments" && (step === "later page" ? q.gt.length > 0 : q.select !== "id");
+    expect(await globalSearchAction(emailBookingReference("a"))).toEqual({ ok: false });
+    expect(fault.failed).toBe(1);
+  });
   it("the detail read is scoped to the caller's studio too, not only the id scan", async () => {
     tables.appointments = [appt("a-1", STUDIO_A)];
     await globalSearchAction(emailBookingReference("a-1"));

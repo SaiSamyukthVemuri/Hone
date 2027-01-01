@@ -1,13 +1,11 @@
 import { Card } from "@/components/ui/card";
+import { buttonClasses } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import {
-  excludedResources,
-  exportedResources,
-  pendingResources,
-} from "@/lib/export/resource-registry";
+import { exportedResources } from "@/lib/export/resource-registry";
+import { readResourceInventory, type ResourceInventory } from "@/lib/export/resource-inventory";
 
 import { ExportButton } from "./ExportButton";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
@@ -29,16 +27,27 @@ async function loadCounts(studioId: string): Promise<{
       .eq("studio_id", studioId),
     supabase
       .from("electrolysis_entries")
-      .select("id", { count: "exact", head: true }),
+      .select("id, sessions!inner(id)", { count: "exact", head: true })
+      .eq("sessions.studio_id", studioId)
+      .limit(1),
     supabase
       .from("laser_entries")
-      .select("id", { count: "exact", head: true }),
+      .select("id, sessions!inner(id)", { count: "exact", head: true })
+      .eq("sessions.studio_id", studioId)
+      .limit(1),
   ]);
 
+  function exactCount({ count, error }: { count: number | null; error: unknown }) {
+    if (error || count === null || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error("Failed to load studio counts");
+    }
+    return count;
+  }
+
   return {
-    clientCount: clientsRes.count ?? 0,
-    sessionCount: sessionsRes.count ?? 0,
-    entryCount: (electRes.count ?? 0) + (laserRes.count ?? 0),
+    clientCount: exactCount(clientsRes),
+    sessionCount: exactCount(sessionsRes),
+    entryCount: exactCount(electRes) + exactCount(laserRes),
   };
 }
 
@@ -51,22 +60,30 @@ export default async function DataSettingsPage() {
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can view and export studio data.</OwnerOnlyNotice>;
   }
-  const { clientCount, sessionCount, entryCount } = await loadCounts(studio.id);
+  const [counts, inventory] = await Promise.all([
+    loadCounts(studio.id).catch(() => null),
+    createClient().then(readResourceInventory).catch(() => null),
+  ]);
 
   const included = exportedResources();
-  const pending = pendingResources();
-  const withheld = excludedResources();
 
   return (
     <div className="flex flex-col gap-10">
       <section className="flex flex-col gap-5">
         <PageHeader title="Your data" headingLevel={2} focusTitle />
-        <p className="max-w-[640px] text-base leading-relaxed text-neutral-700 dark:text-neutral-300 md:text-lg">
-          {studio.name} has {fmt(clientCount)}{" "}
-          {clientCount === 1 ? "client" : "clients"}, {fmt(sessionCount)}{" "}
-          {sessionCount === 1 ? "session" : "sessions"}, and {fmt(entryCount)}{" "}
-          {entryCount === 1 ? "entry" : "entries"} in Hone.
-        </p>
+        {counts ? (
+          <p className="max-w-[640px] text-base leading-relaxed text-neutral-700 dark:text-neutral-300 md:text-lg">
+            {studio.name} has {fmt(counts.clientCount)}{" "}
+            {counts.clientCount === 1 ? "client" : "clients"}, {fmt(counts.sessionCount)}{" "}
+            {counts.sessionCount === 1 ? "session" : "sessions"}, and {fmt(counts.entryCount)}{" "}
+            {counts.entryCount === 1 ? "entry" : "entries"} in Hone.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert">We couldn’t load the record counts for {studio.name}.</p>
+            <a href="/settings/data" className={buttonClasses({ size: "sm" })}>Retry counts</a>
+          </div>
+        )}
         <p className="max-w-[680px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
           All client records, session notes, and pricing belong to you. Hone
           uses third-party infrastructure that may process this data outside
@@ -76,7 +93,7 @@ export default async function DataSettingsPage() {
           </a>{" "}
           for current hosting and subprocessors. You can download a copy of the
           studio records listed below at any time, import existing records from
-          CSV (coming soon), or delete everything permanently (coming soon).
+          CSV (coming soon), or ask us in writing to delete data.
         </p>
       </section>
 
@@ -110,66 +127,12 @@ export default async function DataSettingsPage() {
             </ul>
           </div>
 
-          <div>
-            <SectionLabel as="p">
-              Not included yet · {pending.length} record types
-            </SectionLabel>
-            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              These are your records and they are safe in Hone, but this export
-              does not carry them yet. Most important:{" "}
-              <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                treatment photos, intake forms, signed consents, your service
-                menu and payment records
-              </span>
-              . If you need any of them, email hello@hone.care and we will get
-              them to you.
-            </p>
-            <details className="mt-2 max-w-[620px]">
-              <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
-                See all {pending.length}
-              </summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {pending.map(({ resource, disposition }) => (
-                  <li key={resource}>
-                    <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                      {resource}
-                    </span>{" "}
-                    {disposition.reason}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
-
-          <div>
-            <SectionLabel as="p">
-              Deliberately withheld · {withheld.length}
-            </SectionLabel>
-            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Private practitioner notes and warnings are kept out of this
-              general export on purpose. So are login credentials, connection
-              secrets and Hone&rsquo;s own platform records, which are not your
-              studio&rsquo;s content and are never safe to hand over in a file.
-            </p>
-            <details className="mt-2 max-w-[620px]">
-              <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
-                See all {withheld.length}
-              </summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {withheld.map(({ resource, disposition }) => (
-                  <li key={resource}>
-                    <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                      {resource}
-                    </span>{" "}
-                    <span className="uppercase tracking-wide text-[0.7rem] text-neutral-500">
-                      {disposition.category.replace(/_/g, " ")}
-                    </span>{" "}
-                    {disposition.reason}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
+          {inventory ? <NotIncluded pending={inventory.pending} withheld={inventory.excluded} /> : (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="alert">We couldn’t load the list of records this export leaves out.</p>
+              <a href="/settings/data" className={buttonClasses({ size: "sm" })}>Retry list</a>
+            </div>
+          )}
 
           <p className="max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
             <span className="font-medium text-neutral-800 dark:text-neutral-200">
@@ -202,9 +165,11 @@ export default async function DataSettingsPage() {
       <DataCard
         anchorId="delete-data"
         title="Delete all studio data"
-        body="Permanently remove every client, session, and entry. This cannot be undone."
+        body="Permanent deletion is done by hand after a request. We review the request and tell you what can be deleted and what has to be kept, because some records may have to be kept by law. A right to deletion that the law gives you applies."
       >
-        <DisabledButton label="Coming this week" />
+        <p className="text-sm">
+          Ask us at <a href="mailto:privacy@hone.care" className="underline">privacy@hone.care</a>.
+        </p>
       </DataCard>
 
       <p className="text-xs text-neutral-500">
@@ -216,6 +181,73 @@ export default async function DataSettingsPage() {
         .
       </p>
     </div>
+  );
+}
+
+function NotIncluded({ pending, withheld }: { pending: ResourceInventory["pending"]; withheld: ResourceInventory["excluded"] }) {
+  return (
+    <>
+      <div>
+        <SectionLabel as="p">
+          Not included yet · {pending.length} record types
+        </SectionLabel>
+        <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          These are your records and they are safe in Hone, but this export
+          does not carry them yet. Most important:{" "}
+          <span className="font-medium text-neutral-800 dark:text-neutral-200">
+            treatment photos, some chart details of each treated area, your
+            waitlist, client messages and payment records
+          </span>
+          . If you need any of them, email hello@hone.care and we will get
+          them to you.
+        </p>
+        <details className="mt-2 max-w-[620px]">
+          <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
+            See all {pending.length}
+          </summary>
+          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {pending.map(({ resource, disposition }) => (
+              <li key={resource}>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {resource}
+                </span>{" "}
+                {disposition.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
+      <div>
+        <SectionLabel as="p">
+          Deliberately withheld · {withheld.length}
+        </SectionLabel>
+        <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Private practitioner notes and warnings are kept out of this
+          general export on purpose. So are login credentials, connection
+          secrets and Hone&rsquo;s own platform records, which are not your
+          studio&rsquo;s content and are never safe to hand over in a file.
+        </p>
+        <details className="mt-2 max-w-[620px]">
+          <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
+            See all {withheld.length}
+          </summary>
+          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {withheld.map(({ resource, disposition }) => (
+              <li key={resource}>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {resource}
+                </span>{" "}
+                <span className="uppercase tracking-wide text-[0.7rem] text-neutral-500">
+                  {disposition.category.replace(/_/g, " ")}
+                </span>{" "}
+                {disposition.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+    </>
   );
 }
 
@@ -243,17 +275,5 @@ function DataCard({
       </p>
       {children}
     </Card>
-  );
-}
-
-function DisabledButton({ label }: { label: string }) {
-  return (
-    <button
-      type="button"
-      disabled
-      className="cursor-not-allowed rounded-md border border-line bg-transparent px-6 py-3 text-[13px] font-medium uppercase tracking-[0.15em] text-fg-muted"
-    >
-      {label}
-    </button>
   );
 }

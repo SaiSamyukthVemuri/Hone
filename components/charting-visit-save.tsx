@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
+import { SuccessCheck } from "@/components/ui/success-check";
+
 export type SaveOutcome =
   | { status: "saved" }
   | { status: "nothing" }
@@ -105,6 +107,28 @@ const STATUS_TEXT: Record<SaveOutcome["status"], string> = {
   unknown: "Result unknown. Check the section",
 };
 
+const STATUS_TONE: Record<SaveOutcome["status"], string> = {
+  saved: "text-success-fg",
+  nothing: "text-fg-muted",
+  held: "text-danger-fg",
+  failed: "text-danger-fg",
+  unknown: "text-warning-fg",
+};
+
+function ResultLine({ result: r }: { result: SectionResult }) {
+  const status = r.outcome.status;
+  return (
+    <li data-testid={`visit-save-result-${r.id}`} data-status={status}>
+      <span className="font-medium">{r.label}:</span>{" "}
+      <span className={STATUS_TONE[status]}>
+        {STATUS_TEXT[status]}
+        {status === "held" || status === "failed" ? ". See the message on that section." : ""}
+      </span>
+      {status === "saved" ? <SuccessCheck className="ml-1 align-text-bottom" /> : null}
+    </li>
+  );
+}
+
 export function VisitSaveControl({ compact = false }: { compact?: boolean } = {}) {
   const api = useContext(Ctx);
   if (!api || !api.hasSections) return null;
@@ -117,17 +141,14 @@ export function VisitSaveControl({ compact = false }: { compact?: boolean } = {}
           disabled={api.running}
           data-testid="visit-save-button"
           title="Saves each open section in turn. It does not finish the appointment."
-          className="inline-flex min-h-11 items-center rounded-lg border border-neutral-300 px-4 text-sm font-medium disabled:opacity-50 dark:border-neutral-700"
+          className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium disabled:opacity-50"
         >
           {api.running ? "Saving…" : "Save visit"}
         </button>
         {api.results && api.results.length > 0 && (
-          <ul className="absolute bottom-full right-0 mb-2 flex w-72 flex-col gap-1 rounded-lg border border-neutral-200 bg-white p-3 text-xs shadow-lg dark:border-neutral-800 dark:bg-neutral-950" data-testid="visit-save-results" role="status">
+          <ul className="absolute bottom-full right-0 mb-2 flex w-72 flex-col gap-1 rounded-xl border border-line bg-surface p-3 text-xs shadow-lg" data-testid="visit-save-results" role="status">
             {api.results.map((r) => (
-              <li key={r.id} data-testid={`visit-save-result-${r.id}`} data-status={r.outcome.status}>
-                <span className="font-medium">{r.label}:</span> {STATUS_TEXT[r.outcome.status]}
-                {r.outcome.status === "held" || r.outcome.status === "failed" ? ". See the message on that section." : ""}
-              </li>
+              <ResultLine key={r.id} result={r} />
             ))}
           </ul>
         )}
@@ -149,10 +170,7 @@ export function VisitSaveControl({ compact = false }: { compact?: boolean } = {}
       {api.results && api.results.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs" data-testid="visit-save-results" role="status">
           {api.results.map((r) => (
-            <li key={r.id} data-testid={`visit-save-result-${r.id}`} data-status={r.outcome.status}>
-              <span className="font-medium">{r.label}:</span> {STATUS_TEXT[r.outcome.status]}
-              {r.outcome.status === "held" || r.outcome.status === "failed" ? ". See the message on that section." : ""}
-            </li>
+            <ResultLine key={r.id} result={r} />
           ))}
         </ul>
       )}

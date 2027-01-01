@@ -39,14 +39,13 @@ export async function loadStatementDirectory(
   if (!appts.ok) return appts.reason === "too_many_appointments" ? { access: "granted", ok: false, reason: "too_many_appointments" } : failed;
   const money = await readMoneyForAppointments(supabase, studio.id, appts.rows.map((a) => a.id));
   if (!money.ok) return failed;
-  const { serviceNames, practitionerNames } = await readVisitNames(supabase, studio.id, appts.rows);
-
   const clientIds = [...new Set(appts.rows.map((a) => a.clientId))];
-  const names = clientIds.length
-    ? await readInChunks<{ id: string; name: string | null; preferred_name: string | null }>(clientIds, (chunk) =>
-        supabase.from("clients").select("id, name, preferred_name").eq("studio_id", studio.id).in("id", chunk),
-      )
-    : { ok: true as const, rows: [] as { id: string; name: string | null; preferred_name: string | null }[] };
+  const [{ serviceNames, practitionerNames }, names] = await Promise.all([
+    readVisitNames(supabase, studio.id, appts.rows),
+    readInChunks<{ id: string; name: string | null; preferred_name: string | null }>(clientIds, (chunk) =>
+      supabase.from("clients").select("id, name, preferred_name").eq("studio_id", studio.id).in("id", chunk),
+    ),
+  ]);
   if (!names.ok) return failed;
   const clientNames = new Map<string, string>(names.rows.map((r) => [r.id, clientDisplayName({ name: r.name ?? "", preferred_name: r.preferred_name })]));
 

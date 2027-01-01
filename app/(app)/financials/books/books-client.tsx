@@ -6,7 +6,7 @@ import { PracticeFinanceApp } from "@/components/practice-finance/practice-finan
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
-import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
+import { answerFeeOverlapAction, bulkCategorizeAction, checkStripeFeesAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, setStripeFeesFromAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 
 export function BooksClient({ data, studioId }: { data: PracticeFinanceData; studioId: string }) {
   const [incomplete, setIncomplete] = useState<string | null>(null);
@@ -38,12 +38,25 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
         return { ok: false, message };
       }
     },
-    reverseBatch: (id) => reverseBatchAction(id),
+    reverseBatch: async (id) => {
+      try {
+        const result = await reverseBatchAction(id);
+        if (!result.ok && "incomplete" in result && result.incomplete) setIncomplete(result.message);
+        return result;
+      } catch {
+        const message = "We couldn’t confirm whether the import was undone. Reload Books and review Past imports before trying again.";
+        setIncomplete(message);
+        return { ok: false, message };
+      }
+    },
+    setStripeFeesFrom: (from) => setStripeFeesFromAction(from),
+    checkStripeFees: () => checkStripeFeesAction(),
+    answerFeeOverlap: (ids, answer) => answerFeeOverlapAction(ids, answer),
     uploadReceipt: async (file) => {
       const fd = new FormData();
       fd.set("file", file);
       const r = await uploadReceiptAction(fd);
-      return r.ok ? { ...r, previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null } : r;
+      return r.ok ? { ...r, previewFile: file.type.startsWith("image/") ? file : null } : r;
     },
     exportForAccountant: async ({ from, to }) => {
       const q = new URLSearchParams({ from, to, [PAGE_STUDIO_PARAM]: studioId });

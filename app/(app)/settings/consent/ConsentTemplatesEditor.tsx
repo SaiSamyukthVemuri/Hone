@@ -300,7 +300,7 @@ function LiveBadge({ isLive }: { isLive: boolean }) {
   if (isLive) {
     return (
       <span
-        className="inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-green-900 dark:bg-green-900 dark:text-green-100"
+        className="inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[11px] font-medium text-green-900 dark:bg-green-900 dark:text-green-100"
         aria-label="Live in client portal"
       >
         Live
@@ -309,7 +309,7 @@ function LiveBadge({ isLive }: { isLive: boolean }) {
   }
   return (
     <span
-      className="inline-flex items-center rounded-full bg-neutral-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+      className="inline-flex items-center rounded-full bg-neutral-200 px-1.5 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
       aria-label="Draft, not shown to clients"
     >
       Draft

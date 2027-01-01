@@ -15,7 +15,7 @@ const PROFILE = {
 } as unknown as MachineProfile;
 const DEVICE: StudioDevice = { deviceId: "u1", studioId: "st", profileId: "fixture:last", profileVersion: 1, displayName: "Unit", installedOptions: [], retiredAt: null };
 const scope = { studioId: "st", practitionerId: "pr" };
-const base = { scope, devices: [DEVICE], catalogue: [PROFILE], legacyProfileId: "dectro-apilus:xcell" };
+const base = { scope, devices: [DEVICE], catalogue: [PROFILE], legacyProfileId: "dectro-apilus:xcell", xcell: "owned" as const, storedXcellArea: false };
 describe("validateClientLastMachine", () => {
   it("EL-2b: a saved mode that is one of the unit's active modes is kept", () => {
     expect(validateClientLastMachine({ ...base, last: { profileId: "fixture:last", deviceId: "u1", modeKey: "blend" } })).toEqual({ deviceId: "u1", modeKey: "blend", legacy: false });
@@ -33,6 +33,26 @@ describe("validateClientLastMachine", () => {
     expect(validateClientLastMachine({ ...base, last: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null } })).toEqual({ deviceId: null, modeKey: null, legacy: true });
     expect(validateClientLastMachine({ ...base, legacyProfileId: null, last: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null } })).toBeNull();
     expect(validateClientLastMachine({ ...base, last: null })).toBeNull();
+  });
+  it("the client's last xCell area carries over only while the studio itself has an xCell", () => {
+    const last = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+    const legacy = { deviceId: null, modeKey: null, legacy: true };
+    const all = ["owned", "used", "none", "unknown", "removed"] as const;
+    const carried = (devices: StudioDevice[]) => all.map((xcell) => validateClientLastMachine({ ...base, devices, xcell, last }));
+    expect(carried([]), "no other machine registered").toEqual([legacy, legacy, legacy, null, null]);
+    expect(carried([DEVICE]), "beside another machine one client's area is not enough").toEqual([legacy, legacy, null, null, null]);
+    expect(carried([{ ...DEVICE, retiredAt: "2026-01-01" }]), "a retired unit is no longer registered").toEqual([legacy, legacy, legacy, null, null]);
+  });
+  it("an xCell area of this visit carries on, also as MultiPlex without a unit, unless the studio retired its Pur", () => {
+    const legacy = { deviceId: null, modeKey: null, legacy: true };
+    const named = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true as const };
+    const multiplex = { profileId: "dectro-apilus:xcell-pur", deviceId: "no-unit", modeKey: "multiplex", thisVisit: true as const };
+    for (const last of [named, multiplex]) {
+      expect((["owned", "used", "none", "unknown", "removed"] as const).map((xcell) => validateClientLastMachine({ ...base, xcell, last }))).toEqual([legacy, legacy, legacy, legacy, null]);
+      expect(validateClientLastMachine({ ...base, legacyProfileId: null, last }), "xCell not offered").toBeNull();
+    }
+    expect(validateClientLastMachine({ ...base, last: { ...multiplex, thisVisit: undefined } }), "an earlier visit").toBeNull();
+    expect(validateClientLastMachine({ ...base, last: { ...multiplex, profileId: "fixture:last" } }), "another machine that is gone").toBeNull();
   });
 });
 const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");

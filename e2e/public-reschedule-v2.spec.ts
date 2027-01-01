@@ -9,6 +9,7 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment } from "./helpers/flows";
+import { expectNotStarted, holdScripts, started } from "./helpers/slow-scripts";
 
 // ===========================================================================
 // PUBLIC RESCHEDULE v2 (migration 0171) — browser contract.
@@ -124,7 +125,7 @@ async function successorOf(originalId: string) {
 test.describe("public reschedule v2", () => {
   // B1 ---------------------------------------------------------------------
   test("B1 successful reschedule writes the full boundary", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     await setStudioPolicy(seed.studioId, "Cancel at least 24 hours ahead.");
     const { appointmentId, token } = await bookAndTokenise(page, seed);
     const before = await appointmentRow(appointmentId);
@@ -245,7 +246,7 @@ test.describe("public reschedule v2", () => {
     // passed, then failed repeatedly, with no code change. The refusal is now
     // produced by the server-only fake transport, chosen PER RECIPIENT, so it
     // is identical on every run and on every machine.
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     await setStudioPolicy(seed.studioId, "Cancel at least 24 hours ahead.");
     const { appointmentId, token } = await bookAndTokenise(page, seed);
 
@@ -301,7 +302,7 @@ test.describe("public reschedule v2", () => {
   test("B11 confirmation emails DISABLED still yields a working management link", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const { appointmentId, token } = await bookAndTokenise(page, seed);
     // Turn the studio's confirmation emails off AFTER booking.
     await sql(`update public.studios set send_confirmation_emails = false where id = $1`, [
@@ -344,8 +345,36 @@ test.describe("public reschedule v2", () => {
   });
 
   // B2 ---------------------------------------------------------------------
+  test("a day chosen before the page's scripts arrive is the day that counts, a tick only from the running page", async ({ page }) => {
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
+    await setStudioPolicy(seed.studioId, "Cancel at least 24 hours ahead.");
+    const { appointmentId, token } = await bookAndTokenise(page, seed);
+    const letScriptsIn = await holdScripts(page);
+    await page.goto(`/reschedule/${token}`, { waitUntil: "commit" });
+    const day = page.locator('input[type="date"]');
+    await expectNotStarted(day);
+    const later = new Date(`${await day.inputValue()}T12:00:00Z`);
+    later.setUTCDate(later.getUTCDate() + 3);
+    const chosen = later.toISOString().slice(0, 10);
+    await day.fill(chosen);
+    const understood = page.locator("input[type=checkbox]");
+    await understood.click({ force: true });
+    await letScriptsIn();
+    await expect.poll(() => started(day), { timeout: 30_000 }).toBe(true);
+    await expect(understood).not.toBeChecked();
+    await understood.check();
+    await slotButtons(page).first().click({ timeout: 30_000 });
+    await expect(day).toHaveValue(chosen);
+    await page.getByRole("button", { name: /confirm new time/i }).click();
+    await expect(page.getByText(/You.re rescheduled\./i)).toBeVisible({ timeout: 20_000 });
+    expect(await sql(
+      `select (starts_at at time zone $2)::date::text as day from public.appointments where rescheduled_from_appointment_id = $1`,
+      [appointmentId, await getStudioTimezone(seed.studioId)],
+    )).toEqual([{ day: chosen }]);
+  });
+
   test("B2 policy acknowledgement is required and blocks submission", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     await setStudioPolicy(seed.studioId, "Cancel at least 24 hours ahead.");
     const { appointmentId, token } = await bookAndTokenise(page, seed);
 
@@ -365,7 +394,7 @@ test.describe("public reschedule v2", () => {
   test("B3 a policy edited after render is refused, then succeeds after refresh", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     await setStudioPolicy(seed.studioId, "POLICY VERSION A.");
     const { appointmentId, token } = await bookAndTokenise(page, seed);
 
@@ -402,7 +431,7 @@ test.describe("public reschedule v2", () => {
 
   // B4 ---------------------------------------------------------------------
   test("B4 rescheduling to the SAME time is refused as a no-op", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const { appointmentId, token } = await bookAndTokenise(page, seed);
     const original = await sql<{ starts_at: string }>(
       `select starts_at from public.appointments where id = $1`,
@@ -451,7 +480,7 @@ test.describe("public reschedule v2", () => {
   test("B5 a slot taken after display is refused and the original survives", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const { appointmentId, token } = await bookAndTokenise(page, seed);
 
     await openReschedule(page, token);
@@ -495,7 +524,7 @@ test.describe("public reschedule v2", () => {
     const pageA = await ctxA.newPage();
     const pageB = await ctxB.newPage();
 
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const { appointmentId, token } = await bookAndTokenise(pageA, seed);
 
     await openReschedule(pageA, token);
@@ -529,7 +558,7 @@ test.describe("public reschedule v2", () => {
 
   // B9 ---------------------------------------------------------------------
   test("B9 the ORIGINAL duration survives a service-default change", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const { appointmentId, token } = await bookAndTokenise(page, seed);
     const before = await appointmentRow(appointmentId);
 

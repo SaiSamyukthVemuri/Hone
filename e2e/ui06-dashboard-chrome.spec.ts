@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eDashboardMemoryClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen } from "./helpers/last-visit-details";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // UI-06 — the flattened memory cards, proved at three widths.
 //
@@ -82,6 +83,7 @@ async function openDashboardMemory(page: Page) {
   await addSecondArea(seed.studioId, clientId);
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
+  await openEveryVisit(visitRows(page));
   const toggle = page.getByTestId("dashboard-memory-toggle").first();
   if (await toggle.count()) await ensureLastVisitDetailsOpen(toggle);
   return seed;
@@ -398,18 +400,20 @@ for (const vp of WIDTHS) {
 }
 
 test.describe("UI-06 motion", () => {
-  test("the memory cards introduce NO transition or animation", async ({ page }) => {
+  test("in the memory cards only the controls answer; the clinical text never moves", async ({ page }) => {
     await openDashboardMemory(page);
     const card = page.getByTestId("appointment-prep-memory").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
 
     // find-animation-opportunities rejected every candidate on this surface:
-    // server-rendered branches have no client state change to bridge, list
-    // staggers would delay clinical data on a many-times-daily surface, and the
-    // <details> accordions would need a client boundary plus a height
-    // animation. This asserts that verdict held in the rendered output.
+    // server-rendered branches have no client state change to bridge, and list
+    // staggers would delay clinical data on a many-times-daily surface. Links,
+    // buttons and section headings do ease their own hover and press
+    // (DESIGN.md contract 8); everything else here must stay still.
     const moving = await card.evaluate((root) => {
-      const all = [root, ...Array.from(root.querySelectorAll("*"))];
+      const all = [root, ...Array.from(root.querySelectorAll("*"))].filter(
+        (el) => !el.closest('a[href], button, summary, [role="button"], [role="tab"], label'),
+      );
       return all.filter((el) => {
         const cs = getComputedStyle(el as HTMLElement);
         const dur = (cs.transitionDuration || "0s")

@@ -403,6 +403,8 @@ test.describe("homepage film (desktop)", () => {
   }
 
   test("a refused autoplay puts the poster's Play back, and a person's Play still works", async ({ page }) => {
+    const uncaught: string[] = [];
+    page.on("pageerror", (error) => uncaught.push(error.name));
     // Low Power Mode, a data saver or a site setting can refuse play(). Refuse
     // it here until the test says otherwise, with the error a browser uses.
     await page.addInitScript(() => {
@@ -425,12 +427,17 @@ test.describe("homepage film (desktop)", () => {
     await expect(page.getByRole("button", { name: PLAY })).toHaveCount(0);
     expect((await clock(video(page))).paused).toBe(true);
 
+    await start.click();
+    await expect(start).toBeFocused();
+    expect((await clock(video(page))).paused).toBe(true);
+
     await page.evaluate(() => {
       (window as unknown as { __honeAllowPlay?: boolean }).__honeAllowPlay = true;
     });
     await start.click();
     await expectAdvancing(video(page));
     await expect(page.getByRole("button", { name: PAUSE })).toBeFocused();
+    expect(uncaught).toEqual([]);
   });
 
   test("the poster is preloaded eagerly, and is never the lazy straggler", async ({ page }) => {

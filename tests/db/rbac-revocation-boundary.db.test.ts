@@ -1,6 +1,16 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
+import {
+  adminQuery,
+  asRole,
+  asUser,
+  closePool,
+  seedMember,
+  seedSession,
+  seedStudio,
+  type SeededStudio,
+  verifyAuthUser,
+} from "./helpers/harness";
 
 // RBAC Nov-20 matrix, GAP-C3 / C6 / C13 / C15 (revocation, database layer). Synthetic ids only, real role JWTs (asUser = authenticated + jwt sub).
 //  C6  a removed member, with their OWN login, reads nothing from the tables a practitioner could read a second earlier. The removal is the real
@@ -66,6 +76,7 @@ describe("C3: a revoked invitation cannot be accepted", () => {
     const mk = async (label: string) => {
       const id = randomUUID(); const e = `${label}-${id.slice(0, 8)}@harness.local`;
       await adminQuery("insert into auth.users (id,email) values ($1,$2)", [id, e]);
+      await verifyAuthUser(id);
       return { id, e };
     };
     const revoked = await mk("rv-revoked");
@@ -103,6 +114,7 @@ describe("C15: removing and inviting the same person again", () => {
     const A = await seedStudio("rv-reinv");
     await seedSession(A);
     const m = await seedMember(A, "rv-reinv-m");
+    await verifyAuthUser(m.userId);
     const e = await email(m.userId);
     expect(await remove(A, m.practitionerId)).toBe("ok");
     expect(await count(m.userId, "clients")).toBe(0);

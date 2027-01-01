@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
   const parsedClients = parseClientsParams(raw, { strict: true });
   if (!parsedClients.ok) return refuse(400, "bad_request");
   const now = new Date();
-  const read = await loadOverview(practitioner, studio, currency, raw, { strict: true, clients: parsedClients.params }, now);
+  const read = await loadOverview(practitioner, studio, currency, raw, { strict: true, csv: "clients", clients: parsedClients.params }, now);
   if (read.access !== "granted") return refuse(403, "forbidden");
   if (!read.ok) return read.reason === "bad_request" ? refuse(400, "bad_request") : refuse(503, "unavailable");
 

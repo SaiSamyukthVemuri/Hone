@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement as h } from "react";
+import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,7 @@ vi.mock("@/components/quick-checkout-modal", () => ({
   QuickCheckoutModal: ({ open }: { open: boolean }) => (open ? h("div", { "data-testid": "quick-checkout-modal" }) : null),
 }));
 
+import { pressGuardRest } from "./helpers/press-guard";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,7 +38,7 @@ afterEach(() => {
 });
 
 const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
-const button = (label: string) => buttons().find(b => b.textContent === label);
+const button = (label: string) => buttons().find(b => accessibleName(b) === label);
 const click = (el: HTMLElement | undefined) => act(async () => { el!.click(); });
 
 async function openCheckout(cardOnFile: "card_on_file" | "no_card" = "card_on_file") {
@@ -45,6 +47,7 @@ async function openCheckout(cardOnFile: "card_on_file" | "no_card" = "card_on_fi
   })));
   await click(button("Checkout"));
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  await pressGuardRest();
 }
 
 describe("one checkout with one next action", () => {
@@ -89,6 +92,7 @@ describe("one checkout with one next action", () => {
     expect(host.textContent).toContain("Not yet started.");
 
     record.mockResolvedValueOnce({ ok: false, code: "error", message: "Could not record. Try again." });
+    await pressGuardRest();
     await click(button("Record $45.20 CAD"));
     await act(async () => { await Promise.resolve(); });
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).not.toBeNull();

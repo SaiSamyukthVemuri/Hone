@@ -65,6 +65,7 @@ export function ProbeLotSelect({
           id={inputId}
           type="text"
           role="combobox"
+          aria-label="Probe lot/batch number"
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"

@@ -5,6 +5,7 @@ import { ONE_FEE_PER_APPOINTMENT_MESSAGE } from "@/lib/billing/manual-fee-one-pe
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { GuardedButton } from "@/components/guarded-button";
 import {
   MANUAL_FEE_INTERNAL_NOTE_MAX_LENGTH,
   type ManualFeeChargeType,
@@ -464,16 +465,14 @@ function ReadyPanel({
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
+        <GuardedButton
           onClick={runCharge}
-          disabled={chargePending || cancelPending}
+          disabled={cancelPending}
+          busy={chargePending}
+          busyWords="Running…"
+          words={`Charge ${chargeTypeLabel(attempt.charge_type).toLowerCase()} (${formatCents(attempt.amount_cents, attempt.currency)})`}
           className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-        >
-          {chargePending
-            ? "Running…"
-            : `Charge ${chargeTypeLabel(attempt.charge_type).toLowerCase()} (${formatCents(attempt.amount_cents, attempt.currency)})`}
-        </button>
+        />
         <button
           type="button"
           onClick={() => setCancelOpen((v) => !v)}
@@ -714,14 +713,12 @@ function FeeReceiptRefundControls({
           {refund.line && (
             <span data-testid="fee-refund-line" className="text-xs">{refund.line}</span>
           )}
-          <button
-            type="button"
-            disabled={pending}
+          <GuardedButton
+            words="Refund charge"
+            busy={pending}
             onClick={() => run(refundFeeAttemptAction)}
             className="rounded-md border border-emerald-400 px-3 py-1.5 text-xs font-medium hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-700 dark:hover:bg-emerald-900"
-          >
-            Refund charge
-          </button>
+          />
         </>
       ) : (
         refund.line && (

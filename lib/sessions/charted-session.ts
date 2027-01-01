@@ -101,6 +101,10 @@ export function chartedSessionCandidates<T extends ChartedSessionCandidate>(
     .slice(0, limit);
 }
 
+export function hasLiveLaserEntry(entries: ReadonlyArray<{ deleted_at?: string | null }> | null | undefined): boolean {
+  return liveCount(entries) > 0;
+}
+
 export function hasChartedContent(
   session: ChartedSessionCandidate,
   blocksBySession: ReadonlyMap<string, ReadonlyArray<ChartedBlockRow>>,

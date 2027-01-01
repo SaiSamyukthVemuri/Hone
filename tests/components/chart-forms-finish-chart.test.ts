@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(app)/records/actions", () => ({ markAftercareExplainedAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => undefined, replace: () => undefined }) }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions", () => ({ linkChartToVisitAction: vi.fn() }));
 const editStarted = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ editSessionStartedAtAction: editStarted }));
 const upload = vi.hoisted(() => vi.fn());
@@ -11,6 +12,7 @@ const { act, createElement: h, useEffect } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ChartingVisitSaveProvider, useVisitSave } = await import("@/components/charting-visit-save");
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
+const { FinishChartButton } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace");
 const { EditSessionStartedAt } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/EditSessionStartedAt");
 const { SessionPhotoUpload } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/SessionPhotoUpload");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -104,7 +106,6 @@ it.each(["retry", "discard"])("holds completion after failure until explicit %s"
 });
 
 it("navigates only after the tracked chart is confirmed for this client and session", async () => {
-  const { FinishChartButton } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace");
   const action = vi.fn<(fd: FormData) => Promise<{ ok: true } | { ok: false; error: string }>>()
     .mockResolvedValueOnce({ ok: false, error: "Save a treatment first." })
     .mockResolvedValueOnce({ ok: true });

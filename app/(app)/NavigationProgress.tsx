@@ -82,7 +82,7 @@ export function NavigationProgress() {
       <div
         className="h-full w-full origin-left bg-[var(--color-accent)] dark:bg-neutral-100 motion-reduce:transition-none!"
         style={{
-          transform: `scaleX(${phase === "idle" ? 0 : phase === "loading" ? 0.85 : 1})`,
+          transform: `scaleX(${phase === "idle" ? 0.12 : phase === "loading" ? 0.85 : 1})`,
           opacity: phase === "loading" ? 1 : 0,
           transition:
             phase === "loading"

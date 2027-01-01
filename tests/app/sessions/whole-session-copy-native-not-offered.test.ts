@@ -21,13 +21,17 @@ vi.mock("@/lib/supabase/server", () => ({
         if (table === "session_blocks") return state.blocks;
         return [];
       };
-      const done = Promise.resolve({ data: rows(), error: null });
+      let exact = false;
       for (const m of ["eq", "is", "in", "order"]) chain[m] = () => chain;
-      chain.select = (cols: string) => {
+      chain.select = (cols: string, options?: { count: string }) => {
+        exact = options?.count === "exact";
         if (table === "session_blocks") state.selects.push(cols);
         return chain;
       };
-      chain.then = done.then.bind(done);
+      chain.then = (resolve: (result: unknown) => void) => {
+        const data = rows();
+        resolve({ data, count: exact ? data.length : null, error: null });
+      };
       return chain;
     },
   })),

@@ -40,7 +40,7 @@ export function TreatmentPlanBanner({
   const headingHasAreas = visibleAreas.length > 0;
 
   return (
-    <section className={wrapper}>
+    <section data-plan-banner="" className={wrapper}>
       <p className={eyebrow}>Treatment plan{isClosed ? " · Closed" : ""}</p>
       {headingHasAreas ? (
         <div className={`mt-0.5 flex flex-wrap items-baseline gap-1.5 ${heading}`}>

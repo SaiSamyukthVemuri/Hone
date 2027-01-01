@@ -2,6 +2,7 @@
 import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 
@@ -76,6 +77,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
+clearWindowTimersAfterEach();
 
 function DraftBlock() {
   const [value, setValue] = useState("");
@@ -94,7 +96,10 @@ async function renderChart(entry: ChartCheckoutEntry | null, resultAppointmentId
 }
 
 const buttons = (label: string) => [...host.querySelectorAll("button")].filter(b => b.textContent === label);
-const click = (el: HTMLElement) => act(async () => { el.click(); });
+const click = async (el: HTMLElement) => {
+  if (el.getAttribute("aria-disabled") === "true") await act(async () => { await new Promise(r => setTimeout(r, 750)); });
+  await act(async () => { el.click(); });
+};
 async function typeDraft(value: string) {
   const input = host.querySelector<HTMLInputElement>('[data-testid="draft"]')!;
   await act(async () => {

@@ -23,8 +23,8 @@ describe("setup guidance is owner-only", () => {
   }
   it("the legacy dashboard setup card renders only for an owner", () => {
     const code = read("app/(app)/dashboard/secondary-stack.tsx");
-    expect(code).toMatch(/\{\s*isOwner\s*&&\s*!onboardingV2On\s*&&\s*!setupComplete\s*&&\s*\(/);
+    expect(read("app/(app)/dashboard/page.tsx")).toMatch(/\{isOwner && \(\s*<Suspense fallback=\{null\}>\s*<SetupReminders\b/);
     expect(code.match(/steps complete/g)?.length).toBe(1);
-    expect(code).not.toMatch(/\{\s*!onboardingV2On\s*&&\s*!setupComplete/);
+    expect(code.slice(code.indexOf("function SetupReminders("))).toMatch(/\{stepsLeft && \([\s\S]{0,400}steps complete/);
   });
 });

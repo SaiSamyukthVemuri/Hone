@@ -4,6 +4,7 @@ import { compactSummary } from "@/lib/dashboard/today-treatment-summary";
 import { toDashboardPrepSummary, toDisclosureSummary } from "@/lib/dashboard/dashboard-prep-summary";
 import { buildTodayWorkflow, type TodayWorkflowInput } from "@/lib/dashboard/today-workflow";
 import type { AppointmentPrepMemory } from "@/lib/sessions/appointment-prep-memory";
+import { DASHBOARD_WITH_ROWS } from "../../app/dashboard/helpers/dashboard-source";
 const NOW = "2026-11-12T15:00:00Z";
 const TZ = "America/New_York";
 const src = (over: Partial<MemorySources> = {}): MemorySources => ({ latestAt: "2026-11-10T15:00:00Z", notes: null, setup: null, ...over });
@@ -105,11 +106,12 @@ describe("Codex P2: the off-Today plan label names what is actually missing", ()
   });
 });
 describe("the dashboard dates the caution and scopes its one-visit plan separately", () => {
-  it("uses the studio-local source label only on a verified clinical caution", async () => {
-    const { readFileSync } = await import("node:fs");
-    const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
+  it("uses the studio-local source label only on a verified clinical caution", () => {
+    const page = DASHBOARD_WITH_ROWS;
     expect(page).toMatch(/memorySourceLabels\(preview\?\.sources, nowIsoForLabels, studio\.timezone\)/);
-    expect(page).toMatch(/cautionSource=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.notesSourceLabel : null\}/);
+    expect(page).toContain("=> (workflow && !workflow.unavailable && workflow.hasHistory ? workflow : null);");
+    expect(page).toContain("const history = readableHistory(row);");
+    expect(page).toContain("cautionSource={history?.notesSourceLabel ?? null}");
     expect(page).toMatch(/planNote: plansForVisit\.get\(appt\.id\) \?\? null/);
     expect(page).not.toMatch(/planNote: load\.narrative\.plan|planSourceLabel: memorySourceLabels/);
   });

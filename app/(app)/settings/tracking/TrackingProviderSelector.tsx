@@ -99,7 +99,7 @@ function MetaPanel({
     <div className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
       <div className="flex items-center gap-2">
         <h4 className="text-sm font-semibold">How to get your Meta details</h4>
-        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
           Available now
         </span>
       </div>
@@ -124,7 +124,7 @@ function ComingSoonPanel({ entry }: { entry: ProviderRegistryEntry }) {
     <div className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-200 p-5 opacity-95 dark:border-neutral-800">
       <div className="flex items-center gap-2">
         <h4 className="text-sm font-semibold">{entry.displayName}</h4>
-        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
           Coming soon
         </span>
       </div>

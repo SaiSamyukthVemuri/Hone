@@ -28,7 +28,7 @@ function mount(devices: StudioDevice[], legacy: boolean, route: { deviceId: stri
   const options = sel ? Array.from(sel.options).filter((o) => o.value !== "") : [];
   return { onlyChoice, options, value: sel?.value ?? "" };
 }
-describe("the preselect counts exactly what the picker renders", () => {
+describe("the preselect counts exactly what the picker renders, and never chooses the unregistered xCell entry by itself", () => {
   const cases: Array<[string, () => ReturnType<typeof mount>]> = [
     ["the existing xCell alone", () => mount([], true)],
     ["the existing xCell and one Pur unit", () => mount([unit("p1", PUR)], true)],
@@ -40,24 +40,28 @@ describe("the preselect counts exactly what the picker renders", () => {
   it.each(cases)("%s", (_name, run) => {
     const { onlyChoice, options, value } = run();
     expect(options.length, "control: the case renders at least one entry").toBeGreaterThan(0);
-    expect(onlyChoice !== null, `rendered ${options.map((o) => o.value).join(",")}`).toBe(options.length === 1);
+    expect(onlyChoice !== null, `rendered ${options.map((o) => o.value).join(",")}`).toBe(options.length === 1 && options[0].value !== "legacy:xcell");
     if (onlyChoice) expect(value).toBe(options[0].value);
     else expect(value).toBe("");
   });
 });
-describe("a preselect is not a remembered choice", () => {
-  it("the status says nothing is remembered yet, never 'yes'", () => {
+describe("the panel never says a machine choice is kept for the practitioner (HON-129)", () => {
+  const status = () => host!.querySelector('[data-testid="machine-first-status"]')!.textContent!;
+  const PROMISES = /remembered|kept for you|yes, for you/i;
+  it("not for a preselected machine", () => {
     mount([unit("o1", OTHER.profileId)], false);
-    const status = host!.querySelector('[data-testid="machine-first-status"]')!.textContent!;
-    expect(status).not.toContain("yes, for you");
-    expect(status).toContain("nothing yet");
+    expect(status()).not.toMatch(PROMISES);
+    expect(status(), "control: the status itself still renders").toContain("Readings from this panel:");
   });
-  it("control: an explicitly remembered unit still says yes", () => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    act(() => root!.render(createElement(MachineFirstSetupPanel, { devices: [unit("o1", OTHER.profileId)], scope: SCOPE, catalogue: MACHINE_CATALOGUE, initialDeviceId: "o1", persistence: { kind: "database", persisted: true } } as never)));
-    expect(host.querySelector('[data-testid="machine-first-status"]')!.textContent).toContain("yes, for you");
+  it("not after a pick, because the next visit goes back to the studio's default", async () => {
+    mount([unit("o1", OTHER.profileId), unit("o2", OTHER.profileId)], false);
+    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, "o2");
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value, "control: the pick landed").toBe("o2");
+    expect(status()).not.toMatch(PROMISES);
   });
 });
 describe("the panel itself: a preselect never beats a remembered, restored or retired identity", () => {

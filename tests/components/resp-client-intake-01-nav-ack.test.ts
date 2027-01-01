@@ -33,6 +33,7 @@ const CONVERTED = [
   { file: SESSIONS_TAB, href: "pageHref", label: "Opening treatment timeline page…", count: 2 },
   { file: PHOTOS_TAB, href: "?tab=photos`", label: "Opening all photos…", count: 1 },
   { file: PHOTOS_TAB, href: "imagesHref", label: "Opening older photos…", count: 1 },
+  { file: PHOTOS_TAB, href: "/sessions/${open.sessionId}`", label: "Opening the linked session…", count: 1 },
   { file: BILLING_TAB, href: "?view=history`", label: "Opening the statement…", count: 2 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },
   { file: PROFILE, href: "/edit#client-archive`", label: "Opening client archive settings…", count: 1 },

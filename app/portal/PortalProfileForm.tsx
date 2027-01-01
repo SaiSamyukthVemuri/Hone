@@ -1,7 +1,10 @@
 "use client";
 
+import { SuccessCheck } from "@/components/ui/success-check";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SavedText } from "@/components/forms/saved-text";
 import { useState, useTransition } from "react";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { editableFields, type Profile } from "@/lib/portal/profile";
 import type { PhotoState } from "@/lib/portal/profile-photo";
 import { saveProfile } from "./profile-actions";
@@ -11,11 +14,14 @@ import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
 const control = "mt-1 min-h-11 w-full rounded-md border border-[#d9d6cd] bg-white px-3 py-2 text-base font-normal text-[#171711] read-only:bg-[#f7f6f2] read-only:text-[#65645f]";
 
+const SAVED = "Profile saved.";
+
 export function PortalProfileForm({ profile, revision }: { profile: Profile; revision: string }) {
   const [message, setMessage] = useState("");
   const [pending, start] = useTransition();
   const { requestPageRefresh } = usePageRefreshAfterAction(profile, pending);
   const [preferred, setPreferred] = useState(profile.preferred_name ?? "");
+  const earlyPreferred = useEarlyAnswer<HTMLInputElement>((box) => setPreferred(box.value));
   // Constraint: Keep the revision with the original inputs even if another panel refreshes the server tree.
   const [baseline, setBaseline] = useState(revision);
   function fixed(key: "name" | "date_of_birth" | "phone" | "email", label: string) {
@@ -25,9 +31,9 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
     const [label, maxLength] = editableFields[key];
     return <label className={key === "address" ? "sm:col-span-2" : ""}>{label}
       {key === "address"
-        ? <textarea className={control} rows={2} name={key} defaultValue={profile[key] ?? ""} maxLength={maxLength} />
+        ? <SavedText saved={profile[key]}><textarea className={control} rows={2} name={key} defaultValue={profile[key] ?? ""} maxLength={maxLength} /></SavedText>
         : <input className={control} type={key.endsWith("phone") ? "tel" : "text"} name={key} maxLength={maxLength}
-          {...(key === "preferred_name" ? { value: preferred, onChange: (e) => setPreferred(e.target.value) } : { defaultValue: profile[key] ?? "" })} />}
+          {...(key === "preferred_name" ? { ref: earlyPreferred, value: preferred, onChange: (e) => setPreferred(e.target.value) } : { defaultValue: profile[key] ?? "" })} />}
     </label>;
   }
   return <form className="grid gap-5" onChange={() => setMessage("")} onSubmit={event => {
@@ -37,7 +43,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
       try {
         const result = await saveProfile(baseline, form);
         if (result.revision) setBaseline(result.revision);
-        setMessage(result.error ?? "Profile saved.");
+        setMessage(result.error ?? SAVED);
         if (!result.error) requestPageRefresh();
       } catch { setMessage("We couldn’t confirm your update. Reload your profile to check."); }
     });
@@ -59,7 +65,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
     <p className="text-sm text-[#605e57]">Your studio sees these changes. Some details can only be changed by the studio.</p>
     <div className="flex flex-wrap items-center gap-3">
       <button type="submit" className={styles.primaryLink} disabled={pending}>{pending ? "Saving…" : "Save profile"}</button>
-      <span role="status" className="text-sm">{message}</span>
+      <span role="status" className="flex items-center gap-2 text-sm">{message === SAVED && <SuccessCheck size="sm" className="text-success-fg" />}{message}</span>
     </div>
   </form>;
 }

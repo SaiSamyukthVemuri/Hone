@@ -69,9 +69,23 @@ export function syntheticClassicView() {
   return { user_metadata: { charting_view: "current" } };
 }
 
+/**
+ * Switches the Front Desk on for a studio with `seats` receptionist seats, as the platform admin commands would (0390). Since 0390 a receptionist cannot
+ * be invited, accepted, reactivated or act without it, so seedE2eStudio does it for every fixture studio.
+ */
+export async function enableFrontDeskForE2e(studioId: string, seats = 5): Promise<void> {
+  await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`);
+  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [studioId]);
+  await sql(
+    `insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
+     values ($1, $2, 'pilot', 'fixture: synthetic test studio', 'fixture@harness.local')`,
+    [studioId, seats],
+  );
+}
+
 export async function seedE2eStudio(
   studioId: string = randomUUID(),
-  options: { chartingView?: "current" } = {},
+  options: { chartingView?: "current"; booking?: "legacy" } = {},
 ): Promise<E2eSeed> {
   const runId = randomUUID().slice(0, 8);
   const slug = `e2e-studio-${runId}`;
@@ -90,8 +104,8 @@ export async function seedE2eStudio(
   await sql(
     `insert into public.studios
        (id, name, owner_email, slug, timezone, buffer_minutes,
-        default_appointment_duration_minutes)
-     values ($1, $2, $3, $4, $5, 0, 30)`,
+        default_appointment_duration_minutes, booking_steps_v6_enabled)
+     values ($1, $2, $3, $4, $5, 0, 30, ${options.booking === "legacy" ? "false" : "default"})`,
     [studioId, studioName, ownerEmail, slug, timezoneWithLocalMorning()],
   );
 
@@ -161,6 +175,7 @@ export async function seedE2eStudio(
   if (practitioner.length !== 1 || practitioner[0].role !== "owner") {
     throw new Error("seed failed: owner practitioner was not provisioned");
   }
+  await enableFrontDeskForE2e(studioId);
 
   return {
     runId,
@@ -749,21 +764,6 @@ export async function insertMembershipInStudio(
   );
 }
 
-// Read the welcome-email send status recorded on studio_onboarding, by slug
-// (for the fake-Resend welcome-send browser contract).
-export async function getWelcomeEmailStatusBySlug(
-  slug: string,
-): Promise<string | null> {
-  const rows = await sql<{ welcome_email_status: string }>(
-    `select o.welcome_email_status
-       from public.studio_onboarding o
-       join public.studios s on s.id = o.studio_id
-      where s.slug = $1`,
-    [slug],
-  );
-  return rows[0]?.welcome_email_status ?? null;
-}
-
 // Fuller welcome-email attempt state (status machine + attempt id + timestamps)
 // for the fake-Resend browser contracts that assert single-attempt / retry /
 // no-duplicate behaviour.
@@ -949,13 +949,10 @@ export async function seedE2eGoogleConnection(
   );
 }
 
-// Emergency chip-loading fix. Seed a DRAFT electrolysis session with one entry
-// whose observations live in the LEGACY `comments` field (observation_chips = [],
-// as pre-0108 / legacy-form rows do), reproducing Chloe's exact data so the e2e
-// can prove the chips now render as pills. Returns the client + session ids.
-export async function seedE2eDraftSessionWithLegacyChipEntry(
+export async function seedE2eDraftSessionWithObservations(
   seed: E2eSeed,
   comments: string,
+  observationChips: string[] = [],
 ): Promise<{
   clientId: string;
   sessionId: string;
@@ -985,29 +982,21 @@ export async function seedE2eDraftSessionWithLegacyChipEntry(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area) values ($1,$2,$3,'Chin')`,
     [blockId, seed.studioId, sessionId],
   );
-  // observation_chips defaults to '[]' (0108); the chips are only in comments.
   await sql(
-    `insert into public.electrolysis_entries (id, session_id, area, areas, block_id, comments)
-     values ($1,$2,'Chin',array['Chin']::text[],$3,$4)`,
-    [entryId, sessionId, blockId, comments],
+    `insert into public.electrolysis_entries (id, session_id, area, areas, block_id, comments, observation_chips)
+     values ($1,$2,'Chin',array['Chin']::text[],$3,$4,$5::jsonb)`,
+    [entryId, sessionId, blockId, comments, JSON.stringify(observationChips)],
   );
   return { clientId, sessionId, blockId, entryId };
 }
 
-// Read-back the stored observation_chips of a session's electrolysis entry —
-// 'first' (earliest, edited by block-setup-form) or 'last' (newest, created by
-// SimplifiedEntryForm). Ground truth for the chip save-cycle e2e.
-export async function getEntryObservationChips(
-  sessionId: string,
-  which: "first" | "last" = "first",
-): Promise<string[]> {
-  const rows = await sql<{ observation_chips: string[] }>(
-    `select observation_chips from public.electrolysis_entries
+export async function getSessionObservations(sessionId: string) {
+  return sql<{ id: string; comments: string | null; observation_chips: string[] }>(
+    `select id, comments, observation_chips from public.electrolysis_entries
       where session_id = $1 and deleted_at is null
-      order by created_at ${which === "first" ? "asc" : "desc"} limit 1`,
+      order by created_at, id`,
     [sessionId],
   );
-  return rows[0]?.observation_chips ?? [];
 }
 
 // Seed a draft electrolysis session with a client and NO blocks. The charting
@@ -3005,18 +2994,6 @@ export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> 
              'E2E card authorization body', 'card_authorization', 1, 'active', true)`,
     [seed.studioId],
   );
-}
-
-/**
- * Turn the xCell MultiPlex rollout ON for ONE studio on the OWNED LOCAL stack (the platform tables have no client grant, so this is a
- * direct database write by the harness, like every other fixture here). The app reads it per request, so no server restart is needed.
- *
- * Never a platform-wide mode change: Playwright workers share the stack, so flipping the mode to 'all' or 'off' changed what every other worker's
- * studio saw mid-test. 'pilot' with a membership row answers exactly as 'all' does for the enrolled studio and leaves every other studio off.
- */
-export async function enrollStudioInChartingRollout(studioId: string): Promise<void> {
-  await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'charting_new_view_xcell' and mode = 'off'`);
-  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('charting_new_view_xcell', $1) on conflict do nothing`, [studioId]);
 }
 
 /** Whether the xCell MultiPlex rollout answers ON for a studio, read through the app's own function. */

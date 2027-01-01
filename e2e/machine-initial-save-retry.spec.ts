@@ -1,8 +1,10 @@
+import { disableXcellForSyntheticProfile, pickMachine, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 
 // MPX-03 — THE LOST RESPONSE, AND PRESSING SAVE AGAIN.
 //
@@ -40,6 +42,13 @@ const PROFILE_ID = "synthetic:demo-multineedle";
 const VERSION = 2;
 const CHANNELS = 4;
 
+// xCell is available to every studio, and one available machine is chosen by itself. These tests pick the synthetic machine, so it must not be.
+async function seedSyntheticMachineStudio() {
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  await disableXcellForSyntheticProfile(seed.studioId);
+  return seed;
+}
+
 async function registerMachine(studioId: string, displayName: string) {
   const id = randomUUID();
   await sql(
@@ -48,29 +57,28 @@ async function registerMachine(studioId: string, displayName: string) {
      values ($1, $2, $3, $4, $5)`,
     [id, studioId, PROFILE_ID, VERSION, displayName],
   );
-  await sql(
-    `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
-    [
-      PROFILE_ID,
-      VERSION,
-      CHANNELS,
-      JSON.stringify([
-        { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
-        { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
-        {
-          field_key: "energy_shown",
-          native_unit: "device-display",
-          decimals: 2,
-          quantity: "energy-display",
-          // OPTIONAL in the real synthetic profile, and the command now
-          // refuses a capture missing a REQUIRED field (Codex, #860
-          // 4299434251). A fixture contract must describe the product it
-          // stands in for, not a stricter machine.
-          optional: true,
-        },
-      ]),
+  await publishMachineContractFixture({
+    p_machine_profile_id: PROFILE_ID,
+    p_machine_profile_version: VERSION,
+    p_mode_key: "galvanic",
+    p_channels_max: CHANNELS,
+    p_requires_installed_option: null,
+    p_fields: [
+      { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
+      { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
+      {
+        field_key: "energy_shown",
+        native_unit: "device-display",
+        decimals: 2,
+        quantity: "energy-display",
+        // OPTIONAL in the real synthetic profile, and the command now
+        // refuses a capture missing a REQUIRED field (Codex, #860
+        // 4299434251). A fixture contract must describe the product it
+        // stands in for, not a stricter machine.
+        optional: true,
+      },
     ],
-  );
+  });
   return id;
 }
 
@@ -110,16 +118,7 @@ async function totals(sessionId: string) {
 }
 
 async function openMachinePanel(page: Page): Promise<boolean> {
-  // A SAVED CHOICE OPENS THE PANEL AT ONCE (machine-first-setup-connected.tsx: the wrapper's open-on-identity effect). On such an area the
-  // trigger shows only while that load runs, disabled, and is then REPLACED by the panel, so a click on it can wait forever on a button that
-  // no longer exists. Wait until the panel is open or the trigger is clickable, and click only in the second case.
-  const panel = page.getByTestId("machine-first-panel");
-  const opener = page.getByTestId("machine-first-open");
-  await expect
-    .poll(async () => ((await panel.count()) > 0 ? "panel" : (await opener.isEnabled().catch(() => false)) ? "opener" : "wait"), { timeout: T })
-    .not.toBe("wait");
-  if ((await panel.count()) === 0) await opener.click();
-  await expect(panel).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
   const select = page.getByTestId("machine-select");
   const chosen = page.getByTestId("machine-chosen");
   if ((await select.count()) === 0) return (await chosen.count()) > 0;
@@ -129,7 +128,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("a lost response on the initial save is retried, not duplicated @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -198,7 +197,7 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
   });
 
   await test.step("1: the settings are entered, and the first Save's answer is LOST", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -542,7 +541,7 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
 test("a setup write that is not this route's is refused, and SAID @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -576,7 +575,7 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
   const gateOpen = await openMachinePanel(page);
   test.skip(!gateOpen, "the machine panel is gated off in this environment");
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
 
   let blockId = "";
@@ -667,7 +666,7 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
 test("another client's recorded captures never render on this chart @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -735,7 +734,7 @@ test("another client's recorded captures never render on this chart @390px", asy
     [seed.studioId, victimBlockId, machineId],
   );
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
 
   let blockId = "";
@@ -843,7 +842,7 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
   // NOTHING, EVER - which is now exactly the state it expects. So this proves
   // the same surface still works on an untampered read of her own block: the
   // entry renders, the recorded history renders, and her own value is there.
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -860,7 +859,7 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
     return;
   }
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -955,16 +954,14 @@ async function registerSingleProbe(studioId: string, displayName: string) {
   // about the contract — which would read exactly like the defect being
   // looked for here.
   for (const [modeKey, fields] of Object.entries(SINGLE_PROBE.modes)) {
-    await sql(
-      `select public.sync_machine_profile_contract($1, $2, $3, $4, null, $5::jsonb)`,
-      [
-        SINGLE_PROBE.profileId,
-        SINGLE_PROBE.version,
-        modeKey,
-        SINGLE_PROBE.channels,
-        JSON.stringify(fields),
-      ],
-    );
+    await publishMachineContractFixture({
+      p_machine_profile_id: SINGLE_PROBE.profileId,
+      p_machine_profile_version: SINGLE_PROBE.version,
+      p_mode_key: modeKey,
+      p_channels_max: SINGLE_PROBE.channels,
+      p_requires_installed_option: null,
+      p_fields: fields,
+    });
   }
   return id;
 }
@@ -972,7 +969,7 @@ async function registerSingleProbe(studioId: string, displayName: string) {
 test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerSingleProbe(seed.studioId, "Room 2 single");
   await loginAsOwner(page, seed);
@@ -1031,7 +1028,7 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
     // these buttons; if they do not exist, every one of those assertions
     // passes without checking anything. This is the guard that makes the
     // rest of the test falsifiable.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 2 single", {
       timeout: T,
     });
@@ -1154,7 +1151,7 @@ function areaOpOf(url: string): string | null {
 test("a lost response SURVIVES a reload: she is told the area exists @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1203,7 +1200,7 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
   let carried: string | null = null;
 
   await test.step("1: the settings are entered and the first Save's answer is LOST", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -1283,7 +1280,7 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
   // and the only escape was to alter a clinical value. Sam's rule is that she
   // must NEVER have to do that. A fresh form open carries no `area_op`, so it
   // mints its own id and the save is its own save — nothing to defeat.
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1307,7 +1304,7 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
 
   /** Enter the SAME readings and save, from a form that is already open. */
   async function saveIdentical() {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -1422,7 +1419,7 @@ async function unsettledThenClose(
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await requireGateOpen(page);
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -1450,18 +1447,17 @@ async function unsettledThenClose(
   // and came back.
   await page.reload();
 
-  // AND THE RELOAD LEAVES THE FORM CLOSED. The create form only exists after
-  // an Add click, so there is nothing on screen yet - the key lives in the
-  // URL, not in a mounted component. Asserting the choice here was my second
-  // wrong shape; it cannot appear until the form is opened.
   expect(
     areaOpOf(page.url()),
     "the reload lost the key, so there is no operation left to resume",
   ).toBe(key);
 
-  // OPEN IT: now the claim lookup runs, answers `absent`, and the choice
-  // appears.
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  // THE UNSAVED READINGS OPEN THE FORM (HON-263), so the claim lookup runs,
+  // answers `absent`, and the choice appears. The kept readings are discarded
+  // here: these journeys enter the values again by hand.
+  await expect(page.getByTestId("kept-block-draft-readings")).toContainText("300.5", { timeout: T });
+  await page.getByTestId("kept-block-draft-discard").click();
+  await page.getByTestId("confirm-dialog-confirm").click();
   await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({
     timeout: T,
   });
@@ -1479,7 +1475,7 @@ async function unsettledThenClose(
 
 /** Enter the same readings the unsettled save carried. */
 async function enterIdentical(page: Page, machineId: string) {
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -1506,7 +1502,7 @@ async function readingsPerBlock(sessionId: string) {
 test("(i) an unsettled close keeps the key, and RESUME creates exactly ONE area @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1574,7 +1570,7 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
   // SAM'S RULE, ON THIS PATH. The retained key is what makes absorption
   // possible, and absorption is exactly what must NOT happen when she says
   // this is a new area. Nothing here changes a clinical value to get one.
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1642,7 +1638,7 @@ test("(iii) CONTROL: a SETTLED close clears the key, and the next Add is ordinar
   // Without this, every assertion above is satisfied by a form that NEVER
   // clears the key — which was the defect 4305701038 reported from the other
   // direction, and the reason this reversed twice.
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1689,7 +1685,7 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
   // an abandoned attempt as an open save; and with the parameter still there,
   // opening EDIT on an existing area consumed the create key and froze the
   // edit with Cancel disabled.
-  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  const seed = await seedSyntheticMachineStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1711,7 +1707,7 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
   });
 
   await test.step("a save is started, then abandoned with Cancel", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");

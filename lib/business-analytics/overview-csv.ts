@@ -1,7 +1,7 @@
 import { csvCell } from "@/lib/csv";
 import { CSV_BOM, decimalAmount } from "@/lib/finance/statement-csv";
 
-import { ANALYTICS_ACCESS_NOTE, COLLECTED_LABEL, BEYOND_USUAL_FILTER_NOTE, NOT_ENOUGH_HISTORY_NOTE, beyondUsualNote, EVIDENCE_LABELS, EVIDENCE_NOT_READABLE_NOTE, FIRST_TIME_NOTE, INTERVAL_NOTE, MISSING_PRICE_EVIDENCE_LABEL, NEVER_SUMMED_NOTE, SERVICE_VALUE_LABEL, noNextBookingNote } from "./copy";
+import { ABOVE_PRICE_INCLUDES, ANALYTICS_ACCESS_NOTE, AVERAGE_PAID_NOTE, COLLECTED_LABEL, BEYOND_USUAL_FILTER_NOTE, NOT_ENOUGH_HISTORY_NOTE, beyondUsualNote, EVIDENCE_LABELS, EVIDENCE_NOT_READABLE_NOTE, FIRST_TIME_NOTE, INTERVAL_NOTE, MISSING_PRICE_EVIDENCE_LABEL, NEVER_SUMMED_NOTE, SERVICE_VALUE_LABEL, noNextBookingNote } from "./copy";
 import { unavailableText, type Figure } from "./figure";
 import { MONEY_BASIS_NOTE, type Change } from "./money-metrics";
 import type { OverviewView } from "./overview-model";
@@ -90,7 +90,7 @@ export function overviewCsv(view: OverviewView, opts: { preparedOn: string }): s
   fig("Visits", "Visits per client seen", view.visitsPerClient, (v) => (v.known ? add("Visits", "Visits per client seen", v.value.toFixed(1)) : add("Visits", "Visits per client seen", `Not available: ${v.reason}`)));
   fig("Visits", "Average paid per visit", view.averagePaid, (a) =>
     a.averageCents.known
-      ? add("Visits", "Average paid per visit", money(a.averageCents.value), `${changeText(view.averagePaidChange, view.comparisonLabel)}. ${a.excludedUnknownVisits} visits awaiting payment confirmation are left out.`, cur)
+      ? add("Visits", "Average paid per visit", money(a.averageCents.value), `${AVERAGE_PAID_NOTE} ${changeText(view.averagePaidChange, view.comparisonLabel)}. ${a.excludedUnknownVisits} visits awaiting payment confirmation are left out.`, cur)
       : add("Visits", "Average paid per visit", `Not available: ${a.averageCents.reason}`, `${a.excludedUnknownVisits} visits awaiting payment confirmation are left out.`),
   );
 
@@ -115,7 +115,7 @@ export function overviewCsv(view: OverviewView, opts: { preparedOn: string }): s
   });
   fig("Service value", "From service value to collected", view.reconciliation, (l) => {
     add("Service value to collected", "Completed service value", money(l.serviceValueCents), "", cur);
-    add("Service value to collected", "Add: collected above the price", money(l.collectedAbovePriceCents), "", cur);
+    add("Service value to collected", `Add: collected above the price ${ABOVE_PRICE_INCLUDES}`, money(l.collectedAbovePriceCents), "", cur);
     add("Service value to collected", "Subtract: collected below the price (unpaid, part paid, adjusted or waived)", money(l.collectedBelowPriceCents), "", cur);
     add("Service value to collected", "Add: collected on visits with no price evidence", money(l.collectedOnNoEvidenceCents), "", cur);
     add("Service value to collected", "Add: fees", money(l.feesCents), "", cur);

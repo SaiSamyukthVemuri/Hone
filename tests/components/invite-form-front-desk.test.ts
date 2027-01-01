@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/app/(app)/settings/team/actions", () => ({ invitePractitionerAction: vi.fn() }));
 const { InviteForm } = await import("@/app/(app)/settings/team/InviteForm");
-type Props = Parameters<typeof InviteForm>[0];
-const render = (props: Props) => renderToStaticMarkup(createElement(InviteForm, props));
+type Props = Partial<Parameters<typeof InviteForm>[0]>;
+const render = (props: Props) => renderToStaticMarkup(createElement(InviteForm, { signInOrigin: "https://studio.example.test", ...props }));
 const receptionistOption = (html: string) => html.match(/<option[^>]*value="receptionist"[^>]*>[^<]*<\/option>/)?.[0] ?? null;
 describe("InviteForm: the receptionist role follows the studio's Front Desk state", () => {
   it("Front Desk off: the receptionist option is disabled and says why", () => {

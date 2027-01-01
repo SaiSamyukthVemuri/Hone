@@ -17,6 +17,7 @@ import type { ExternalIncome } from "./income";
 import type { ActivityBook, AppointmentFact, EntryMode } from "./profitability";
 import { hasUnpostedExpenses, planRecurring, type RecurringExpense } from "./recurring";
 import { revenueMonthFromStatement, unavailableMonth, type RevenueBook, type RevenueEntry, type RevenueMonth } from "./revenue";
+import { booksStripeFeesOn, loadStripeFees } from "./stripe-records";
 import { taxEvidenceByVisit, type VisitTaxEvidence } from "./tax";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 
@@ -24,6 +25,7 @@ import { readInChunks } from "@/lib/dashboard/in-chunks";
 export type Who = { readonly practitioner: { readonly id: string; readonly role: string }; readonly studio: Pick<Studio, "id" | "timezone" | "name"> };
 
 export const EXPENSE_COLUMNS = "id, studio_id, incurred_on, vendor, category_key, total_cents, tax_cents, tax_recoverable, business_use_percent, currency, original_currency, original_amount_cents, payment_method, notes, description, lines, import_batch_id, receipt_reference, receipt_id, recurring_template_id, voided_at, created_at, practice_expense_receipts(sha256)";
+export const expenseColumns = () => (booksStripeFeesOn() ? `${EXPENSE_COLUMNS}, stripe_fee_overlap` : EXPENSE_COLUMNS) as typeof EXPENSE_COLUMNS;
 
 type ExpenseRow = {
   id: string; studio_id: string; incurred_on: string; vendor: string | null; category_key: string;
@@ -32,12 +34,25 @@ type ExpenseRow = {
   description: string | null; lines: unknown; import_batch_id: string | null; receipt_reference: string | null;
   recurring_template_id: string | null; voided_at: string | null; created_at: string;
   practice_expense_receipts: { sha256: string } | { sha256: string }[] | null;
+  stripe_fee_overlap?: string | null;
 };
 
 function int(v: number | string): number {
   const n = typeof v === "string" ? Number(v) : v;
   if (!Number.isSafeInteger(n)) throw new Error("practice_expenses: amount is not a whole number of cents");
   return n;
+}
+
+type ImportExpenseRow = Pick<ExpenseRow, "id" | "incurred_on" | "vendor" | "category_key" | "total_cents" | "tax_cents" | "original_amount_cents" | "receipt_reference" | "voided_at" | "practice_expense_receipts">;
+
+function expenseFields(r: ImportExpenseRow) {
+  const receipt = Array.isArray(r.practice_expense_receipts) ? r.practice_expense_receipts[0] : r.practice_expense_receipts;
+  return {
+    id: r.id, incurredOn: r.incurred_on, vendor: r.vendor, categoryKey: r.category_key,
+    totalCents: int(r.total_cents), taxCents: int(r.tax_cents),
+    originalAmountCents: r.original_amount_cents == null ? null : int(r.original_amount_cents),
+    receiptSha256: receipt?.sha256 ?? null, voidedAt: r.voided_at, receiptReference: r.receipt_reference ?? null,
+  };
 }
 
 export function expenseFromRow(r: ExpenseRow): PracticeExpense {
@@ -50,6 +65,7 @@ export function expenseFromRow(r: ExpenseRow): PracticeExpense {
     paymentMethod: r.payment_method as PracticeExpense["paymentMethod"], notes: r.notes, receiptId: r.receipt_id,
     receiptSha256: receipt?.sha256 ?? null, recurringTemplateId: r.recurring_template_id, voidedAt: r.voided_at, createdAt: r.created_at,
     description: r.description ?? null, lines: linesFrom(r.lines, int(r.total_cents)), importBatchId: r.import_batch_id ?? null, receiptReference: r.receipt_reference ?? null,
+    ...(r.stripe_fee_overlap === "same" || r.stripe_fee_overlap === "separate" ? { stripeFeeOverlap: r.stripe_fee_overlap } : {}),
   };
 }
 
@@ -79,11 +95,30 @@ function bookRows<T extends { id: string }>(page: PageFactory<T>, maxPages = 100
   return fetchAllRows(page, { rowKey: row => row.id, pageSize: 500, maxPages });
 }
 
-export async function readExpenses(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string): Promise<PracticeExpense[] | null> {
-  const { data, error } = await bookRows<ExpenseRow>((from, to) => supabase.from("practice_expenses").select(EXPENSE_COLUMNS)
+// Constraint: a missing response cannot establish that the ledger contains no duplicates.
+function importRows<T extends { id: string }>(page: PageFactory<T>) {
+  return bookRows<T>(async (from, to) => {
+    const { data, error } = await page(from, to);
+    if (error || !Array.isArray(data)) return { data: null, error: { message: "Import history unavailable." } };
+    return { data, error: null };
+  });
+}
+
+function expensePages<Columns extends string>(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string, columns: Columns) {
+  return (from: number, to: number) => supabase.from("practice_expenses").select(columns)
     .eq("studio_id", studioId).gte("incurred_on", fromLocal).lte("incurred_on", toLocal)
-    .order("incurred_on").order("id").range(from, to));
+    .order("incurred_on").order("id").range(from, to);
+}
+
+export async function readExpenses(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string): Promise<PracticeExpense[] | null> {
+  const { data, error } = await bookRows<ExpenseRow>(expensePages(supabase, studioId, fromLocal, toLocal, expenseColumns()));
   return error ? null : (data ?? []).map(expenseFromRow);
+}
+
+export async function readImportExpenses(supabase: SupabaseClient, studioId: string, start: string, end: string) {
+  const columns = "id, incurred_on, vendor, category_key, total_cents, tax_cents, original_amount_cents, receipt_reference, voided_at, practice_expense_receipts(sha256)";
+  const { data, error } = await importRows<ImportExpenseRow>(expensePages(supabase, studioId, start, end, columns));
+  return error || !data ? null : data.map(expenseFields);
 }
 
 export async function readRecurring(supabase: SupabaseClient, studioId: string): Promise<RecurringExpense[] | null> {
@@ -129,9 +164,9 @@ export async function materializeRecurring(supabase: SupabaseClient, who: Who, t
 export async function insertExpense(supabase: SupabaseClient, who: Who, draft: ExpenseDraft, clientRequestId: string, importBatchId: string | null = null) {
   const { data, error } = await supabase.from("practice_expenses")
     .insert({ ...rowFromDraft(draft), studio_id: who.studio.id, client_request_id: clientRequestId, created_by: who.practitioner.id, import_batch_id: importBatchId })
-    .select(EXPENSE_COLUMNS).single();
+    .select(expenseColumns()).single();
   if (error?.code === "23505") {
-    const again = await supabase.from("practice_expenses").select(EXPENSE_COLUMNS).eq("studio_id", who.studio.id).eq("client_request_id", clientRequestId).single();
+    const again = await supabase.from("practice_expenses").select(expenseColumns()).eq("studio_id", who.studio.id).eq("client_request_id", clientRequestId).single();
     return again.error ? null : expenseFromRow(again.data as unknown as ExpenseRow);
   }
   return error ? null : expenseFromRow(data as unknown as ExpenseRow);
@@ -139,7 +174,7 @@ export async function insertExpense(supabase: SupabaseClient, who: Who, draft: E
 
 export async function updateExpense(supabase: SupabaseClient, who: Who, id: string, draft: ExpenseDraft) {
   const { data, error } = await supabase.from("practice_expenses").update(rowFromDraft(draft))
-    .eq("studio_id", who.studio.id).eq("id", id).is("voided_at", null).select(EXPENSE_COLUMNS).single();
+    .eq("studio_id", who.studio.id).eq("id", id).is("voided_at", null).select(expenseColumns()).single();
   return error ? null : expenseFromRow(data as unknown as ExpenseRow);
 }
 
@@ -156,8 +191,8 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
   if (!sessions.ok) return null;
   const sessionToAppt = new Map<string, string>();
   for (const r of sessions.rows) if (r.appointment_id) sessionToAppt.set(r.id, r.appointment_id);
-  type Charge = { id: string; appointment_id: string | null; session_id: string | null; status: string | null; stripe_livemode: boolean | null; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null };
-  const chargeCols = "id, appointment_id, session_id, status, stripe_livemode, amount_cents, tax_settings_id, tax_cents";
+  type Charge = { id: string; appointment_id: string | null; session_id: string | null; charge_reason: string | null; status: string | null; stripe_livemode: boolean | null; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null };
+  const chargeCols = "id, appointment_id, session_id, charge_reason, status, stripe_livemode, amount_cents, tax_settings_id, tax_cents";
   const [byAppt, bySession, settlements, externals, refunds] = await Promise.all([
     readInChunks<Charge>(appointmentIds, (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("appointment_id", chunk)),
     sessionToAppt.size === 0 ? Promise.resolve({ ok: true as const, rows: [] as Charge[] }) : readInChunks<Charge>([...sessionToAppt.keys()], (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("session_id", chunk)),
@@ -165,19 +200,20 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
       supabase.from("appointment_settlements").select("appointment_id, method, amount_cents, tax_settings_id, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk)),
     readInChunks<{ appointment_id: string; state: string; amount_cents: number | null }>(appointmentIds, (chunk) =>
       supabase.from("visit_external_payments").select("appointment_id, state, amount_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
-    readInChunks<{ appointment_id: string | null; status: string; legacy: boolean; amount_cents: number | null; reversed_tax_cents: number | null }>(appointmentIds, (chunk) =>
-      supabase.from("payment_refunds").select("appointment_id, status, legacy, amount_cents, reversed_tax_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
+    readInChunks<{ appointment_id: string | null; attempt_id: string | null; status: string; legacy: boolean; amount_cents: number | null; reversed_tax_cents: number | null }>(appointmentIds, (chunk) =>
+      supabase.from("payment_refunds").select("appointment_id, attempt_id, status, legacy, amount_cents, reversed_tax_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
   ]);
   if (!byAppt.ok || !bySession.ok || !settlements.ok || !externals.ok || !refunds.ok) return null;
   const charges = [...new Map([...byAppt.rows, ...bySession.rows].map((c) => [c.id, c] as const)).values()].flatMap((c) => {
     const appointmentId = c.appointment_id ?? (c.session_id ? sessionToAppt.get(c.session_id) ?? null : null);
     return appointmentId ? [{ appointmentId, status: c.status, livemode: c.stripe_livemode, amountCents: c.amount_cents, taxSettingsId: c.tax_settings_id, taxCents: c.tax_cents }] : [];
   });
+  const feeCharges = new Set([...byAppt.rows, ...bySession.rows].filter((c) => c.charge_reason === "no_show_fee" || c.charge_reason === "late_cancellation_fee").map((c) => c.id));
   return taxEvidenceByVisit({
     charges,
     settlements: settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, taxSettingsId: r.tax_settings_id, taxCents: r.tax_cents })),
     externalPayments: externals.rows.map((r) => ({ appointmentId: r.appointment_id, state: r.state, amountCents: r.amount_cents })),
-    refunds: refunds.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, legacy: r.legacy, amountCents: r.amount_cents, reversedTaxCents: r.reversed_tax_cents })),
+    refunds: refunds.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, legacy: r.legacy, amountCents: r.amount_cents, reversedTaxCents: r.reversed_tax_cents, ofFee: r.attempt_id !== null && feeCharges.has(r.attempt_id) })),
   });
 }
 
@@ -228,8 +264,34 @@ export async function readCategories(supabase: SupabaseClient, studioId: string)
   return out.sort((a, b) => a.order - b.order).map(({ category }) => category);
 }
 
+function incomePages<Columns extends string>(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string, columns: Columns) {
+  return (from: number, to: number) => supabase.from("practice_external_income").select(columns)
+    .eq("studio_id", studioId).gte("received_on", fromLocal).lte("received_on", toLocal)
+    .order("received_on").order("id").range(from, to);
+}
+
+type ImportIncomeRow = Pick<ImportExpenseRow, "id" | "category_key" | "tax_cents" | "original_amount_cents" | "voided_at"> & {
+  received_on: string; amount_cents: number | string;
+};
+
+function incomeFields(r: ImportIncomeRow) {
+  return {
+    id: r.id, receivedOn: r.received_on, categoryKey: r.category_key,
+    amountCents: int(r.amount_cents), taxCents: int(r.tax_cents),
+    originalAmountCents: r.original_amount_cents == null ? null : int(r.original_amount_cents),
+    voidedAt: r.voided_at ?? null,
+  };
+}
+
+export async function readImportIncome(supabase: SupabaseClient, studioId: string, start: string, end: string) {
+  const columns = "id, received_on, category_key, amount_cents, tax_cents, original_amount_cents, voided_at";
+  const { data, error } = await importRows<ImportIncomeRow>(incomePages(supabase, studioId, start, end, columns));
+  return error || !data ? null : data.map(incomeFields);
+}
+
 export async function readIncome(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal = "9999-12-31"): Promise<ExternalIncome[] | null> {
-  const { data, error } = await bookRows((from, to) => supabase.from("practice_external_income").select("id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at").eq("studio_id", studioId).gte("received_on", fromLocal).lte("received_on", toLocal).order("received_on").order("id").range(from, to));
+  const columns = "id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at";
+  const { data, error } = await bookRows(incomePages(supabase, studioId, fromLocal, toLocal, columns));
   if (error) return null;
   return (data ?? []).map((r: Record<string, unknown>) => ({ id: r.id as string, receivedOn: r.received_on as string, categoryKey: r.category_key as string, amountCents: int(r.amount_cents as number), taxCents: int(r.tax_cents as number), currency: r.currency as string, originalCurrency: (r.original_currency as string | null) ?? null, originalAmountCents: r.original_amount_cents === null || r.original_amount_cents === undefined ? null : int(r.original_amount_cents as number), description: (r.description as string | null) ?? null, importBatchId: (r.import_batch_id as string | null) ?? null, voidedAt: (r.voided_at as string | null) ?? null }));
 }
@@ -330,7 +392,7 @@ export async function loadPracticeFinance(
   if (!recurring || hasUnpostedExpenses(recurring, todayLocal, currency)) {
     return { access: "granted", ok: false, recurringIncomplete: true };
   }
-  const [expenses, revenue, team, categories, income, budgets, inbox, batches, studioRow] = await Promise.all([
+  const [expenses, revenue, team, categories, income, budgets, inbox, batches, studioRow, fees] = await Promise.all([
     readExpenses(supabase, who.studio.id, fromLocal, addDays(todayLocal, 0)),
     readRevenueBook(who, jurisdiction.currency, allMonths, supabase),
     supabase.from("practitioners").select("id, display_name, active").eq("studio_id", who.studio.id).limit(200),
@@ -340,8 +402,9 @@ export async function loadPracticeFinance(
     readInbox(supabase, who.studio.id),
     readImportBatches(supabase, who.studio.id),
     supabase.from("studios").select("created_at").eq("id", who.studio.id).maybeSingle(),
+    booksStripeFeesOn() ? loadStripeFees(supabase, who.studio) : Promise.resolve(undefined),
   ]);
-  if (!expenses || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
+  if (fees === null || !expenses || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
   const names = Object.fromEntries((team.data ?? []).map((p: { id: string; display_name: string | null }) => [p.id, p.display_name ?? "Practitioner"]));
   const activity = await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names);
   const created = studioRow.data?.created_at as string | undefined;
@@ -354,6 +417,7 @@ export async function loadPracticeFinance(
       outstandingHref: null,
       categories, income, budgets: budgets ?? EMPTY_PLAN, activity, inbox, importBatches: batches,
       honeRevenueFrom: created ? localDateString(new Date(created), who.studio.timezone) : null,
+      stripeFees: fees?.book ?? null,
     },
   };
 }

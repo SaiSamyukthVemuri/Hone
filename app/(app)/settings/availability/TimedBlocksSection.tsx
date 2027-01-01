@@ -1,12 +1,16 @@
 "use client";
 
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
-import { useState, useTransition } from "react";
+import { useStudioClockUpdates } from "@/components/studio-clock";
+import { memo, useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { StudioTimedBlock } from "@/lib/types/database";
 import {
+  formatInZone,
   formatTimeForStudio,
   isAllDayInterval,
+  localDateString,
+  localTimeString,
   type TimeFormat,
 } from "@/lib/booking/tz";
 import {
@@ -56,47 +60,25 @@ function formatLocal(
   format: TimeFormat,
 ): { date: string; time: string } {
   const d = new Date(iso);
-  const date = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(d);
+  const date = formatInZone(d, tz, "en-CA", { year: "numeric", month: "short", day: "numeric" });
   const time = formatTimeForStudio(d, tz, format);
   return { date, time };
-}
-
-function formatDateForInput(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
-}
-function formatTimeForInput(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(iso));
 }
 
 const DEFAULT_START = "12:00";
 const DEFAULT_END = "12:30";
 const DEFAULT_CATEGORY = "meeting";
 
-export function TimedBlocksSection({
-  studioTimezone,
-  timeFormat,
-  todayLocal,
-  blocks,
-  capacityOn = false,
-  viewScope = { kind: "studio" },
-  selectable = [],
-  directory = {},
-}: Props) {
+export function TimedBlocksSection(props: Props) {
+  const {
+    studioTimezone,
+    todayLocal,
+    blocks,
+    capacityOn = false,
+    viewScope = { kind: "studio" },
+    selectable = [],
+    directory = {},
+  } = props;
   const defaultScope =
     viewScope.kind === "practitioner" ? viewScope.practitionerId : "";
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -113,6 +95,8 @@ export function TimedBlocksSection({
   const [pending, startTransition] = useTransition();
   const [mountDay] = useState(todayLocal);
   const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const timeKey = [date, startLocal, endLocal, String(allDay)].join(" ");
+  const [openedTimeKey, setOpenedTimeKey] = useState<string | null>(null);
   const fieldsKey = [date, startLocal, endLocal, category, privateNote, String(allDay), scope].join("\u0000");
   useUnsavedChangesGuard(
     "availability-timed-block",
@@ -127,7 +111,7 @@ export function TimedBlocksSection({
           scope !== defaultScope,
   );
 
-  function resetForm() {
+  const resetForm = useCallback(() => {
     setEditingId(null);
     setOpenedKey(null);
     setEditingVersion(null);
@@ -139,19 +123,23 @@ export function TimedBlocksSection({
     setAllDay(false);
     setScope(defaultScope);
     setError(null);
-  }
+  }, [defaultScope, todayLocal]);
 
   function onSubmit() {
     setError(null);
     const fd = new FormData();
-    fd.set("date", date);
-    fd.set("start_local", startLocal);
-    fd.set("end_local", endLocal);
+    if (editingId && timeKey === openedTimeKey) {
+      fd.set("keep_time", "true");
+    } else {
+      fd.set("date", date);
+      fd.set("start_local", startLocal);
+      fd.set("end_local", endLocal);
+      if (allDay) {
+        fd.set("all_day", "true");
+      }
+    }
     fd.set("category", category);
     fd.set("private_note", privateNote);
-    if (allDay) {
-      fd.set("all_day", "true");
-    }
     if (capacityOn) {
       fd.set("practitioner_id", scope);
     }
@@ -188,16 +176,18 @@ export function TimedBlocksSection({
     });
   }
 
-  function onEdit(b: StudioTimedBlock) {
+  const onEdit = useCallback((b: StudioTimedBlock) => {
     setEditingId(b.id);
     setEditingVersion(b.updated_at);
-    setDate(formatDateForInput(b.starts_at, studioTimezone));
+    const openDate = localDateString(new Date(b.starts_at), studioTimezone);
+    setDate(openDate);
     const wasAllDay = isAllDayInterval(b.starts_at, b.ends_at, studioTimezone);
-    const openStart = wasAllDay ? DEFAULT_START : formatTimeForInput(b.starts_at, studioTimezone);
-    const openEnd = wasAllDay ? DEFAULT_END : formatTimeForInput(b.ends_at, studioTimezone);
+    const openStart = wasAllDay ? DEFAULT_START : localTimeString(new Date(b.starts_at), studioTimezone);
+    const openEnd = wasAllDay ? DEFAULT_END : localTimeString(new Date(b.ends_at), studioTimezone);
     setOpenedKey(
-      [formatDateForInput(b.starts_at, studioTimezone), openStart, openEnd, b.category, b.private_note ?? "", String(wasAllDay), b.practitioner_id ?? ""].join("\u0000"),
+      [openDate, openStart, openEnd, b.category, b.private_note ?? "", String(wasAllDay), b.practitioner_id ?? ""].join("\u0000"),
     );
+    setOpenedTimeKey([openDate, openStart, openEnd, String(wasAllDay)].join(" "));
     setAllDay(wasAllDay);
     setStartLocal(openStart);
     setEndLocal(openEnd);
@@ -205,9 +195,9 @@ export function TimedBlocksSection({
     setPrivateNote(b.private_note ?? "");
     setScope(b.practitioner_id ?? "");
     setError(null);
-  }
+  }, [studioTimezone]);
 
-  function onDelete(id: string) {
+  const onDelete = useCallback((id: string) => {
     const fd = new FormData();
     fd.set("id", id);
     const listed = blocks.find((b) => b.id === id);
@@ -227,7 +217,7 @@ export function TimedBlocksSection({
         setError(actionFailureMessage(e, "Could not remove this block. Check your connection and try again."));
       }
     });
-  }
+  }, [blocks, editingId, resetForm, router, startTransition]);
 
   const submitLabel = editingId
     ? pending
@@ -379,63 +369,90 @@ export function TimedBlocksSection({
       </div>
 
       {blocks.length > 0 && (
-        <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {blocks.map((b) => {
-            const startFmt = formatLocal(b.starts_at, studioTimezone, timeFormat);
-            const endFmt = formatLocal(b.ends_at, studioTimezone, timeFormat);
-            const isEditing = editingId === b.id;
-            return (
-              <li
-                key={b.id}
-                className={
-                  "flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm " +
-                  (isEditing
-                    ? "bg-neutral-50 dark:bg-neutral-900"
-                    : "")
-                }
-              >
-                <span className="flex items-baseline gap-3">
-                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
-                    {formatCategory(b.category)}
-                  </span>
-                  <span className="font-medium">{startFmt.date}</span>
-                  <span className="text-neutral-500">
-                    {startFmt.time} to {endFmt.time}
-                  </span>
-                  {capacityOn && (
-                    <span className="text-[11px] text-neutral-400">
-                      {scopeRowLabel(b.practitioner_id, directory)}
-                    </span>
-                  )}
-                  {b.private_note && (
-                    <span className="text-neutral-500 italic">
-                      {b.private_note}
-                    </span>
-                  )}
-                </span>
-                <span className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(b)}
-                    disabled={pending}
-                    className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(b.id)}
-                    disabled={pending}
-                    className="text-xs text-neutral-500 hover:text-red-600 disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <TimedBlockList
+          source={props}
+          editingId={editingId}
+          pending={pending}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
       )}
     </section>
   );
 }
+
+const TimedBlockList = memo(function TimedBlockList({
+  source,
+  editingId,
+  pending,
+  onEdit,
+  onDelete,
+}: {
+  source: Props;
+  editingId: string | null;
+  pending: boolean;
+  onEdit: (block: StudioTimedBlock) => void;
+  onDelete: (id: string) => void;
+}) {
+  const { blocks, studioTimezone, timeFormat, capacityOn, directory = {} } = source;
+  useStudioClockUpdates();
+
+  return (
+    <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+      {blocks.map((b) => {
+        const startFmt = formatLocal(b.starts_at, studioTimezone, timeFormat);
+        const endFmt = formatLocal(b.ends_at, studioTimezone, timeFormat);
+        const isEditing = editingId === b.id;
+        return (
+          <li
+            key={b.id}
+            className={
+              "flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm " +
+              (isEditing
+                ? "bg-neutral-50 dark:bg-neutral-900"
+                : "")
+            }
+          >
+            <span className="flex items-baseline gap-3">
+              <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
+                {formatCategory(b.category)}
+              </span>
+              <span className="font-medium">{startFmt.date}</span>
+              <span className="text-neutral-500">
+                {startFmt.time} to {endFmt.time}
+              </span>
+              {capacityOn && (
+                <span className="text-[11px] text-neutral-400">
+                  {scopeRowLabel(b.practitioner_id, directory)}
+                </span>
+              )}
+              {b.private_note && (
+                <span className="text-neutral-500 italic">
+                  {b.private_note}
+                </span>
+              )}
+            </span>
+            <span className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onEdit(b)}
+                disabled={pending}
+                className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(b.id)}
+                disabled={pending}
+                className="text-xs text-neutral-500 hover:text-red-600 disabled:opacity-50"
+              >
+                Delete
+              </button>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});

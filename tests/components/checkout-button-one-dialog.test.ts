@@ -14,6 +14,7 @@ vi.mock("@/components/quick-checkout-modal", () => ({
   QuickCheckoutModal: ({ open }: { open: boolean }) => (open ? h("div", { "data-testid": "quick-checkout-modal" }) : null),
 }));
 
+import { pressGuardRest } from "./helpers/press-guard";
 import { CheckoutButton } from "@/components/checkout-button";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,6 +60,7 @@ describe("Dashboard and Calendar Checkout on a completed visit uses the one Chec
     await open(null);
     expect(host.querySelector('[role="alertdialog"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
+    await pressGuardRest();
     await click(button("Cash"));
     await click(button("Record $45.20 CAD"));
     await settle();

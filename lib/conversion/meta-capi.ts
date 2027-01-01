@@ -12,24 +12,6 @@ export function normalizeEmailForMeta(
   return e.length > 2 && e.includes("@") ? e : null;
 }
 
-export function normalizePhoneForMeta(
-  phone: string | null | undefined,
-  defaultCountryCode = "1",
-): string | null {
-  const digits = (phone ?? "").replace(/[^\d]/g, "");
-  if (!digits) return null;
-  const withCc = digits.length === 10 ? `${defaultCountryCode}${digits}` : digits;
-  return withCc.length >= 11 && withCc.length <= 15 ? withCc : null;
-}
-
-const SAFE_MODALITIES = ["electrolysis", "laser", "consultation"] as const;
-export function safeServiceCategory(
-  modality: string | null | undefined,
-): string {
-  const m = (modality ?? "").trim().toLowerCase();
-  return (SAFE_MODALITIES as readonly string[]).includes(m) ? m : "other";
-}
-
 export type MetaTrackingConfig = {
   pixelId: string | null;
   enabled: boolean;
@@ -40,16 +22,13 @@ export type BookingConversionInput = {
   appointmentId: string;
   eventTimeUnixSeconds: number;
   email?: string | null;
-  phone?: string | null;
   clientIp?: string | null;
   userAgent?: string | null;
-  serviceModality?: string | null;
   eventSourceUrl?: string | null;
 };
 
 export type MetaUserData = {
   em?: string[];
-  ph?: string[];
   client_ip_address?: string;
   client_user_agent?: string;
 };
@@ -61,7 +40,6 @@ export type MetaScheduleEvent = {
   action_source: "website";
   event_source_url?: string;
   user_data: MetaUserData;
-  custom_data?: { service_category: string };
 };
 
 export type BuildResult =
@@ -87,8 +65,6 @@ export function buildScheduleEvent(
   const user_data: MetaUserData = {};
   const em = normalizeEmailForMeta(booking.email);
   if (em) user_data.em = [sha256Hex(em)];
-  const ph = normalizePhoneForMeta(booking.phone);
-  if (ph) user_data.ph = [sha256Hex(ph)];
   if (booking.clientIp) user_data.client_ip_address = booking.clientIp;
   if (booking.userAgent) user_data.client_user_agent = booking.userAgent;
 
@@ -100,11 +76,6 @@ export function buildScheduleEvent(
     user_data,
   };
   if (booking.eventSourceUrl) event.event_source_url = booking.eventSourceUrl;
-  if (booking.serviceModality != null) {
-    event.custom_data = {
-      service_category: safeServiceCategory(booking.serviceModality),
-    };
-  }
   return { ok: true, eventId, event };
 }
 

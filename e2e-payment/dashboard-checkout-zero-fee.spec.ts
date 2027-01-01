@@ -17,7 +17,7 @@ import {
 // Every visit is RELOADED afterwards and its status and balance read back from the database and from the page.
 // Fake Stripe lane only (e2e-payment): nothing here can charge a card or send a message.
 
-async function visit(price: number | null) {
+async function visit(price: number | null, visitStatus: "confirmed" | "completed" = "confirmed") {
   const studio = await seedE2eStudio();
   const { clientId } = await seedE2eDashboardClient(studio, { label: "Zero fee client" });
   const serviceId = await getE2eServiceId(studio.studioId);
@@ -28,7 +28,7 @@ async function visit(price: number | null) {
     [studio.studioId],
   );
   const { appointmentId } = await seedE2eTodayAppointment(studio, {
-    clientId, startsMinutesFromNow: -45, endsMinutesFromNow: -15, withService: true,
+    clientId, startsMinutesFromNow: -45, endsMinutesFromNow: -15, withService: true, status: visitStatus,
   });
   return { studio, appointmentId };
 }
@@ -149,12 +149,8 @@ test.describe("what $0 means at the dashboard till", () => {
 
   for (const entry of ["Dashboard", "Calendar"] as const) {
     test(`completed appointment can waive directly from ${entry} checkout`, async ({ page }) => {
-      const { studio, appointmentId } = await visit(9000);
+      const { studio, appointmentId } = await visit(9000, "completed");
       await loginAsOwner(page, studio);
-      const original = await openCheckout(page, appointmentId);
-      await original.getByRole("button", { name: "Complete appointment", exact: true }).click();
-      await page.getByTestId("quick-checkout-close").click();
-      await expect.poll(() => status(appointmentId)).toBe("completed");
       await page.goto(entry === "Dashboard" ? "/dashboard" : `/calendar/${appointmentId}`);
       const root = entry === "Dashboard" ? page.locator(`#appointment-${appointmentId}`) : page;
       await root.getByRole("button", { name: "Checkout", exact: true }).click();

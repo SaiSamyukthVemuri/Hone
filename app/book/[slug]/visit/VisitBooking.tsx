@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
+import { lostResponse } from "@/lib/actions/action-result";
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { addDays } from "@/lib/booking/tz";
 import type { Slot } from "@/lib/booking/slots";
 import { holdPortalSlotAction, loadPortalVisitWeekAction, type PortalVisitWeekResult } from "@/app/portal/rebook-actions";
 import { StepCard } from "./VisitShell";
+import { PortalPageReload } from "@/app/portal/PortalPageReload";
 import { dueTodayLine } from "@/lib/booking/visit-display";
 
 export type VisitService = { id: string; name: string; durationMinutes: number };
@@ -27,7 +31,9 @@ export function VisitBooking({
   today,
   maxDate,
   timeZoneLabel,
+  pageOwner,
 }: {
+  pageOwner: string;
   slug: string;
   services: VisitService[];
   firstVisit: boolean;
@@ -48,19 +54,19 @@ export function VisitBooking({
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [loading, startLoading] = useTransition();
-  const [holding, startHolding] = useTransition();
+  const [holding, startHolding] = useSubmissionTransition();
 
   useEffect(() => {
     if (!serviceId) return;
     let live = true;
     startLoading(async () => {
-      const r = await loadPortalVisitWeekAction({ serviceId, weekStart });
+      const r = await loadPortalVisitWeekAction({ serviceId, weekStart }).catch((error) => {
+        absorbUnconfirmedResponse(error);
+        return { ok: false, code: "unavailable", error: "We couldn’t load times. Check your connection and try again." } as const;
+      });
       if (!live) return;
       setAvailability({ serviceId, weekStart, result: r });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
+      if (!r.ok) return;
       const first = r.days.find((d) => d.slots.length > 0);
       setDate((current) => (r.days.some((d) => d.date === current && d.slots.length > 0) ? current : first?.date ?? r.days[0]?.date ?? weekStart));
     });
@@ -69,11 +75,20 @@ export function VisitBooking({
     };
   }, [serviceId, weekStart, reload]);
 
+  const hasServices = services.length > 0;
+  const weekDays = useMemo(() => {
+    if (!hasServices) return [];
+    return Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(weekStart, i);
+      return { date, ...dayParts(date) };
+    });
+  }, [hasServices, weekStart]);
+
   const service = services.find((s) => s.id === serviceId) ?? null;
   const result = availability?.serviceId === serviceId && availability.weekStart === weekStart
     ? availability.result
     : null;
-  const days = result?.ok ? result.days : result ? [] : null;
+  const days = result?.ok ? result.days : null;
   const slots = days?.find((d) => d.date === date)?.slots ?? [];
 
   function changeWeek(next: string) {
@@ -89,11 +104,14 @@ export function VisitBooking({
     const fd = new FormData();
     fd.set("serviceId", service.id);
     fd.set("startsAt", picked.start);
+    fd.set("page_owner", pageOwner);
     startHolding(async () => {
-      const r = await holdPortalSlotAction(fd);
+      const r = await holdPortalSlotAction(fd).catch(
+        lostResponse("We couldn’t confirm your reservation. Check your connection and visit details before trying again."),
+      );
       if (!r.ok) {
         setError(r.error);
-        if (r.code === "slot_taken") {
+        if ("code" in r && r.code === "slot_taken") {
           setPicked(null);
           setReload((n) => n + 1);
         }
@@ -103,7 +121,7 @@ export function VisitBooking({
     });
   }
 
-  if (services.length === 0) {
+  if (!hasServices) {
     return (
       <StepCard title={firstVisit ? "First-visit bookings aren't available online" : "No services are available online"}>
         <p className="text-sm text-fg-muted">Please contact the studio to arrange your visit.</p>
@@ -111,8 +129,9 @@ export function VisitBooking({
     );
   }
 
+  const selectedLabel = weekDays.find((day) => day.date === date)?.long ?? dayParts(date).long;
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+    <fieldset disabled={holding} className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
       <StepCard eyebrow="01 · Treatment" title="Service">
         {services.length === 1 || firstVisit ? (
           <div className="flex items-center justify-between border-t border-line pt-4">
@@ -129,6 +148,7 @@ export function VisitBooking({
               value={serviceId}
               onChange={(e) => {
                 setServiceId(e.target.value);
+                setError(null);
                 setPicked(null);
               }}
             >
@@ -149,7 +169,7 @@ export function VisitBooking({
               ‹
             </Button>
             <strong className="text-sm">
-              {dayParts(weekStart).long.split(",")[1]?.trim()} to {dayParts(addDays(weekStart, 6)).long.split(",")[1]?.trim()}
+              {weekDays[0]!.long.split(",")[1]?.trim()} to {weekDays[6]!.long.split(",")[1]?.trim()}
             </strong>
             <Button size="sm" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate || loading} onClick={() => changeWeek(addDays(weekStart, 7))}>
               ›
@@ -158,32 +178,36 @@ export function VisitBooking({
           <span className="text-xs text-fg-muted">{timeZoneLabel}</span>
         </div>
         <div className="grid grid-cols-7 gap-1.5" aria-busy={loading || undefined}>
-          {Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).map((d) => {
-            const has = (days?.find((x) => x.date === d)?.slots.length ?? 0) > 0;
-            const p = dayParts(d);
-            const selected = d === date;
+          {weekDays.map((day) => {
+            const has = (days?.find((x) => x.date === day.date)?.slots.length ?? 0) > 0;
+            const selected = day.date === date;
             return (
               <button
-                key={d}
+                key={day.date}
                 type="button"
                 aria-pressed={selected}
-                aria-label={`${p.long}${has ? "" : ", no times"}`}
+                aria-label={`${day.long}${days && !has ? ", no times" : ""}`}
                 disabled={!has}
                 onClick={() => {
-                  setDate(d);
+                  setDate(day.date);
                   setPicked(null);
                 }}
                 className={buttonClasses({ variant: selected ? "primary" : "secondary", className: "flex-col !px-1 py-2" })}
               >
-                <span className="text-[11px]">{p.weekday}</span>
-                <span className="text-lg font-bold">{p.day}</span>
+                <span className="text-[11px]">{day.weekday}</span>
+                <span className="text-lg font-bold">{day.day}</span>
               </button>
             );
           })}
         </div>
-        <h3 className="text-[15px] font-semibold">{dayParts(date).long}</h3>
-        {days == null || loading ? (
+        <h3 className="text-[15px] font-semibold">{selectedLabel}</h3>
+        {result == null || loading ? (
           <p className="text-sm text-fg-muted" role="status">Loading times…</p>
+        ) : !result.ok ? (
+          <div className="flex flex-col items-start gap-2">
+            <p className="text-sm text-danger-fg" role="alert">{result.error}</p>
+            <Button onClick={() => setReload((n) => n + 1)}>Try again</Button>
+          </div>
         ) : slots.length === 0 ? (
           <p className="text-sm text-fg-muted">No times this day. Try another day or the next week.</p>
         ) : (
@@ -204,7 +228,7 @@ export function VisitBooking({
         <div className="flex flex-col gap-3 border-t border-line pt-4">
           <p className="text-sm text-fg-muted">
             {service ? `${service.durationMinutes} min · ` : ""}
-            {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."}
+            {picked ? `${selectedLabel} · ${picked.startLabel}` : "Choose a time to continue."}
           </p>
           <p className="text-sm font-semibold" aria-live="polite">
             {result?.ok ? result.dueLine : dueTodayLine(null)}
@@ -213,8 +237,9 @@ export function VisitBooking({
             Reserve this time
           </Button>
           <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
+          <PortalPageReload error={error} />
         </div>
       </StepCard>
-    </div>
+    </fieldset>
   );
 }

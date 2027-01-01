@@ -11,12 +11,13 @@ import {
 } from "@/lib/probes";
 import { CHIP_BASE, CHIP_OFF, CHIP_ON } from "@/lib/sessions/charting-input-styles";
 import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { useChartingView } from "@/components/charting-view-context";
 
 const PROBE_ACTION = cx(
   CONTROL_MIN_TOUCH,
   CONTROL_COMPACT_FINE_POINTER,
   TEXT_LINK_FEEDBACK,
-  "px-1 text-xs text-neutral-600 underline dark:text-neutral-400",
+  "min-w-11 px-1 text-xs text-neutral-600 underline pointer-fine:min-w-0 dark:text-neutral-400",
 );
 
 export function ProbePicker({
@@ -28,6 +29,7 @@ export function ProbePicker({
   onChange: (key: string) => void;
   onReselect?: () => void;
 }) {
+  const newView = useChartingView() === "new";
   const selected = findProbeOptionByKey(value);
 
   const [editing, setEditing] = useState(!selected);
@@ -129,10 +131,17 @@ export function ProbePicker({
         </div>
       )}
 
+      {newView && !(brand && material) && (
+        <p data-probe-next="">
+          <span>{brand ? "Size" : "Material and size"}</span>
+          <span>{brand ? "Choose a material first" : "Choose a brand first"}</span>
+        </p>
+      )}
+
       {brand && material && (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
-            Probe
+            {newView ? "Size" : "Probe"}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {options.map((o) => (
@@ -157,7 +166,7 @@ export function ProbePicker({
         <button
           type="button"
           onClick={() => setEditing(false)}
-          className="self-start text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={`self-start ${PROBE_ACTION}`}
         >
           Done
         </button>

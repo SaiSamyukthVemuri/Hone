@@ -35,6 +35,7 @@ const state: {
   providerResult: { ok: boolean; retryable?: boolean; error?: string };
   row: Record<string, unknown> | null;
   allowDirectDml: boolean;
+  onClaim?: () => void;
 } = {
   events: [],
   rpc: [],
@@ -138,6 +139,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       state.events.push(fn === "claim_postcare_send" ? "claim" : "settle");
       state.rpc.push({ fn, args });
       if (fn === "claim_postcare_send") {
+        if (state.onClaim) state.onClaim();
         return state.claim.data !== undefined || state.claim.error !== undefined
           ? state.claim
           : { data: [{ result: "claimed", claimed_at: CLAIM_TOKEN, send_attempts: 1 }], error: null };
@@ -172,6 +174,7 @@ beforeEach(() => {
   state.providerResult = { ok: true };
   state.row = appointmentRow();
   state.allowDirectDml = false;
+  state.onClaim = undefined;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -425,5 +428,17 @@ describe("HON-48 manual postcare: the client email never names the practitioner 
   it("a set display name is still used", async () => {
     await sendPostcareEmailAction(fd());
     expect(state.provider[0].practitionerName).toBe("Prac");
+  });
+});
+
+describe("manual send after a visit change saved just before the claim", () => {
+  it("sends the visit text saved just before the claim", async () => {
+    state.row = { ...appointmentRow(), postcare_override_text: null, postcare_skipped_at: null };
+    state.onClaim = () => {
+      state.row = { ...state.row, postcare_override_text: "Saved just now." };
+    };
+    const res = await sendPostcareEmailAction(fd());
+    expect(res.ok, JSON.stringify(res)).toBe(true);
+    expect(state.provider[0]).toMatchObject({ aftercareText: "Saved just now." });
   });
 });

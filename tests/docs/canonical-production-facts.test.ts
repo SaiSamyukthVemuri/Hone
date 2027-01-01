@@ -1125,6 +1125,34 @@ describe("canonical production docs: the ledger's current block agrees with the 
     expect(DERIVED.invalid_reserved_declarations).toEqual([]);
   });
 
+  // Constraint: Preserve all 40 claims overtaken by 0710 even if a marker and its declaration vanish together.
+  function lostReservationClaims(held: string[], files: string[], unhosted: Set<string>, pending: string[]) {
+    const claims = Array.from({ length: 40 }, (_, i) => String(i + 670).padStart(4, "0"));
+    return claims.filter((v) => {
+      if (held.includes(v) === files.includes(v)) return true;
+      if (held.includes(v)) return !unhosted.has(v) || pending.includes(v);
+      return unhosted.has(v) !== pending.includes(v);
+    });
+  }
+
+  it("keeps every reservation passed by the 0710 apply until its own migration arrives", () => {
+    expect(lostReservationClaims(
+      DERIVED.held_markers_below_hosted ?? [], DERIVED.versions,
+      declaredUnhostedVersions(DERIVED.hosted_out_of_order), DERIVED.pending_migrations,
+    )).toEqual([]);
+  });
+
+  it("rejects simultaneous loss of a held entry and marker even when the version remains unhosted", () => {
+    const claims = Array.from({ length: 40 }, (_, i) => String(i + 670).padStart(4, "0"));
+    const unhosted = new Set(claims);
+    const rest = claims.slice(1);
+    expect(lostReservationClaims(rest, [], unhosted, [])).toEqual(["0670"]);
+    expect(lostReservationClaims(claims, ["0670"], unhosted, ["0670"])).toEqual(["0670"]);
+    expect(lostReservationClaims(rest, ["0670"], unhosted, [])).toEqual(["0670"]);
+    expect(lostReservationClaims(rest, ["0670"], unhosted, ["0670"])).toEqual([]);
+    expect(lostReservationClaims(rest, ["0670"], new Set(rest), [])).toEqual([]);
+  });
+
   // F-OOO-1 / PEER-1264 C1. The shape rule, as a pure function so its negative
   // controls can drive it directly. Pending versions ABOVE the hosted max keep
   // the original contract (exact contiguous suffix ending at the repo max).
@@ -1958,9 +1986,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 64;
+const APPLY_HISTORY_ENTRIES = 65;
 const APPLY_HISTORY_DIGEST =
-  "855ffbfbdf08b85466030156524aed65c1442134d09fca46b5c42962a5e5c3e1";
+  "8e352762476b5feb30cdd50a667c3cfbda6bdd291e7ce198587d31572398db27";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
@@ -3225,7 +3253,8 @@ describe("RULE X — canonical documents agree with each other", () => {
         "branch, so this row and every count derived from it are stale until the record is refreshed, " +
         `or until the merge carries a ${PENDING_RELEASES_DIR}/<PR>.json receipt.`,
     );
-  });
+  // Constraint: time only, the assertion is unchanged. The walk grows with the merges and pays for the classifier when A3 has not run first.
+  }, 30_000);
 
   it(`A7${FRESHNESS_TAG}: receipt-covered merges after the recorded HEAD stay within the batching bound`, async () => {
     // Batching is a deferral, never an exemption. At most MAX_COVERED_MERGES
@@ -3247,7 +3276,7 @@ describe("RULE X — canonical documents agree with each other", () => {
       `the production record is batched past its bound: ${lag.ok ? "" : lag.reason}. Land the batched ` +
         "record PR (narrative, Current Git branch HEAD and runtime pin) before more releases.",
     );
-  });
+  }, 30_000);
 
   it("X4's endpoint is the production GIT HEAD, not the runtime pin — they are different facts", () => {
     // A DOCS-ONLY production merge advances the branch head and leaves the

@@ -114,14 +114,14 @@ describe("the Clients tab and finder reads through the real REST layer", () => {
     expect(r).toMatchObject({ access: "granted", ok: true });
     if (!(r.access === "granted" && r.ok)) return;
     const row = r.directory.rows.find((x) => x.clientId === a.clientId);
-    expect(row).toMatchObject({ visitCount: BULK, paidCents: 0, awaitingCount: BULK });
+    expect(row).toMatchObject({ visitCount: BULK, netCollectedCents: 0, awaitingCount: BULK });
     expect(r.directory.reconciliation.reconciled).toBe(true);
     expect(r.directory.rows.every((x) => x.clientId !== b.clientId)).toBe(true); // another studio's client never appears
   });
   it("the current month holds the recorded cash and reconciles to the studio total", async () => {
     const r = await loadStatementDirectory({ role: "owner" }, studioA(), "cad", currentMonth, NOW, restAs(a.practitionerUserId));
     if (!(r.access === "granted" && r.ok)) throw new Error("expected ok");
-    expect(r.directory.rows.find((x) => x.clientId === a.clientId)).toMatchObject({ paidCents: 4500 });
+    expect(r.directory.rows.find((x) => x.clientId === a.clientId)).toMatchObject({ netCollectedCents: 4500 });
     expect(r.directory.reconciliation).toMatchObject({ clientsSpendCents: 4500, studioCollectedCents: 4500, reconciled: true });
   });
   it("the month window is the studio's local month: an appointment just outside it is not read", async () => {

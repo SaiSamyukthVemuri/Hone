@@ -89,7 +89,7 @@ export async function chartOneBlock(page: Page, clientId: string, appointmentId:
   await page.waitForURL(/sessions\//, { timeout: T });
   // The freshly invited practitioner has no saved view. V11 opens the first block directly.
   await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new", { timeout: T });
-  await expect(page.getByRole("heading", { name: "New treatment area" })).toBeVisible({ timeout: T });
+  await expect(page.getByRole("heading", { name: "New treatment block" })).toBeVisible({ timeout: T });
   // This journey records a manual frequency, a Classic-only control. Switch the open form in place.
   await page.getByTestId("charting-view-toggle").click();
   await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "current", { timeout: T });

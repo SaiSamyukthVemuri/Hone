@@ -4,6 +4,8 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } from "@/lib/booking/free-consult-reschedule-policy";
 import { fetchAppointmentForManageAction } from "./actions";
@@ -32,7 +34,7 @@ export default async function ManageAppointmentPage({
       <section className="px-6 py-20 md:px-12 lg:px-16">
         <div className="mx-auto max-w-[640px] flex flex-col gap-10">
           {result.ok ? (
-            <>
+            <StudioClockProvider clock={studioClockTable(result.summary.studioTimezone)}>
               <div>
                 <h1
                   className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
@@ -99,11 +101,10 @@ export default async function ManageAppointmentPage({
                   !result.summary.freeConsultationWaitlistOnly && (
                   <Link
                     href={`/reschedule/${token}`}
-                    className="px-8 py-4 text-center text-[14px] font-medium uppercase"
+                    className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
                     style={{
                       backgroundColor: "#0A0A0A",
                       color: "#FAFAF7",
-                      letterSpacing: "0.1em",
                     }}
                   >
                     Reschedule appointment
@@ -112,11 +113,10 @@ export default async function ManageAppointmentPage({
                 {result.summary.cancellationEnabled && (
                   <Link
                     href={`/cancel/${token}`}
-                    className="px-8 py-4 text-center text-[14px] font-medium uppercase"
+                    className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
                     style={{
-                      border: "1px solid #0A0A0A",
+                      border: "1px solid #cfd0c8",
                       color: "#0A0A0A",
-                      letterSpacing: "0.1em",
                     }}
                   >
                     Cancel appointment
@@ -128,9 +128,8 @@ export default async function ManageAppointmentPage({
               <div className="pt-2">
                 <Link
                   href={result.summary.portalHref}
-                  className="inline-flex items-center gap-2 text-[13px] font-medium uppercase"
+                  className="inline-flex items-center gap-2 text-[13px] font-medium"
                   style={{
-                    letterSpacing: "0.12em",
                     color: "#0A0A0A",
                     borderBottom: "1px solid #0A0A0A",
                     paddingBottom: "2px",
@@ -140,7 +139,7 @@ export default async function ManageAppointmentPage({
                 </Link>
               </div>
               )}
-            </>
+            </StudioClockProvider>
           ) : result.code === "manage_disabled" ? (
             <UnavailableMessage
               eyebrow="Manage appointment"
@@ -171,8 +170,8 @@ function SummaryRow({
   return (
     <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
       <dt
-        className="flex-none text-[11px] font-medium uppercase sm:w-20"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+        className="flex-none text-[13px] font-medium sm:w-20"
+        style={{ color: "#6B6B6B" }}
       >
         {label}
       </dt>

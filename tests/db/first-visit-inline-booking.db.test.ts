@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, adminTx, closePool } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, enableFrontDesk } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 
 // 0471: a new client books inline. Synthetic studio and clients only.
@@ -127,6 +127,7 @@ describe("owner booking policies", () => {
     const client = retry.client_id;
     expect(client).toBe(first.client_id);
     const rollback = new Error("discard synthetic payment records");
+    await enableFrontDesk(B.studioId);
     await expect(adminTx(async (q) => {
       const studio = B.studioId;
       const account = "acct_" + hash64().slice(0, 16);

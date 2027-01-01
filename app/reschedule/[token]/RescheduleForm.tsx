@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
+import { lostResponse } from "@/lib/actions/action-result";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
+import { todayInTz } from "@/lib/booking/tz";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -46,22 +52,13 @@ type Props = {
   presentedPolicyHash: string | null;
 };
 
-function todayInStudio(tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
-
 function horizonInStudio(
   tz: string,
   months: number,
 ): { min: string; max: string } {
   const safeMonths =
     Number.isInteger(months) && months >= 1 && months <= 12 ? months : 3;
-  const min = todayInStudio(tz);
+  const min = todayInTz(tz);
   const [y, m, d] = min.split("-").map(Number);
   const noon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   noon.setUTCDate(noon.getUTCDate() + safeMonths * 31);
@@ -100,7 +97,8 @@ export function RescheduleForm({
     studioPublicBookingHorizonMonths,
   );
   const [date, setDate] = useState(horizon.min);
-  const [slots, setSlots] = useState<Slot[]>([]);
+  const [slots, setSlots] = useState<Slot[] | null>([]);
+  const [slotsRetry, setSlotsRetry] = useState(0);
   const [picked, setPicked] = useState<Slot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{
@@ -110,22 +108,43 @@ export function RescheduleForm({
     emailStatus: "sent" | "failed" | "disabled";
   } | null>(null);
   const [loadingSlots, startLoading] = useTransition();
-  const [submitting, startSubmitting] = useTransition();
+  const [submitting, startSubmitting] = useSubmissionTransition();
   const [acknowledged, setAcknowledged] = useState(false);
+  const earlyDate = useEarlyAnswer<HTMLInputElement>((box) => setDate(box.value));
   const [findingNext, startFindingNext] = useTransition();
   const [noneInHorizon, setNoneInHorizon] = useState(false);
+  const nextSearchRevision = useRef(0);
+
+  function chooseDay(day: string) {
+    nextSearchRevision.current += 1;
+    setPicked(null);
+    setDate(day);
+  }
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
     setPicked(null);
     setNoneInHorizon(false);
+    if (!date) {
+      setSlots([]);
+      return;
+    }
     startLoading(async () => {
-      const r = await fetchRescheduleSlotsAction({ token, date });
+      let r;
+      try {
+        r = await fetchRescheduleSlotsAction({ token, date });
+      } catch (error) {
+        if (cancelled) return;
+        absorbUnconfirmedResponse(error);
+        setSlots(null);
+        setError("We couldn’t load times. Check your connection and try again.");
+        return;
+      }
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
-        setSlots([]);
+        setSlots(null);
         return;
       }
       setSlots(r.slots);
@@ -133,17 +152,31 @@ export function RescheduleForm({
     return () => {
       cancelled = true;
     };
-  }, [token, date]);
+  }, [token, date, slotsRetry]);
+
+  useEffect(() => {
+    return () => { nextSearchRevision.current += 1; };
+  }, [token]);
 
   function onFindNext() {
+    const revision = ++nextSearchRevision.current;
     setError(null);
     setNoneInHorizon(false);
     const startFrom = addOneDayLocal(date);
     startFindingNext(async () => {
-      const r = await fetchNextAvailableDateForRescheduleAction({
-        token,
-        fromDate: startFrom,
-      });
+      let r;
+      try {
+        r = await fetchNextAvailableDateForRescheduleAction({
+          token,
+          fromDate: startFrom,
+        });
+      } catch (error) {
+        if (revision !== nextSearchRevision.current) return;
+        absorbUnconfirmedResponse(error);
+        setError("We couldn’t check later dates. Check your connection and try again.");
+        return;
+      }
+      if (revision !== nextSearchRevision.current) return;
       if (!r.ok) {
         setError(r.error);
         return;
@@ -164,6 +197,7 @@ export function RescheduleForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     if (!picked) {
       setError("Pick a time first.");
       return;
@@ -185,7 +219,9 @@ export function RescheduleForm({
       }
     }
     startSubmitting(async () => {
-      const r = await rescheduleAppointmentViaTokenAction(fd);
+      const r = await rescheduleAppointmentViaTokenAction(fd).catch(
+        lostResponse("We couldn’t confirm the new time. Check your connection and appointment details before trying again."),
+      );
       if (!r.ok) {
         setError(r.error);
         return;
@@ -219,11 +255,10 @@ export function RescheduleForm({
 
         <a
           href={done.manageUrl}
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+          className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FFFFFF",
-            letterSpacing: "0.1em",
           }}
         >
           Manage new appointment
@@ -232,11 +267,10 @@ export function RescheduleForm({
         {done.portalUrl ? (
           <a
             href={done.portalUrl}
-            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
             style={{
-              border: "1px solid #0A0A0A",
+              border: "1px solid #cfd0c8",
               color: "#0A0A0A",
-              letterSpacing: "0.1em",
             }}
           >
             View my appointments
@@ -248,33 +282,42 @@ export function RescheduleForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
+      <fieldset disabled={submitting} className="contents">
       <label className="flex flex-col gap-2">
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Pick a new date
         </span>
         <input
+          ref={earlyDate}
           type="date"
           value={date}
           min={horizon.min}
           max={horizon.max}
-          onChange={(e) => setDate(e.target.value)}
-          className="w-full max-w-[16rem] bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+          onChange={(e) => chooseDay(e.target.value)}
+          className="min-h-12 w-full max-w-[16rem] rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
         />
       </label>
 
       <div className="flex flex-col gap-3">
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           {`Available times for ${formatLocalDate(date)}`}
         </span>
         {loadingSlots ? (
           <p className="text-sm text-[#6B6B6B]">Loading slots…</p>
+        ) : slots === null ? (
+          <button
+            type="button"
+            onClick={() => setSlotsRetry((revision) => revision + 1)}
+            className="min-h-11 self-start rounded-full border border-[#cfd0c8] px-4 py-1.5 text-sm font-medium"
+          >
+            Retry times
+          </button>
         ) : slots.length === 0 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-[#6B6B6B]">
@@ -290,13 +333,12 @@ export function RescheduleForm({
                 <button
                   type="button"
                   onClick={onFindNext}
-                  disabled={findingNext}
-                  className="px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
+                  disabled={!date || findingNext}
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium disabled:opacity-50"
                   style={{
-                    border: "1px solid #0A0A0A",
+                    border: "1px solid #cfd0c8",
                     backgroundColor: "transparent",
                     color: "#0A0A0A",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   {findingNext ? "Finding…" : "Next available"}
@@ -328,12 +370,14 @@ export function RescheduleForm({
       </div>
 
       {requiresAcknowledgement && (
+        <OnlyOnceStarted>
         <label
           className="flex items-start gap-3 text-[14px] leading-[1.5]"
           style={{ color: "#0A0A0A" }}
         >
           <input
             type="checkbox"
+            autoComplete="off"
             checked={acknowledged}
             onChange={(e) => setAcknowledged(e.target.checked)}
             className="mt-1 h-4 w-4 flex-none"
@@ -343,9 +387,10 @@ export function RescheduleForm({
             policies.
           </span>
         </label>
+        </OnlyOnceStarted>
       )}
 
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
       <div className="flex items-center gap-3">
         <button
@@ -373,6 +418,7 @@ export function RescheduleForm({
       <p className="text-sm text-neutral-600">
         Your current appointment stays booked until the new time is confirmed.
       </p>
+      </fieldset>
     </form>
   );
 }

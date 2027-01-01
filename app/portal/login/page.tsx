@@ -49,12 +49,12 @@ export default async function PortalLoginPage({
       }}
       className="min-h-screen font-[var(--font-inter)]"
     >
-      <section className="px-6 py-20 md:px-12 lg:px-16">
-        <div className="mx-auto max-w-[520px] flex flex-col gap-10">
+      <section className="px-6 py-10 md:px-12 md:py-20 lg:px-16">
+        <div className="mx-auto max-w-[520px] flex flex-col gap-8">
           <div>
             <EyebrowCaption>Client portal</EyebrowCaption>
             <h1
-              className="font-[var(--font-fraunces)] mt-8 text-[36px] font-bold leading-tight md:text-[44px]"
+              className="font-[var(--font-fraunces)] mt-5 text-[30px] md:mt-8 md:text-[44px] font-bold leading-tight"
               style={{ letterSpacing: "-0.025em" }}
             >
               {heading}

@@ -140,6 +140,18 @@ function dateFailure(rows: ReturnType<typeof parseImportText>["rows"]): ImportFa
     : null;
 }
 
+function sourceIdentityFailure(groups: PlannedGroup[]): ImportFailure | null {
+  const conflict = groups.find(({ group }) => group.warnings.length > 0);
+  if (!conflict) return null;
+  const { rows } = conflict.group;
+  const numbers = rows.slice(0, 8).map((row) => row.rowNumber).join(", ");
+  const more = rows.length > 8 ? ` and ${rows.length - 8} more` : "";
+  return {
+    ok: false,
+    error: `Data rows ${numbers}${more} share contact details but have different names or birth dates. Check who each visit belongs to. If they are different people, keep both in the file. Choose a person who is not yet in Hone, clear every shared email and phone on all of their rows, and make their other details the same on each row. Then preview again. Nothing was imported.`,
+  };
+}
+
 export async function previewImportAction(text: string): Promise<PreviewResult> {
   const gate = await ownerContext();
   if ("error" in gate) return { ok: false, error: gate.error };
@@ -155,6 +167,8 @@ export async function previewImportAction(text: string): Promise<PreviewResult> 
   if (invalidDates) return invalidDates;
   const existing = await loadExistingClients(gate.ctx.studioId);
   const plan = buildImportPlan(parsed, existing);
+  const conflict = sourceIdentityFailure(plan.groups);
+  if (conflict) return conflict;
   return { ok: true, preview: toPreview(plan) };
 }
 
@@ -194,6 +208,8 @@ export async function confirmImportAction(
   const supabase = await createClient();
   const existing = await loadExistingClients(ctx.studioId);
   const plan = buildImportPlan(parsed, existing);
+  const conflict = sourceIdentityFailure(plan.groups);
+  if (conflict) return conflict;
 
   const toCreate = plan.groups.filter((g) => g.action !== "skip_duplicate");
   const duplicatesSkipped = plan.duplicateGroups;

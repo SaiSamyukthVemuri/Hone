@@ -40,7 +40,7 @@ export async function loadQuickbooksExport(
   if (!appts.ok) return appts.reason === "too_many_appointments" ? { access: "granted", ok: false, reason: "too_many_appointments" } : failed;
   if (appts.rows.length === 0) return { access: "granted", ok: true, range, currency: studioCurrency, rows: [] };
 
-  const money = await readMoneyForAppointments(supabase, studio.id, appts.rows.map((a) => a.id), { references: true });
+  const money = await readMoneyForAppointments(supabase, studio.id, appts.rows.map((a) => a.id), { references: true, platformFees: true });
   if (!money.ok) return failed;
   const statement = buildStatement({
     studioCurrency,

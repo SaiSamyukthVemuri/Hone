@@ -70,6 +70,7 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
   getCardAuthorizationStatus: vi.fn(),
 }));
 import { confirmCardPersistedAction } from "@/app/portal/payment-method-actions";
+import { portalPageOwner } from "@/lib/portal/page-owner";
 const STUDIO = "studio-1";
 const CLIENT_A = "client-a";
 const CLIENT_B = "client-b";
@@ -128,7 +129,8 @@ beforeEach(() => {
   signInAs(CLIENT_A);
 });
 async function confirm(setupIntentId = SETI) {
-  return confirmCardPersistedAction(setupIntentId);
+  const session = await getCurrentPortalSession();
+  return confirmCardPersistedAction(setupIntentId, session ? portalPageOwner(session) : "none");
 }
 describe("CASE A — the rightful client sees their own terminal rejection", () => {
   it("returns rejected when the customer on the event resolves to this client", async () => {
@@ -243,7 +245,7 @@ describe("session and input handling", () => {
     expect(createAdminClient).not.toHaveBeenCalled();
   });
   it("a non-SetupIntent id is refused before any query", async () => {
-    const res = await confirmCardPersistedAction("cus_not_a_setup_intent");
+    const res = await confirm("cus_not_a_setup_intent");
     expect((res as { ok: boolean }).ok).toBe(false);
     expect(createAdminClient).not.toHaveBeenCalled();
   });

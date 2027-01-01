@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useState, useRef, type MouseEvent, type ReactNode } from "react";
+import { ContentSwap } from "@/components/motion/content-swap";
 import styles from "./portal-home.module.css";
 
 const VIEWS = ["overview", "appointments", "care", "records", "payments", "profile", "notifications", "booking"] as const;
@@ -40,6 +41,7 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
   const [view, setView] = useState(initial);
   const [visited, setVisited] = useState<Set<View>>(() => new Set([initial]));
   const target = useRef<string | null>(null);
+  const nav = useRef<HTMLElement>(null);
   const [navigation, setNavigation] = useState(0);
 
   useEffect(() => {
@@ -78,6 +80,14 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
     }
   }, [view, navigation]);
 
+  useLayoutEffect(() => {
+    const strip = nav.current;
+    const current = strip?.querySelector("[aria-current]")?.getBoundingClientRect();
+    if (!strip || !current) return;
+    const box = strip.getBoundingClientRect();
+    strip.scrollLeft += current.left + current.width / 2 - box.left - box.width / 2;
+  }, [view]);
+
   function navigate(event: MouseEvent<HTMLElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-portal-nav]") : null;
@@ -109,7 +119,7 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
         <div className={styles.layout}>
           <aside className={styles.side}>
             <span className={styles.eyebrow}>My account</span>
-            <nav aria-label="Client portal" className={styles.nav}>
+            <nav ref={nav} aria-label="Client portal" className={styles.nav}>
               {VIEWS.map(key => key !== "booking" && panels[key] && (
                 <a key={key} data-portal-nav href={key === "overview" ? "/portal" : `/portal?view=${key}`} aria-current={key === view ? "page" : undefined}>
                   <Icon name={key} />{panels[key].label}
@@ -122,12 +132,12 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
           {VIEWS.map(key => {
             const panel = panels[key];
             if (!panel || (key !== view && (!visited.has(key) || (key === "appointments" || key === "overview" || key === "care")))) return null;
-            return <div id={`view-${key}`} key={key} hidden={key !== view} tabIndex={-1} aria-label={panel.label}>
+            return <ContentSwap reveal swapKey={key === view ? "shown" : "hidden"} id={`view-${key}`} key={key} hidden={key !== view} tabIndex={-1} aria-label={panel.label}>
               <div className={styles.pageHead}>
                 <h2>{key === "overview" ? "Your visits" : panel.label}</h2>
                 {key === "overview" && <p>Everything you need before and after your appointment.</p>}
               </div>
-              {panel.body}</div>;
+              {panel.body}</ContentSwap>;
           })}
         </div>
       </div>

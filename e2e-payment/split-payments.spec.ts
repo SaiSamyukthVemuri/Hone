@@ -1,6 +1,6 @@
-import { test, expect, type Page, type Route, type Locator } from "@playwright/test";
+import { test as base, expect, type Page, type Request, type Route, type Locator } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
-import { seedEligiblePaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
+import { seedEligiblePaymentWithLogin, cleanupSplitPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, callsForAccount, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout } from "./helpers/checkout-flow";
 
@@ -23,6 +23,17 @@ async function shot(page: Page, testInfo: TestInfo, name: string) {
   if (dir) { mkdirSync(dir, { recursive: true }); writeFileSync(path.join(dir, `${name}.png`), body); }
 }
 
+const test = base.extend<{ secondPage: Page }>({
+  secondPage: async ({ browser, baseURL }, runTest) => {
+    const other = await browser.newContext({ baseURL, viewport: { width: 1080, height: 810 } });
+    try {
+      await runTest(await other.newPage());
+    } finally {
+      await other.close();
+    }
+  },
+});
+
 const DEV = "$"; // money prefix in copy
 const money = (c: number) => `${DEV}${(c / 100).toFixed(2)} CAD`;
 
@@ -43,9 +54,7 @@ test.beforeEach(async () => {
   await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('split_payments', $1) on conflict do nothing`, [seed.studioId]);
 });
 test.afterEach(async () => {
-  await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = $1`, [seed.studioId]).catch(() => undefined);
-  await cleanupPaymentScenario(seed.studioId).catch(() => undefined);
-  cleanupFakeStripeLedger();
+  try { await cleanupSplitPaymentScenario(seed.studioId); } finally { cleanupFakeStripeLedger(); }
 });
 test.afterAll(async () => { await closePool(); });
 
@@ -88,7 +97,7 @@ async function loseResponses(page: Page, passFirst: number) {
   return async () => { await page.unroute("**/dashboard**", handler); };
 }
 
-test("the $225 example: lost response after Stripe accepts, then cash once, transfer reserved, both click orders, void, one $75 charge", async ({ page, browser }, testInfo) => {
+test("the $225 example: lost response after Stripe accepts, then cash once, transfer reserved, both click orders, void, one $75 charge", async ({ page, secondPage: page2 }, testInfo) => {
   let panel = await openSplit(page);
 
   // ---- $100 by card; Stripe accepts but the browser never hears.
@@ -133,8 +142,7 @@ test("the $225 example: lost response after Stripe accepts, then cash once, tran
   expect((await externals()).filter((e) => e.method === "paid_cash")).toHaveLength(1);
 
   // ---- A stale second tab opened BEFORE the transfer is recorded (it still offers the $75 card).
-  const stale = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 1080, height: 810 } });
-  const page2 = await stale.newPage();
+  await loginAsOwner(page2, seed);
   await page2.goto("/dashboard");
   const modal2 = await openCheckout(page2);
   const panel2 = modal2.getByTestId("split-visit-payments");
@@ -173,7 +181,6 @@ test("the $225 example: lost response after Stripe accepts, then cash once, tran
   expect(pis()).toHaveLength(2); // $100 and $75: no duplicate anywhere
   await expect.poll(receipts, { timeout: 30_000 }).toBe(2); // one receipt per card payment
   expect(callsForAccount(seed.connectedAccountId).filter((c) => c.replay)).toHaveLength(0);
-  await stale.close();
 });
 
 test("a transfer confirmed settles the bill and nothing is charged", async ({ page }) => {
@@ -282,7 +289,7 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   expect((await refunds()).map((r) => [r.amount_cents, r.status])).toEqual([[4000, "succeeded"]]);
 });
 
-test("click order 2: a transfer and a card for the same $75 submitted at the same moment never both hold it", async ({ page, browser }) => {
+async function twoTabsWith75Left(page: Page, pageB: Page) {
   const panel = await openSplit(page);
   await amount(panel, "150.00");
   await panel.getByRole("button", { name: `Charge card ${money(15000)}`, exact: true }).click();
@@ -293,30 +300,141 @@ test("click order 2: a transfer and a card for the same $75 submitted at the sam
   const panelA = modalA.getByTestId("split-visit-payments");
   await expect(panelA.getByTestId("split-collectable")).toHaveText(money(7500));
 
-  const other = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 1080, height: 810 } });
-  const pageB = await other.newPage();
+  await loginAsOwner(pageB, seed);
   await pageB.goto("/dashboard");
   const panelB = (await openCheckout(pageB)).getByTestId("split-visit-payments");
   await expect(panelB.getByTestId("split-collectable")).toHaveText(money(7500));
+  return { panelA, panelB };
+}
 
+/** Pause just this visit's $75 submission. Read the answer on that same request, even if another dashboard action finishes first. */
+async function holdPaymentSubmission(page: Page, method: "card" | "paid_e_transfer") {
+  let target: Request | undefined;
+  const gate = Promise.withResolvers<boolean>();
+  const handler = async (route: Route) => {
+    const req = route.request();
+    if (target || req.method() !== "POST" || !req.headers()["next-action"]) return route.continue();
+    const body = req.postData() ?? "";
+    const fields = [seed.appointmentId, "appointment_id", "amount_dollars", "75.00", "submission_id",
+      method === "card" ? "expected_currency" : "paid_e_transfer"];
+    if (!fields.every((field) => body.includes(field))) return route.continue();
+    target = req;
+    if (await gate.promise) await route.continue();
+    else await route.abort();
+  };
+  await page.route("**/dashboard**", handler);
+  const submitted = expect.poll(() => !!target, { timeout: 30_000 }).toBe(true);
+  const answered = submitted.then(async () => {
+    const response = await target?.response();
+    if (!response) throw new Error("Missing response to payment submission");
+    return response;
+  });
+  // A click can fail before the test starts awaiting the answer.
+  void answered.catch(() => undefined);
+  return {
+    submitted, answered, release: () => gate.resolve(true),
+    cancel: async () => { gate.resolve(false); await page.unroute("**/dashboard**", handler); },
+  };
+}
+
+const stillOwedInReality = async () => Number((await adminQuery(`select outstanding_cents from public.visit_payment_position($1, $2)`, [seed.studioId, seed.appointmentId])).rows[0].outstanding_cents);
+const RESERVED = /reserved for a pending transfer/;
+
+test("click order 2: a card for the last $75, sent from a second tab, is refused before Stripe once a transfer holds the $75", async ({ page, secondPage: pageB }) => {
+  const { panelA, panelB } = await twoTabsWith75Left(page, pageB);
   await pick(panelA, "E-transfer");
   await amount(panelA, "75.00");
   await pick(panelB, "Card");
   await amount(panelB, "75.00");
   const piBefore = pis().length;
-  await Promise.all([
-    panelA.getByRole("button", { name: `Record transfer ${money(7500)}`, exact: true }).click(),
-    panelB.getByRole("button", { name: `Charge card ${money(7500)}`, exact: true }).click(),
-  ]);
-  await expect.poll(async () => (await externals()).length + (await attempts()).length, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
-  await page.waitForTimeout(3000);
-  const pending = (await externals()).filter((e) => e.state === "pending_confirmation");
-  const liveCards = (await attempts()).filter((a) => a.status !== "failed");
-  // Whoever the database let in first holds the $75; the other is refused. Never both: $150 + $75 + $75 would be $300 against a $225 bill.
-  const holders = pending.length + (liveCards.length - 1);
-  expect(holders).toBe(1);
-  if (pending.length === 1) expect(pis()).toHaveLength(piBefore); // the transfer won: ZERO new Stripe attempts for the reserved amount
-  await other.close();
+  const card = await holdPaymentSubmission(pageB, "card");
+  try {
+    await panelB.getByRole("button", { name: `Charge card ${money(7500)}`, exact: true }).click();
+    await card.submitted;
+    await panelA.getByRole("button", { name: `Record transfer ${money(7500)}`, exact: true }).click();
+    await expect(panelA.getByTestId("split-pending-transfer")).toBeVisible({ timeout: 30_000 });
+    card.release();
+    expect((await card.answered).status()).toBe(200);
+    await expect(panelB.getByTestId("split-note")).toContainText(RESERVED, { timeout: 30_000 });
+    expect(await externals()).toEqual([{ method: "paid_e_transfer", amount_cents: 7500, state: "pending_confirmation" }]);
+    expect((await attempts()).map((a) => [a.amount_cents, a.status])).toEqual([[15000, "succeeded"]]);
+    expect(pis()).toHaveLength(piBefore);
+    expect(await stillOwedInReality()).toBe(0);
+  } finally {
+    await card.cancel();
+  }
+});
+
+test("two transfers for the same $75 submitted at the same moment: both are answered, one is recorded, the other is refused", async ({ page, secondPage: pageB }) => {
+  const { panelA, panelB } = await twoTabsWith75Left(page, pageB);
+  for (const panel of [panelA, panelB]) { await pick(panel, "E-transfer"); await amount(panel, "75.00"); }
+  const piBefore = pis().length;
+  const first = await holdPaymentSubmission(page, "paid_e_transfer");
+  const held = [first];
+  try {
+    held.push(await holdPaymentSubmission(pageB, "paid_e_transfer"));
+    await Promise.all([panelA, panelB].map((panel) => panel.getByRole("button", { name: `Record transfer ${money(7500)}`, exact: true }).click()));
+    await Promise.all(held.map((h) => h.submitted));
+    expect(await externals()).toEqual([]);
+    for (const h of held) h.release();
+    for (const h of held) expect((await h.answered).status()).toBe(200);
+    const notes = await Promise.all([panelA, panelB].map(async (panel) => {
+      const note = panel.getByTestId("split-note");
+      await expect(note).toContainText(/Payment recorded\.|reserved for a pending transfer/, { timeout: 30_000 });
+      return note.innerText();
+    }));
+    expect(notes.filter((note) => RESERVED.test(note))).toHaveLength(1);
+    expect(notes.filter((note) => note === "Payment recorded.")).toHaveLength(1);
+    expect(await externals()).toEqual([{ method: "paid_e_transfer", amount_cents: 7500, state: "pending_confirmation" }]);
+    expect((await attempts()).map((a) => [a.amount_cents, a.status])).toEqual([[15000, "succeeded"]]);
+    expect(pis()).toHaveLength(piBefore);
+    expect(await stillOwedInReality()).toBe(0);
+  } finally {
+    await Promise.all(held.map((h) => h.cancel()));
+  }
+});
+
+test("a transfer and a card submitted together for the same $75 leave only one real reservation", async ({ page, secondPage: pageB }) => {
+  const { panelA, panelB } = await twoTabsWith75Left(page, pageB);
+  await pick(panelA, "E-transfer");
+  await amount(panelA, "75.00");
+  await pick(panelB, "Card");
+  await amount(panelB, "75.00");
+  const piBefore = pis().length;
+  const transfer = await holdPaymentSubmission(page, "paid_e_transfer");
+  const held = [transfer];
+  try {
+    const card = await holdPaymentSubmission(pageB, "card");
+    held.push(card);
+    await Promise.all([
+      panelA.getByRole("button", { name: `Record transfer ${money(7500)}`, exact: true }).click(),
+      panelB.getByRole("button", { name: `Charge card ${money(7500)}`, exact: true }).click(),
+    ]);
+    await Promise.all([transfer.submitted, card.submitted]);
+    expect(await externals()).toEqual([]);
+    expect(await stillOwedInReality()).toBe(7500);
+    for (const h of held) h.release();
+    for (const h of held) expect((await h.answered).status()).toBe(200);
+    await expect(panelA.getByTestId("split-note")).toHaveText("Payment recorded.", { timeout: 30_000 });
+    const answer = panelB.getByTestId("split-note");
+    await expect(answer).toContainText(/Card payment received\.|reserved for a pending transfer/, { timeout: 30_000 });
+    // The fake lane creates only TEST cards. If that submitted first, it cannot displace
+    // real money. The two PostgreSQL contention tests cover both live-mode orderings.
+    const rejected = RESERVED.test(await answer.innerText());
+    const cards = await adminQuery(
+      `select amount_cents, status, stripe_livemode from public.payment_charge_attempts
+       where appointment_id = $1 and charge_reason = 'session_payment' order by created_at`, [seed.appointmentId],
+    );
+    expect(cards.rows).toEqual([
+      { amount_cents: 15000, status: "succeeded", stripe_livemode: true },
+      ...(rejected ? [] : [{ amount_cents: 7500, status: "succeeded", stripe_livemode: false }]),
+    ]);
+    expect(pis()).toHaveLength(piBefore + (rejected ? 0 : 1));
+    expect(await externals()).toEqual([{ method: "paid_e_transfer", amount_cents: 7500, state: "pending_confirmation" }]);
+    expect(await stillOwedInReality()).toBe(0);
+  } finally {
+    await Promise.all(held.map((h) => h.cancel()));
+  }
 });
 
 // HON-206 slice 2: a $225 card charge refunded in full, then a new $60 charge on the same visit. The new charge is a NEW attempt on the bill; the

@@ -9,8 +9,6 @@ const ALLOWED = new Set([
   "tests/app/charting-view-actions.test.ts",
   "tests/app/sessions/charting-view-page-wiring.test.ts",
   "tests/lib/charting/page-view.test.ts",
-  "lib/machines/xcell-registration-gate.ts",
-  "tests/lib/machines/xcell-registration-gate.test.ts",
   "tests/app/machines/machine-setup-actions.test.ts",
 ]);
 const IMPORTERS = new Set([
@@ -40,6 +38,7 @@ const TESTS_MAY_NAME_IT = new Set([
   "playwright.charting.config.ts",
   "playwright.charting-payment.config.ts",
   "tests/ci/charting-device-config.test.ts",
+  "tests/db/studio-general-availability.db.test.ts",
 ]);
 function namedOutsideTheAllowedFiles(files: string[]): string[] {
   return files.filter((f) => !ALLOWED.has(f) && !TESTS_MAY_NAME_IT.has(f));
@@ -90,6 +89,7 @@ describe("the charting view preference is display only", () => {
       "tests/lib/charting/view-preference-display-only.test.ts",
       "tests/app/sessions/charting-view-page-wiring.test.ts",
       "tests/app/clients/sessions/records-wave-consumers.test.ts",
+      "tests/app/clients/sessions/chart-cautions-first.test.ts",
     ]);
     expect(out.split("\n").filter(Boolean).filter((f) => !allowed.has(f))).toEqual([]);
   });

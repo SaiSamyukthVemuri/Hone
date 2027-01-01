@@ -1,8 +1,7 @@
 import type { MachineDb, MachineOutcome } from "./machine-queries";
 import type { StudioDevice } from "./selection";
+import { UNSPECIFIED_MACHINE_LABEL } from "./legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
-
-export const UNSPECIFIED_MACHINE_LABEL = "Machine not specified";
 
 export const UNSPECIFIED_DEVICE_ID = "unspecified:xcell-pur";
 

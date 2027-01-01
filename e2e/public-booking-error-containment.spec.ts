@@ -147,7 +147,7 @@ test.describe("public booking error containment", () => {
   test("a Server Action whose connection drops is contained, reported once, and recovers", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const injected = await breakFirstServerAction(page, "drop-connection");
 
     await page.goto(`/book/${seed.slug}`);
@@ -166,7 +166,7 @@ test.describe("public booking error containment", () => {
   test("a stale Server Action id after a deploy lands in the same boundary, raises nothing server-side, and recovers", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const injected = await breakFirstServerAction(page, "unrecognised-id");
 
     await page.goto(`/book/${seed.slug}`);
@@ -196,5 +196,40 @@ test.describe("public booking error containment", () => {
     );
 
     await expectTryAgainRecovers(page, seed.studioName);
+  });
+
+  test("a dropped week lookup keeps entered details and retries the selected dates", async ({
+    page,
+  }) => {
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
+    await page.goto(`/book/${seed.slug}`);
+    await chooseNewClient(page);
+    const week = page.getByRole("group", { name: "Week availability" });
+    await expect(week).toBeVisible();
+    const email = page.locator('form input[type="email"]');
+    const date = page.locator('form input[type="date"]');
+    const originalDate = await date.inputValue();
+    const next = new Date(`${originalDate}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 7);
+    const requestedDate = next.toISOString().slice(0, 10);
+    const address = "returning-week@example.test";
+    await email.fill(address);
+
+    const injected = await breakFirstServerAction(page, "drop-connection");
+    await week.getByRole("button", { name: "Next week" }).click();
+    const interrupted = page.getByTestId("slots-load-failed");
+    await expect(interrupted).toBeVisible();
+    expect(injected().broken).toBe(1);
+    await expect(boundary(page)).toHaveCount(0);
+    await expect(week).toHaveCount(0);
+    await expect(email).toHaveValue(address);
+    await expect(date).toHaveValue(requestedDate);
+
+    await interrupted.getByRole("button", { name: "Try again" }).click();
+    await expect(week).toBeVisible();
+    await expect(interrupted).toHaveCount(0);
+    await expect(boundary(page)).toHaveCount(0);
+    await expect(date).toHaveValue(requestedDate);
+    await expect(email).toHaveValue(address);
   });
 });

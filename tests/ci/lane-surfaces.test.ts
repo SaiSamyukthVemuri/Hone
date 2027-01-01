@@ -152,6 +152,7 @@ describe("webkit_surface: what renders the quick-checkout modal and action start
     for (const f of WEBKIT_PAYMENT_SEEDS) expect(c(f).webkit_surface, f).toBe(true);
   });
   it("an unrelated component is not in it", () => {
-    expect(c("components/ui/button.tsx").webkit_surface).toBe(false);
+    expect(c("components/ui/button.tsx").webkit_surface, "checkout is built with the shared button").toBe(true);
+    expect(c("components/ui/metric-tile.tsx").webkit_surface).toBe(false);
   });
 });

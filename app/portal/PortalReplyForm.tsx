@@ -1,6 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { lostResponse } from "@/lib/actions/action-result";
+import { SuccessCheck } from "@/components/ui/success-check";
+import { useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { createPortalMessageReplyAction } from "./portal-message-actions";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
@@ -18,13 +22,15 @@ export function PortalReplyForm({
   replyCount: number;
 }) {
   const [body, setBody] = useState("");
+  const earlyBody = useEarlyAnswer<HTMLTextAreaElement>((box) => setBody(box.value));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSubmissionTransition();
   const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(replyCount, pending);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return;
     setError(null);
     setSuccess(null);
     const trimmed = body.trim();
@@ -40,7 +46,9 @@ export function PortalReplyForm({
     fd.set("message_id", messageId);
     fd.set("body", trimmed);
     startTransition(async () => {
-      const r = await createPortalMessageReplyAction(fd);
+      const r = await createPortalMessageReplyAction(fd).catch(
+        lostResponse("We couldn’t confirm your reply was sent. Check your connection and messages before sending again."),
+      );
       if (!r.ok) {
         setError(r.error);
         return;
@@ -59,20 +67,21 @@ export function PortalReplyForm({
     >
       <label className="flex flex-col gap-1.5">
         <span
-          className="text-[11px] font-medium uppercase"
-          style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Reply to {studioName}
         </span>
         <textarea
+          ref={earlyBody}
+          readOnly={pending}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           rows={4}
           maxLength={REPLY_BODY_MAX}
           placeholder="Type your reply"
           aria-label={`Reply to ${studioName}`}
-          className="w-full bg-transparent px-3 py-2 text-[14px] outline-none"
-          style={{ border: "1px solid #E5E2D9", backgroundColor: "#FFFFFF" }}
+          className="w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-3 text-[15px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
         />
         <span
           className="text-[11px] tabular-nums"
@@ -100,10 +109,11 @@ export function PortalReplyForm({
       )}
       {success && (
         <p
-          className="text-[13px]"
+          className="flex items-center gap-2 text-[13px]"
           style={{ color: "#0A0A0A" }}
           role="status"
         >
+          <SuccessCheck size="sm" className="text-success-fg" />
           {pageUpdateStale ? "Reply sent. Reload the page to see it in the conversation." : success}
         </p>
       )}
@@ -111,11 +121,10 @@ export function PortalReplyForm({
       <button
         type="submit"
         disabled={pending || body.trim().length === 0}
-        className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+        className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
         style={{
           backgroundColor: "#0A0A0A",
           color: "#FAFAF7",
-          letterSpacing: "0.1em",
         }}
       >
         {pending ? "Sending..." : "Send reply"}

@@ -1,8 +1,5 @@
 import Link from "next/link";
-import {
-  getClientsForStudio,
-  requirePractitionerWithStudio,
-} from "@/lib/supabase/queries";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import {
   EMPTY_AUDIT_HISTORY,
   getAuditEventsByRecord,
@@ -25,7 +22,7 @@ import {
   supplyExpiryPrintMarker,
 } from "@/lib/record-keeping/expiry";
 import { todayInTz } from "@/lib/booking/tz";
-import type { RecordKeepingAuditEvent } from "@/lib/types/database";
+import type { Client, RecordKeepingAuditEvent } from "@/lib/types/database";
 import { PrintButton } from "./print-button";
 import { createClient } from "@/lib/supabase/server";
 import { clinicalPacketName } from "@/lib/clients/identity";
@@ -145,12 +142,19 @@ export default async function RecordKeepingPrintPage({
     procedureFilter.to ? `&to=${procedureFilter.to}` : "",
   ].join("");
   const loaded = await recoverRecordsRead("records_print", section, async () => {
-    const filteredClient =
-      section === "procedures" && procedureFilter.clientId
-        ? ((await getClientsForStudio(studio.id)).find(
-            (c) => c.id === procedureFilter.clientId,
-          ) ?? null)
-        : null;
+    let filteredClient: Pick<Client, "id" | "name"> | null = null;
+    if (section === "procedures" && procedureFilter.clientId) {
+      const supabase = await createClient();
+      const { data, error } = await supabase
+        .from("clients")
+        .select("id, name")
+        .eq("studio_id", studio.id)
+        .eq("id", procedureFilter.clientId)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (error) throw new Error("Failed to load client for procedure printout");
+      if (data?.id === procedureFilter.clientId) filteredClient = data;
+    }
     let body: React.ReactNode;
     switch (section) {
       case "sterile":
@@ -476,24 +480,17 @@ async function ProceduresPrint({
     fromUtc,
     toUtcExclusive,
   });
-  const audit = includeHistory
-    ? await getProcedureAuditEvents(
-        studioId,
-        records.map((r) => r.sessionId),
-      )
-    : EMPTY_AUDIT_HISTORY;
-  const identities = await readPrintIdentities(await createClient(), records.map((r) => r.clientId));
+  const supabase = await createClient();
+  const sessionIds = records.map((r) => r.sessionId);
+  const [audit, identities, photoCounts] = await Promise.all([
+    includeHistory ? getProcedureAuditEvents(studioId, sessionIds) : EMPTY_AUDIT_HISTORY,
+    readPrintIdentities(supabase, records.map((r) => r.clientId)),
+    filter.clientId ? loadLinkedPhotoCounts(studioId, filter.clientId, sessionIds) : null,
+  ]);
   const printedName = (r: { clientId: string; clientName: string }) => {
     const id = identities.byClient.get(r.clientId);
     return clinicalPacketName({ name: r.clientName, preferred_name: id?.preferred_name, legal_name: id?.legal_name });
   };
-  const photoCounts = filter.clientId
-    ? await loadLinkedPhotoCounts(
-        studioId,
-        filter.clientId,
-        records.map((r) => r.sessionId),
-      )
-    : null;
   if (records.length === 0)
     return (
       <p className="text-sm">

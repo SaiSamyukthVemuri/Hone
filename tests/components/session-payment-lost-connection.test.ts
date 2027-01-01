@@ -2,6 +2,7 @@
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pressGuardRest } from "./helpers/press-guard";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import type { SessionPaymentEligibility, SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -67,7 +68,7 @@ describe("a payment action whose answer never reaches the page", () => {
     const executeAction = vi.fn(lostConnection);
     await show(attempt("ready", 12000), { executeAction });
     await click(/^Run charge$/);
-    await act(async () => { vi.advanceTimersByTime(600); });
+    await act(async () => { vi.advanceTimersByTime(750); });
     await click(/^Confirm card charge/);
     expect(executeAction).toHaveBeenCalledTimes(1);
     expect(uncaught).toEqual([]);
@@ -79,6 +80,7 @@ describe("a payment action whose answer never reaches the page", () => {
     const refundAction = vi.fn(lostConnection);
     await show(attempt("succeeded", 12000), { refundAction });
     await click(/^Refund charge$/);
+    await pressGuardRest();
     await click(/^Confirm: refund charge/);
     expect(refundAction).toHaveBeenCalledTimes(1);
     expect(uncaught).toEqual([]);
@@ -90,6 +92,7 @@ describe("a payment action whose answer never reaches the page", () => {
     const refundAction = vi.fn(() => Promise.reject(new Error("boom")));
     await show(attempt("succeeded", 12000), { refundAction });
     await click(/^Refund charge$/);
+    await pressGuardRest();
     await click(/^Confirm: refund charge/);
     expect(uncaught.map(e => (e as Error).message)).toEqual(["boom"]);
   });

@@ -69,3 +69,16 @@ it("tells the client to check the connection when the request never reached Hone
   expect(row().querySelector('[role="alert"]')?.textContent).toMatch(/connection/i);
   expect(box().checked).toBe(false);
 });
+
+it("ignores a second press while saving, and shows the tick only after the server confirms", async () => {
+  const reply = deferred<{ ok: true }>();
+  save.mockReturnValue(reply.promise);
+  await toggle(box());
+  expect(box().getAttribute("aria-busy")).toBe("true");
+  expect(row().querySelector('[role="status"] svg')).toBeNull();
+  await toggle(box());
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => { reply.resolve({ ok: true }); await reply.promise; });
+  expect(row().querySelector('[role="status"] svg')?.getAttribute("aria-hidden")).toBe("true");
+  expect(box().getAttribute("aria-busy")).toBeNull();
+});

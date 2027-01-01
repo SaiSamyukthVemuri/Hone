@@ -8,7 +8,7 @@ import type { TreatmentParams } from "@/lib/supabase/queries";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { ELECTROLYSIS_MODES, apilusModalityLabel } from "@/lib/constants";
 import { formatSeconds } from "@/lib/sessions/format-seconds";
-import { resolveDisplayChips } from "@/lib/observation-chips";
+import { recordedFindings } from "@/lib/observation-chips";
 
 function modeLabel(value: ElectrolysisEntry["mode"]): string | null {
   if (!value) return null;
@@ -61,7 +61,7 @@ export function ElectrolysisEntryRow({
   };
 
   const pulseCount = isNativeMachineBlock(block) ? null : entry.pulse_count;
-  const display = resolveDisplayChips(entry.observation_chips, entry.comments);
+  const display = recordedFindings(entry.observation_chips, entry.comments);
 
   const galvanicParts: string[] = [];
   if (entry.units_of_lye != null) galvanicParts.push(`${entry.units_of_lye} UL`);
@@ -159,7 +159,7 @@ export function ElectrolysisEntryRow({
               )}
               {isOverride && (
                 <span
-                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
                   title="This entry's mode differs from its treatment area's mode."
                 >
                   Override
@@ -239,7 +239,7 @@ export function ElectrolysisEntryRow({
           </span>
           {isOverride && (
             <span
-              className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+              className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
               title="This entry's mode differs from its block's mode."
             >
               Override

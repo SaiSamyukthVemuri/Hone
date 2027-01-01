@@ -11,6 +11,7 @@ import {
   shortenReminder,
   type TodayWorkflowInput,
 } from "@/lib/dashboard/today-workflow";
+import { DASHBOARD_WITH_ROWS } from "../../app/dashboard/helpers/dashboard-source";
 function input(over: Partial<TodayWorkflowInput> = {}): TodayWorkflowInput {
   return {
     appointmentId: "appt-1",
@@ -271,22 +272,21 @@ describe("13. purity", () => {
   });
 });
 describe("dashboard wiring", () => {
-  const PAGE = readFileSync(
-    join(process.cwd(), "app/(app)/dashboard/page.tsx"),
-    "utf8",
-  );
+  const PAGE = DASHBOARD_WITH_ROWS;
   it("builds the combined workflow and looks it up by appointment id", () => {
     expect(PAGE).toMatch(/buildTodayWorkflow\(todayWorkflowInputs\)/);
     expect(PAGE).toMatch(/todayWorkflowByAppointment\(todayWorkflow\)/);
-    expect(PAGE).toMatch(/workflow=\{workflowByAppointment\.get\(appt\.id\) \?\? null\}/);
+    expect(PAGE).toMatch(/workflow: workflowByAppointment\.get\(appt\.id\) \?\? null,/);
   });
   it("renders exactly ONE appointment list — the separate brief card is gone", () => {
     expect(PAGE).not.toMatch(/DailyPrepBriefCard/);
     expect(PAGE).not.toMatch(/daily-prep-brief/);
     expect(PAGE).not.toMatch(/buildDailyPrepBrief/);
-    expect(PAGE.match(/<AppointmentRow/g) ?? []).toHaveLength(1);
-    expect(PAGE.match(/<li key=\{appt\.id\}>/g) ?? []).toHaveLength(1);
-    expect(PAGE.match(/visibleAppointments\.map\(\(appt\) => \(/g) ?? []).toHaveLength(1);
+    const list = ["today-section.tsx", "today-controls.tsx", "today-list.tsx"].map((name) => readFileSync("app/(app)/dashboard/" + name, "utf8")).join("\n");
+    expect(PAGE.match(/<TodaySection\b/g) ?? []).toHaveLength(1);
+    expect(PAGE.match(/rows=\{visibleAppointments\.map\(\(appt\) => \(\{/g) ?? []).toHaveLength(1);
+    expect((PAGE + list).match(/<AppointmentRow\b/g) ?? []).toHaveLength(1);
+    expect((PAGE + list).match(/<ul\b/g) ?? []).toHaveLength(1);
     const rendered = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(rendered).not.toMatch(/Daily prep brief/i);
   });
@@ -294,11 +294,11 @@ describe("dashboard wiring", () => {
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
   it("renders the appointment's one-visit plan once, keeping the clinical caution separate", () => {
     const reminder = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
-    expect(reminder.match(/>From last visit, for today<\/h3>/g) ?? []).toHaveLength(1);
+    expect(reminder.match(/>From last visit, for this visit<\/h3>/g) ?? []).toHaveLength(1);
     expect(reminder).toMatch(/>\{note\}<\/p>/);
     expect(row.match(/<NextSessionReminder note=\{prepSummary\.remember\} \/>/g) ?? []).toHaveLength(1);
     expect(row).not.toMatch(/workflow\.remember|beforeToday\.rememberLine|beforeToday\.recordsLine/);
-    expect(row.match(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/g) ?? []).toHaveLength(1);
+    expect(row.match(/caution=\{history\?\.caution \?\? null\}/g) ?? []).toHaveLength(1);
     expect(safety.match(/Caution: \{caution\}/g) ?? []).toHaveLength(1);
   });
   it("offers the recorded setup in one disclosure and keeps long notes and cautions readable", () => {
@@ -318,10 +318,7 @@ describe("dashboard wiring", () => {
   });
 });
 describe("empty day renders ONE empty state", () => {
-  const PAGE = readFileSync(
-    join(process.cwd(), "app/(app)/dashboard/page.tsx"),
-    "utf8",
-  );
+  const PAGE = DASHBOARD_WITH_ROWS;
   const rendered = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   it("only EmptyDayState renders the empty-day sentence", () => {
     expect(rendered.match(/emptyDayMessage\(/g) ?? []).toHaveLength(1);

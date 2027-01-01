@@ -8,6 +8,7 @@ import { CHANGED_ELSEWHERE_MESSAGE, CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedE
 import { mapBlockCommandError } from "@/lib/sessions/block-command-errors";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { typedStudioInstant } from "@/lib/booking/typed-time";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { validateProbeLotId } from "@/lib/sessions/probe-lot-validation";
@@ -627,6 +628,8 @@ export async function editSessionStartedAtAction(
   const sessionId = formData.get("session_id");
   const clientId = formData.get("client_id");
   const newStartedAtRaw = formData.get("new_started_at");
+  const typedRaw = formData.get("new_started_local");
+  const typed = typeof typedRaw === "string" && typedRaw ? typedRaw : null;
   const expectedStartedAtRaw = formData.get("expected_started_at");
 
   if (typeof sessionId !== "string" || !sessionId) {
@@ -635,12 +638,15 @@ export async function editSessionStartedAtAction(
   if (typeof clientId !== "string" || !clientId) {
     return { ok: false, error: "Missing client id." };
   }
-  if (typeof newStartedAtRaw !== "string" || !newStartedAtRaw) {
+  if (!typed && (typeof newStartedAtRaw !== "string" || !newStartedAtRaw)) {
     return { ok: false, error: "Pick a date and time." };
   }
 
-  const newDate = new Date(newStartedAtRaw);
-  if (Number.isNaN(newDate.getTime())) {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  const newDate = typed
+    ? typedStudioInstant(typed.slice(0, 10), typed.slice(11, 16), studio.timezone)
+    : new Date(String(newStartedAtRaw));
+  if (newDate === null || Number.isNaN(newDate.getTime())) {
     return { ok: false, error: "That isn't a valid date or time." };
   }
   if (newDate.getTime() > Date.now()) {
@@ -648,7 +654,6 @@ export async function editSessionStartedAtAction(
   }
   const newStartedAtIso = newDate.toISOString();
 
-  const { practitioner } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) {
     return { ok: false, error: "Inactive practitioners cannot edit sessions." };
   }
