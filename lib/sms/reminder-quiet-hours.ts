@@ -38,9 +38,41 @@ function formatter(timeZone: string): Intl.DateTimeFormat | null {
   return formatters.get(timeZone) ?? null;
 }
 
+const wallLayout = ["year", "-", "month", "-", "day", ", ", "hour", ":", "minute"];
+const wallPattern = /^(\d{4})-(\d{2})-(\d{2}), (\d{2}):(\d{2})$/;
+const hasWallLayout = new WeakMap<Intl.DateTimeFormat, boolean>();
+
+function formattedWall(ms: number, f: Intl.DateTimeFormat): string {
+  try {
+    return f.format(ms);
+  } catch {
+    return "";
+  }
+}
+
 function wallAt(ms: number, f: Intl.DateTimeFormat): WallClock {
+  if (hasWallLayout.get(f)) {
+    const match = wallPattern.exec(formattedWall(ms, f));
+    if (match) {
+      const [, year, month, day, hour, minute] = match;
+      return { year: +year, month: +month, day: +day, hour: +hour === 24 ? 0 : +hour, minute: +minute };
+    }
+    hasWallLayout.set(f, false);
+  }
+  return wallFromParts(ms, f);
+}
+
+function wallFromParts(ms: number, f: Intl.DateTimeFormat): WallClock {
+  const parts = f.formatToParts(new Date(ms));
+  if (!hasWallLayout.has(f)) {
+    const ordered = parts.length === wallLayout.length && parts.every((part, i) =>
+      i % 2 === 0 ? part.type === wallLayout[i] : part.type === "literal" && part.value === wallLayout[i],
+    );
+    const sample = parts.map((part) => part.value).join("");
+    hasWallLayout.set(f, ordered && wallPattern.test(sample) && formattedWall(ms, f) === sample);
+  }
   const p: Record<string, number> = {};
-  for (const part of f.formatToParts(new Date(ms))) if (part.type !== "literal") p[part.type] = Number(part.value);
+  for (const part of parts) if (part.type !== "literal") p[part.type] = Number(part.value);
   return { year: p.year, month: p.month, day: p.day, hour: p.hour === 24 ? 0 : p.hour, minute: p.minute };
 }
 
@@ -53,7 +85,7 @@ export function wallClockToInstant(wall: WallClock, timeZone: string): { ms: num
   const target = asUtc(wall);
   const before = offsetAt(target - 24 * HOUR, f);
   const after = offsetAt(target + 24 * HOUR, f);
-  const hits = [...new Set([before, after])].map((o) => target - o).filter((ms) => asUtc(wallAt(ms, f)) === target).sort((a, b) => a - b);
+  const hits = [...new Set([before, after])].map((o) => target - o).filter((ms) => asUtc(wallFromParts(ms, f)) === target).sort((a, b) => a - b);
   if (hits.length === 0) return { ms: target - before, resolution: "gap" };
   return { ms: hits[0], resolution: hits.length > 1 ? "overlap" : "exact" };
 }
