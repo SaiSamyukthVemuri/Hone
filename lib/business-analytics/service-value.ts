@@ -8,6 +8,10 @@ export type VisitPrice =
   | { state: "evidence"; evidence: PriceEvidenceClass; cents: number }
   | { state: "missing"; reason: MissingReason };
 
+export function pricesRecordedAtVisit(candidates: readonly { source: string; cents: number | null }[]): PriceCandidate[] {
+  return candidates.filter((c) => c.source === "settlement_quote").map((c) => ({ evidence: "recorded_at_visit", cents: c.cents }));
+}
+
 const isCents = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
 export function resolveVisitPrice(

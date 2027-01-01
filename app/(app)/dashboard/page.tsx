@@ -147,6 +147,7 @@ import type {
 } from "@/lib/types/database";
 import type { TodayAppointment } from "./appointment-row";
 import { Overview, OverviewPart, OverviewToggle } from "./overview";
+import { SnapshotAction } from "./snapshot-action";
 import { AttentionPanel, DashboardPanels } from "./attention-collapse";
 import { BirthdaysPlace, birthdaysInTime } from "./birthdays-row";
 import { PanelScroller } from "./panel-scroller";
@@ -557,7 +558,7 @@ export default async function DashboardPage({
     <Overview open={overviewOpen}>
     <div className="flex flex-col gap-10">
       <DashboardPanels attentionCollapsed={attentionCollapsed} underBirthdays={birthdayRows?.length !== 0}>
-      <header className="flex flex-col gap-y-1 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-x-2 lg:order-first lg:col-span-2">
+      <header className="relative flex flex-col gap-y-1 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-x-2 lg:order-first lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:contents">
           <h1 className="min-w-0 text-3xl font-semibold tracking-tight">Dashboard</h1>
           <Link
@@ -572,7 +573,8 @@ export default async function DashboardPage({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 sm:contents">
           <DashboardGreeting displayName={practitioner.display_name} />
-          <div className="sm:col-start-2 sm:row-span-2 sm:row-start-1">
+          <div className="flex items-center sm:col-start-2 sm:row-span-2 sm:row-start-1">
+            {isOwner && <SnapshotAction studioId={studio.id} />}
             <OverviewToggle />
           </div>
         </div>
