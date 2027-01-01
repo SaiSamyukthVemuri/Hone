@@ -25,8 +25,8 @@ async function sender(q: UserQuery, s: SeededStudio, phone: string, status: stri
   const live = status === "active";
   return (await q(
     `insert into public.studio_sms_senders (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid, messaging_service_sid,
-       provisioning_claim_key, provisioning_claim_at, provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at, last_error_code)
-     values ($1,'twilio',$2,'CA',$3,$4,$5,$6,$7,now(),$8,1,case when $9 then now() end,case when $9 then now() end,$10) returning id, messaging_service_sid as mg`,
+       provisioning_claim_key, provisioning_claim_at, provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at, last_error_code, last_error_at)
+     values ($1,'twilio',$2,'CA',$3,$4,$5,$6,$7,now(),$8,1,case when $9 then now() end,case when $9 then now() end,$10,case when $10::text is not null then now() end) returning id, messaging_service_sid as mg`,
     [s.studioId, status, phone, live ? phone : null, live ? `PN${hex}` : null, live ? `MG${hex}` : null, `hone-sms-${hex}`, s.practitionerId, live,
       status === "error" ? "provider_error" : null])).rows[0] as { id: string; mg: string };
 }

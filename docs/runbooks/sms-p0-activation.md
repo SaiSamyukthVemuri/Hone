@@ -160,7 +160,10 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
    - **Studio-recorded permission.** `texted_today` is how many waitlist clients get an email instead of a text invitation after `0410`.
 2. **Use an isolated bundle, never the repository tree.** The bundle's migrations folder holds exactly the versions production has (`docs/production/migration-state.json`) plus these eleven. Nine of the eleven sit below the hosted maximum, so the push needs `--include-all`. From the repository tree that flag would also push `0319`, `0375`, `0384`, `0443` and `0453`.
 3. **Dry run.** It must list exactly the eleven files, in number order. Anything more, less or different: **stop**.
-4. **Apply once, then read back.** Each file is its own transaction. If one fails, the files before it stay applied and the files after it do not run. Today's application works the same at every one of those points. Do not retry; report it.
+4. **Apply once, then read back.** Each file is its own transaction. If one fails, the files before it stay applied and the files after it do not run. Today's application keeps working at every one of those points.
+   - **Choose a quiet minute, not a busy booking hour.** `0409` takes a light lock on `clients` and then a full one. A booking that is being saved in that instant can deadlock with it. PostgreSQL then cancels one of the two after about a second: either that one booking is refused and can be tried again, or `0409` rolls back completely.
+   - If the push stops with `40P01` (deadlock) or `55P03` (lock timeout), that file changed nothing. Do a new dry run, check that it lists exactly the files that are left, and run the same push again. Any other error: **stop and report it**.
+   - After `0650` the database refuses a new number set-up for a studio without its own Twilio account. No screen of today's application starts one.
 
 **Going back.** `0731`'s rollback refuses as soon as one client who once agreed to texts has had a phone, email, archive or STOP change. That is an ordinary edit, so plan as if this rollback is not available. The later files' rollbacks refuse once an agreement, a STOP or a studio account exists. `0410`'s also refuses when a copied STOP no longer has its client or waitlist stamp.
 
