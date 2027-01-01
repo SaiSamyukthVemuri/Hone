@@ -280,6 +280,22 @@ describe("one signing is stored once", () => {
     expect(db.client_consent_signatures.map((r) => r.signature_name)).toEqual(["Jane Client", "Parent Client"]);
   });
 
+  it("a second person who signs later is stored as well", async () => {
+    seed("treatment_consent");
+    await call();
+    await call({ interaction: { typedName: "Parent Client" } });
+    expect(db.client_consent_signatures.map((r) => r.signature_name)).toEqual(["Jane Client", "Parent Client"]);
+  });
+
+  it("another client with the same name gets their own signature", async () => {
+    const otherClient = "44444444-4444-4444-8444-444444444444";
+    db.clients.push({ id: otherClient, studio_id: STUDIO_ID, archived_at: null });
+    seed("treatment_consent");
+    await call();
+    expect((await call({ identity: { studioId: STUDIO_ID, clientId: otherClient } })).ok).toBe(true);
+    expect(db.client_consent_signatures.map((r) => r.client_id)).toEqual([CLIENT_ID, otherClient]);
+  });
+
   it("a new version is signed again", async () => {
     seed("treatment_consent");
     await call();
