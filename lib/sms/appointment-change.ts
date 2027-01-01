@@ -134,8 +134,9 @@ export async function shouldSendRescheduleConfirmation(
     });
     // Constraint: during schema cache lag the 0049 trigger still refuses a routed successor.
     if (data === null && smsStackObjectAbsent(error, "appointment_change_sms_legacy_confirmation")) return true;
-    return error === null && data === true;
+    if (error === null && typeof data === "boolean") return data;
   } catch {
-    return false;
   }
+  console.error(JSON.stringify({ event: "sms_reschedule_confirmation_check_failed", timestamp: new Date().toISOString() }));
+  return false;
 }

@@ -247,9 +247,30 @@ describe("appointment changes at the provider boundary", () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
+  it("logs a reschedule text skipped by a failed check, in fixed words only", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const check = () => shouldSendRescheduleConfirmation(admin, target.studioId, target.appointmentId);
+    for (const answer of [true, false]) {
+      rpc.mockResolvedValueOnce(ok(answer));
+      expect(await check()).toBe(answer);
+    }
+    expect(log).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "57014", message: `canceled for ${scope.phone}` } });
+    expect(await check()).toBe(false);
+    rpc.mockResolvedValueOnce({ data: null, error: null });
+    expect(await check()).toBe(false);
+    rpc.mockRejectedValueOnce(new Error(`reset for ${scope.phone}`));
+    expect(await check()).toBe(false);
+    expect(log.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual(
+      Array(3).fill({ event: "sms_reschedule_confirmation_check_failed", timestamp: expect.any(String) }));
+    log.mockRestore();
+  });
+
   it("rejects a failed read of the legacy route and never sends after a deferred claim", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     rpc.mockResolvedValueOnce(ok(true)).mockResolvedValueOnce(ok(false)).mockRejectedValueOnce(new Error("unavailable"));
     for (const yes of [true, false, false]) expect(await shouldSendRescheduleConfirmation(admin, target.studioId, target.appointmentId)).toBe(yes);
+    log.mockRestore();
     rpc.mockResolvedValueOnce(ok({ state: "deferred" }));
     expect(await dispatchAppointmentChangeSms(admin, null)).toBe("skipped");
     expect(calls("claim_appointment_change_sms")).toEqual([{ p_studio_id: null, p_appointment_id: null }]);
