@@ -141,12 +141,12 @@ begin
     elsif p_purpose='appointment_cancellation' then
       if a.status<>'cancelled' or a.cancellation_kind='rescheduled' then return null; end if;
       select d.id into v_event from public.appointment_audit d where d.studio_id=p_studio_id and d.appointment_id=a.id
-        and d.action='cancelled' and d.details->>'source'='practitioner_action'
+        and d.action='cancelled' and d.details->>'source' in ('practitioner_action','receptionist_action')
         and d.created_at>clock_timestamp()-interval '30 minutes' order by d.created_at desc,d.id desc limit 1;
     else
       if a.status<>'confirmed' then return null; end if;
       select d.id into v_event from public.appointment_audit d where d.studio_id=p_studio_id and d.appointment_id=a.id
-        and d.action in ('moved','moved_and_reassigned') and d.details->>'source'='internal_move_reassign_command'
+        and d.action in ('moved','moved_and_reassigned') and d.details->>'source' in ('internal_move_reassign_command','receptionist_move_command')
         and (d.details->>'new_starts_at')::timestamptz=a.starts_at
         and d.created_at>clock_timestamp()-interval '30 minutes' order by d.created_at desc,d.id desc limit 1;
     end if;

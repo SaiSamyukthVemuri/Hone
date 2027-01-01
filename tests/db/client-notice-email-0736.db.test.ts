@@ -281,6 +281,33 @@ describe("0736 preserves one already authorized email per committed event", () =
       expect(await claim(q,cancel)).toBeNull();
     }));
 
+  it("accepts the same change made at the front desk, once, under the same checks", () =>
+    isolated(async q => {
+      const c = await setup(q);
+      await q(`insert into public.studio_availability_default(studio_id,day_of_week,is_open,open_time,close_time,practitioner_id)
+        select $1,g,true,'00:00','23:59',null from generate_series(0,6) g`, [c.studio]);
+      const user = randomUUID();
+      await q("insert into auth.users(id,email) values ($1,$2)", [user, user + "@harness.local"]);
+      const desk = (await q(`insert into public.studio_receptionists(studio_id,user_id,display_name,active)
+        values ($1,$2,'Fictional desk',true) returning id`, [c.studio,user])).rows[0]!.id;
+      const next = at(11);
+      const moved = await q(`select result from public.move_appointment_core('receptionist',$1,$2,$3,$4,$5,
+        $5::timestamptz+interval '60 minutes',$6,false)`, [c.appointment,c.studio,desk,studio.practitionerId,c.start,next]);
+      expect(moved.rows[0]!.result).toBe("moved");
+      expect(await claim(q, args(c,null,"appointment_reschedule"))).toBeNull();
+      c.start = next;
+      const expected = { id: expect.any(String), recovery: false };
+      expect(await claim(q, args({ ...c, email: "wrong@harness.local" },null,"appointment_reschedule"))).toBeNull();
+      expect(await claim(q, args(c,null,"appointment_reschedule"))).toEqual(expected);
+      expect(await claim(q, args(c,null,"appointment_reschedule"))).toBeNull();
+      const cancel = args(c,null,"appointment_cancellation");
+      expect(await claim(q,cancel)).toBeNull();
+      expect((await q("select public.cancel_appointment_core('receptionist',$1,$2,$3,'synthetic') as result",
+        [c.appointment,c.studio,desk])).rows[0]!.result).toBe("cancelled");
+      expect(await claim(q,cancel)).toEqual(expected);
+      expect(await claim(q,cancel)).toBeNull();
+    }));
+
   it("only accepts email for the same public join or current issued invitation and entry", () =>
     isolated(async q => {
       const c = await setup(q);
