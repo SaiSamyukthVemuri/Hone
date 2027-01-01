@@ -17,6 +17,7 @@ const state: {
   apptDuration: number;
   apptServiceId: string | null;
   notice: boolean;
+  archivedAt: string | null;
   capacity: boolean;
   blockouts: Array<{ starts_on: string; ends_on: string }>;
   window: Window | null;
@@ -30,6 +31,7 @@ const state: {
   apptDuration: 15,
   apptServiceId: SVC15,
   notice: false,
+  archivedAt: null,
   capacity: false,
   blockouts: [],
   window: OPEN_DAY,
@@ -94,7 +96,7 @@ function tableData(table: string): unknown {
         service_id: state.apptServiceId,
         practitioner_id: state.apptPractitioner,
         notes: null,
-        client: { name: "Synthetic Client" },
+        client: { name: "Synthetic Client", archived_at: state.archivedAt },
       };
     case "services":
       return [
@@ -171,6 +173,7 @@ beforeEach(() => {
   state.apptDuration = 15;
   state.apptServiceId = SVC15;
   state.notice = false;
+  state.archivedAt = null;
   state.capacity = false;
   state.blockouts = [];
   state.window = OPEN_DAY;
@@ -514,6 +517,12 @@ describe("editAppointmentAction dates and clock changes", () => {
     tableReads.length = 0;
     expect(await loadEditSlotsAction({ ...ask, localDate: "2099-02-30" })).toMatchObject({ ok: false });
     expect(tableReads).toEqual([]);
+  });
+  it("gives an archived client's visit no new time, and still saves a change that keeps the time", async () => {
+    state.archivedAt = "2098-01-01T00:00:00.000Z";
+    expect(await editAppointmentAction({ ...input, localTime: "14:00" })).toEqual({ ok: false, code: "invalid", error: "This client is archived. Unarchive them first." });
+    expect(editCalls()).toHaveLength(0);
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: true });
   });
   it("refuses a start the clocks skip", async () => {
     const r = await editAppointmentAction(on("2027-03-14", "02:30"));

@@ -11,6 +11,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { moveReminderNotice } from "@/lib/calendar/move-reminder-notice";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClient } from "@/lib/clients/archive-guard";
 import {
   EDIT_NOTES_MAX,
   editNotificationPlan,
@@ -320,7 +321,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
 
   const { data: appt, error: apptError } = await admin
     .from("appointments")
-    .select("id, client_id, status, starts_at, duration_minutes, practitioner_id")
+    .select("id, client_id, status, starts_at, duration_minutes, practitioner_id, client:clients!appointments_client_same_studio_fk(archived_at)")
     .eq("id", appointmentId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -360,6 +361,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
 
   const capacityOn = studio.practitioner_capacity_enabled === true;
   const startChanged = newStart.getTime() !== Date.parse(appt.starts_at);
+  if (startChanged && isArchivedClient(appt.client)) return { ok: false, code: "invalid", error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
   const placementChanged = startChanged || (capacityOn && practitionerId !== null && practitionerId !== appt.practitioner_id);
   if (placementChanged || (!capacityOn && duration !== appt.duration_minutes)) {
     let verdict: Awaited<ReturnType<typeof studioWideEditVerdict>> | "not_offered" = "ok";
