@@ -222,11 +222,16 @@ describe("one transactional email slot", () => {
   it.each([
     [422, "validation_error", "refused"], [429, "rate_limit_exceeded", "refused"],
     [503, "rate_limit_exceeded", "unknown"], [400, "unknown", "unknown"],
-  ] as const)("keeps %i provider evidence closed and does not retry", async (statusCode, name, status) => {
+    [401, "restricted_api_key", "refused"], [403, "invalid_api_key", "refused"], [400, "validation_error", "refused"],
+    [429, "daily_quota_exceeded", "refused"], [451, "security_error", "refused"],
+    [408, "validation_error", "unknown"], [403, "application_error", "unknown"], [500, "validation_error", "unknown"],
+    [409, "concurrent_idempotent_requests", "unknown"],
+    [409, "invalid_idempotent_request", "unknown"],
+  ] as const)("keeps %i %s provider evidence closed and does not retry", async (statusCode, name, status) => {
     rpc.mockResolvedValueOnce(primary);
     const n = clientNotice(admin, scope);
     provider.send.mockResolvedValueOnce({ data: null, error: { statusCode, name, message: "private" } });
-    expect((await sendEmailSafely({ ...payload, clientNotice: n })).ok).toBe(false);
+    expect(clientEmailProblem(await sendEmailSafely({ ...payload, clientNotice: n }))).toBe(status === "refused" ? "not_sent" : "unconfirmed");
     expect(rpc).toHaveBeenLastCalledWith("settle_email_message", expect.objectContaining({
       p_outcome: status, p_provider_email_id: null, p_provider_error: null,
     }));
@@ -293,7 +298,10 @@ describe("one transactional email slot", () => {
   it.each([
     [422, "validation_error", "refused"], [429, "rate_limit_exceeded", "refused"],
     [503, "rate_limit_exceeded", "unknown"], [409, "invalid_idempotent_request", "unknown"],
-  ] as const)("preserves protected waitlist %i evidence without a second attempt", async (statusCode, name, status) => {
+    [401, "restricted_api_key", "refused"], [403, "invalid_api_key", "refused"], [400, "validation_error", "refused"],
+    [429, "daily_quota_exceeded", "refused"], [451, "security_error", "refused"],
+    [408, "validation_error", "unknown"], [403, "application_error", "unknown"], [500, "validation_error", "unknown"],
+  ] as const)("preserves protected waitlist %i %s evidence without a second attempt", async (statusCode, name, status) => {
     rpc.mockResolvedValueOnce(primary);
     provider.send.mockResolvedValueOnce({ data: null, error: { statusCode, name } });
     const result = await sendWaitlistEmailIdempotent({
@@ -305,6 +313,18 @@ describe("one transactional email slot", () => {
     });
     expect(rpc.mock.calls[1]?.[1]).toMatchObject({ p_outcome: status, p_provider_email_id: null });
     expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the local fake's refusal as the provider's own, so browser tests take the real path", async () => {
+    const { createFakeResendTransport } = await import("@/lib/email/e2e-fake-resend");
+    const fake = createFakeResendTransport();
+    rpc.mockResolvedValueOnce(primary);
+    const result = await sendWaitlistEmailIdempotent({
+      ...payload, to: "reject+fictional@harness.local", studioId: scope.studioId, eventScope: scope.subjectId, namespace: "client",
+      notice: { admin, purpose: "waitlist_invitation" }, payloadCarriesSecret: true, transport: fake as never,
+    });
+    expect(result).toEqual({ status: "rejected", code: "validation_error" });
+    expect(rpc.mock.calls[1]?.[1]).toMatchObject({ p_outcome: "refused" });
   });
 
   it("leaves unscoped studio mail alone and never puts a client claim on the studio recipient", async () => {

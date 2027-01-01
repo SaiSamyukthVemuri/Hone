@@ -22,6 +22,7 @@ import {
   studioClientContactEmail,
   type StudioEmailIdentity,
 } from "@/lib/email/studio-identity";
+import { isProvenProviderRefusal } from "./send-refusals";
 import {
   buildClientConfirmationEmail,
   buildPractitionerNotificationEmail,
@@ -211,20 +212,14 @@ async function handoffEmail(opts: EmailOptions, noticeKey?: string): Promise<Ema
     if (opts.timedReminder) {
       const observed = classifyEmailOperationObservation({ kind: "reply", reply: result });
       if (observed.kind === "accepted") return { ok: true, messageId: observed.messageId };
-      // Constraint: a 429 synthesized from an unreadable reply cannot prove a refusal.
-      if (result.data === null && result.error?.statusCode === 429 && result.error.name === "rate_limit_exceeded") {
-        return { ok: false, error: "provider_unavailable", retryable: true, definiteReminderRefusal: true };
-      }
-      if (result.data === null && observed.kind === "definite_refusal") {
-        return { ok: false, error: "provider_rejected", retryable: false, definiteReminderRefusal: true };
+      if (result.error && isProvenProviderRefusal(result)) {
+        return { ok: false, ...classifyResendError(result.error), definiteReminderRefusal: true };
       }
       return { ok: false, error: result.error ? classifyResendError(result.error).error : "unknown", retryable: false };
     }
     if (result.error) {
       const c = classifyResendError(result.error);
-      if (noticeKey && result.data === null &&
-          ((result.error.statusCode === 422 && result.error.name === "validation_error") ||
-           (result.error.statusCode === 429 && result.error.name === "rate_limit_exceeded"))) {
+      if (noticeKey && isProvenProviderRefusal(result)) {
         return { ok: false, ...c, definiteNoticeRefusal: true };
       }
       return { ok: false, error: c.error, retryable: c.retryable };

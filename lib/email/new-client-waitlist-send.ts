@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
 import { FROM_ADDRESS, resend, getResendTransport } from "./client";
 import {
+  isProvenProviderRefusal,
   localRefusal,
   normalizeProviderRefusalCode,
   type RefusalCode,
@@ -114,9 +115,7 @@ async function attempt(
       if (name === CONCURRENT_ERROR) {
         return { status: "ambiguous", reason: "concurrent" };
       }
-      if (notice && !(result.data === null &&
-          ((name === "validation_error" && result.error.statusCode === 422) ||
-           (name === "rate_limit_exceeded" && result.error.statusCode === 429)))) {
+      if (notice && !isProvenProviderRefusal(result)) {
         return { status: "ambiguous", reason: "provider_unknown" };
       }
       return { status: "rejected", code: name };

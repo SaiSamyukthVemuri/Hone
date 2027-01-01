@@ -81,6 +81,8 @@ describe("timed reminder receipts only", () => {
   it.each([
     [429, "rate_limit_exceeded", "provider_unavailable", true],
     [422, "validation_error", "provider_rejected", false],
+    [401, "restricted_api_key", "provider_rejected", false],
+    [429, "daily_quota_exceeded", "provider_unavailable", true],
   ] as const)("releases a definitive %i %s refusal without the provider message", async (statusCode, name, error, retryable) => {
     const send = vi.fn(async () => ({ data: null, error: { statusCode, name, message: HOSTILE } }));
     transport.send = send;

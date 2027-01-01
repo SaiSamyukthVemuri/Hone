@@ -13,7 +13,7 @@ export function clientEmailProblem(result: EmailSendResult): ClientEmailProblem 
   if (result.ok) return null;
   if (result.notice) return result.notice === "closed" ? "closed" : "not_sent";
   const neverSent = result.definiteNoticeRefusal || result.error === "not_configured" ||
-    result.error === "no_recipient" || result.error === "invalid_recipient" || result.error === "provider_rejected";
+    result.error === "no_recipient" || result.error === "invalid_recipient";
   return neverSent ? "not_sent" : "unconfirmed";
 }
 

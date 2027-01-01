@@ -171,7 +171,7 @@ export async function sendWaitlistNotice(
   }
   if (result.status === "accepted") await settle(admin, slot.id, "accepted", result.messageId);
   else if (result.status === "rejected" && result.code === "not_configured") await settle(admin, slot.id, "skipped");
-  else if (result.status === "rejected" && (result.code === "validation_error" || result.code === "rate_limit_exceeded"))
+  else if (result.status === "rejected")
     await settle(admin, slot.id, "refused");
   else await settle(admin, slot.id, "unknown");
   return result;
