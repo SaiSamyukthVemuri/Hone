@@ -84,10 +84,17 @@ export function graphemes(text: string): string[] {
   return [...text];
 }
 
-export function printableReceiptText(text: string, role: ReceiptFontRole = "sans"): string {
+const canPrint = (text: string, roles: readonly ReceiptFontRole[]) =>
+  roles.every((role) => findUnsupportedCharacters(text, role).length === 0);
+
+export function printableReceiptText(text: string, ...roles: ReceiptFontRole[]): string {
   return graphemes(text)
-    .filter((cluster) => findUnsupportedCharacters(cluster, role).length === 0)
+    .map((cluster) => (canPrint(cluster, ["sans", ...roles]) ? cluster : /^[0-9#*]/.exec(cluster)?.[0] ?? ""))
     .join("").replace(/\s+/g, " ").trim();
+}
+
+export function wholeReceiptText(text: string | null): string | null {
+  return text !== null && canPrint(text, ["sans"]) ? text : null;
 }
 
 export function assertReceiptTextSupported(
