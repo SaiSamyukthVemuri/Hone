@@ -3,7 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { fetchPublicSlotsForDates } from "@/lib/booking/public-slot-range";
 import type { OpeningIo } from "@/lib/waitlist/batch-send-check";
 
-export const SLOT_READ_FAILED = "Availability could not be read.";
+// Constraint: only refusals the admit command repeats may pass; any other answer never sends.
+export const DEFINITIVE_REFUSALS: readonly string[] = ["Service not found.", "This studio is not accepting bookings online."];
 
 export function liveOpeningIo(): OpeningIo {
   return {
@@ -17,7 +18,7 @@ export function liveOpeningIo(): OpeningIo {
     },
     slots: async ({ slug, serviceId, dates }) => {
       const range = await fetchPublicSlotsForDates({ slug, serviceId, dates });
-      if (!range.ok) return { ok: false, kind: range.reason === "no_open_days" ? "no_open_days" : range.error === SLOT_READ_FAILED ? "unreadable" : "not_evaluable" };
+      if (!range.ok) return { ok: false, kind: range.reason === "no_open_days" ? "no_open_days" : DEFINITIVE_REFUSALS.includes(range.error) ? "not_evaluable" : "unreadable" };
       return { ok: true, slots: range.slots, scanned: range.scanned, skippedOutsideHorizon: range.skippedOutsideHorizon };
     },
   };

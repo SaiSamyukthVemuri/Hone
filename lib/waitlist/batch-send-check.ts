@@ -17,6 +17,7 @@ export type SlotRead =
 export const OPENING_CHECK_BUDGET_MS = 5_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_WINDOW_DAYS = 366;
+const LAST_ZONE_ON_EARTH = "Etc/GMT+12";
 const realSetTimeout = globalThis.setTimeout;
 const realClearTimeout = globalThis.clearTimeout;
 
@@ -34,6 +35,8 @@ export function remainingWindowDates(startDate: string, endDate: string, allowed
 export async function checkOpening(item: ClaimedItem, mode: "scoped" | "background", io: OpeningIo, budgetMs: number = OPENING_CHECK_BUDGET_MS): Promise<OpeningVerdict> {
   if (mode !== "background") return "sendable";
   if (!DATE.test(item.startDate) || !DATE.test(item.endDate)) return "read_failed";
+  // Constraint: over in every time zone, so an item whose reads always fail still ends.
+  if (item.endDate < localDateString(io.now(), LAST_ZONE_ON_EARTH)) return "opening_expired";
   let timer: ReturnType<typeof realSetTimeout> | undefined;
   const timeout = new Promise<OpeningVerdict>((resolve) => {
     timer = realSetTimeout(() => resolve("read_failed"), budgetMs);
