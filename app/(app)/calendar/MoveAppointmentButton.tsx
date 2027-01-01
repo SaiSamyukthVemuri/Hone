@@ -11,6 +11,7 @@ type Props = {
   timeFormat: "12h" | "24h";
   className?: string;
   label?: string;
+  returnTo?: string;
   onMoved?: () => void;
 };
 
@@ -20,6 +21,7 @@ export function MoveAppointmentButton({
   timeFormat,
   className,
   label = "Move appointment",
+  returnTo = "",
   onMoved,
 }: Props) {
   const router = useRouter();
@@ -55,7 +57,9 @@ export function MoveAppointmentButton({
           setEmailed(problem === null);
           // Constraint: a parent that closes on success would take the warning with it, so the visit page shows it.
           if (problem && onMoved) {
-            router.push(`/calendar/${appointment.id}?client_email=${problem}`);
+            const query = new URLSearchParams(returnTo);
+            query.set("client_email", problem);
+            router.push(`/calendar/${appointment.id}?${query}`);
             return;
           }
           const url = new URL(window.location.href);

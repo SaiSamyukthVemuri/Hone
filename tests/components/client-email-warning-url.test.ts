@@ -13,6 +13,7 @@ vi.mock("@/components/confirm-dialog", () => ({ ConfirmDialog: (p: { onConfirm: 
 vi.mock("@/app/(app)/calendar/MoveAppointmentDialog", () => ({ default: (p: { onMoved: typeof h.moved }) => { h.moved = p.onMoved; return null; } }));
 import { PractitionerCancelForm } from "@/app/(app)/calendar/PractitionerCancelForm";
 import { MoveAppointmentButton } from "@/app/(app)/calendar/MoveAppointmentButton";
+import { AppointmentPreviewDrawer } from "@/app/(app)/calendar/AppointmentPreviewDrawer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const VISIT = "/calendar/visit-1";
@@ -69,4 +70,15 @@ describe("an older client-email warning does not outlive the next change", () =>
       expect(h.push).toHaveBeenCalledExactlyOnceWith(`${VISIT}?client_email=${problem}`);
       expect(onMoved).not.toHaveBeenCalled();
     });
+  it("keeps the calendar week the move started from, as the details link does", () => {
+    const appointment = {
+      id: "visit-1", status: "confirmed", duration_minutes: 30, starts_at: "2099-01-05T15:00:00Z", ends_at: "2099-01-05T15:30:00Z",
+      client: { name: "Mo" }, service: null, practitioner: null,
+    } as never;
+    const onClose = vi.fn();
+    render(createElement(AppointmentPreviewDrawer, { appointment, studioTimezone: "UTC", timeFormat: "12h", returnTo: "?view=week&week=2099-01-04", onClose }));
+    expect(host.querySelector("a")!.getAttribute("href")).toBe(`${VISIT}?view=week&week=2099-01-04`);
+    act(() => h.moved!({ startsAt: "", endsAt: "", notificationStatus: "no_address", message: "Result of the move." }));
+    expect(h.push).toHaveBeenCalledExactlyOnceWith(`${VISIT}?view=week&week=2099-01-04&client_email=no_address`);
+  });
 });
