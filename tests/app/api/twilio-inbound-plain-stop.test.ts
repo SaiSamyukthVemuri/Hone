@@ -88,6 +88,7 @@ beforeEach(() => {
 });
 
 const OPTS_OUT = [
+  "Hi, could you please not text me anymore",
   "Please don't text. Email is fine.",
   "wrong person. dont text again",
   "Please do not message anymore",
@@ -237,6 +238,8 @@ const SENT_BY_HONE = (() => {
 })();
 
 const KEEPS_TEXTS = [
+  "I never said 'could you please not text me'",
+  "I didn't ask 'would you mind not texting me'",
   "I'm driving, will stop texting",
   "Driving so will stop texting",
   "gotta stop texting, see you at 3",

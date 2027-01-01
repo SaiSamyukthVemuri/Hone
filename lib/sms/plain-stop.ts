@@ -47,7 +47,7 @@ const REQUESTS = [
   "\\b(?:delete|remove|lose) (?:my|this) (?:phone |cell )?number\\b",
   "\\btake (?:my|this) (?:phone |cell )?number (?:off|out of) (?:your|the) (?:systems?|database|records)\\b",
   `^(?:(?:and|but|so|${WRONG_NUMBER}) )?(?:(?:please|pls|plz) ${DO_NOT} (?:text|message|contact)|${DO_NOT} (?:text|message|contact) (?:again|any ?more))${FOR_GOOD}`,
-  `\\byou (?:mind not (?:texting|messaging|contacting)|please not (?:text|message|contact))(?: (?:me|us|this number))?${FOR_GOOD}`,
+  `^(?:(?:${WRONG_NUMBER}|please|pls|plz|hi|hello|hey|ok|okay|no|so|and|but|sorry) ){0,3}(?:can|could|would|will|do) (?:you|u) (?:mind not (?:texting|messaging|contacting)|please not (?:text|message|contact))(?: (?:me|us|this number))?${FOR_GOOD}`,
   `^(?:(?:${WRONG_NUMBER}|please|pls|plz|just|hi|hello|hey|ok|okay|no|yes|so|and|now|(?:can|could|would|will) (?:you|u)|i (?:already )?(?:said|texted|sent|replied)|i (?:already )?(?:told|asked) you to|i (?:want|need) (?:you|this|it) to|make (?:it|this)) ){0,5}stop(?: (?:${WRONG_NUMBER}|stop|it|this|that|these|now|please|pls|plz|thanks|thank you|already|immediately|asap|all|everything|right now|ok|okay)){0,5}$`,
   "^(?:svp |bonjour |merci d)?(?:arret|arrete|arretez|arreter|cessez|stop)(?: (?:svp|stp|sil vous plait|sil te plait|merci|ca|tout|maintenant)){0,3}$",
   `${FR_START}(?:arrete|arretez|arreter|cesse|cessez|cesser) (?:(?:de (?:me |m)?|d)(?:texter|ecrire|contacter|envoyer)(?: (?:des|de|les|vos) ${FR_TEXTS})?|(?:svp )?(?:(?:les|ces|vos|tous|de|des) ){0,4}${FR_TEXTS})${FR_END}`,
