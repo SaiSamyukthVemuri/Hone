@@ -319,4 +319,17 @@ describe("Owner responsibility for studio tax", () => {
     h.result = [{ result: "stale" }];
     expect((await confirmTaxCollectionAction(form(accepted))).ok).toBe(false);
   });
+  it("HON-90: a studio without a country is sent to Country & currency, not given the generic refusal", async () => {
+    h.result = [{ result: "jurisdiction_missing", version: 2 }];
+    expect(await confirmTaxCollectionAction(form(accepted))).toEqual({
+      ok: false,
+      error: "Set your studio's country and currency before you turn on tax collection.",
+      fix: "country",
+    });
+    h.result = [{ result: "settings_missing", version: 2 }];
+    expect(await confirmTaxCollectionAction(form(accepted))).toEqual({
+      ok: false,
+      error: "Collection could not be enabled. Review the studio’s payment and tax settings.",
+    });
+  });
 });

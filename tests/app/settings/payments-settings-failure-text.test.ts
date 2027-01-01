@@ -65,7 +65,7 @@ describe("PaymentsSettings shows a fixed sentence for a thrown action error", ()
     expect(host.textContent).not.toMatch(/acct_1XYZ|secret_detail|42501|Stripe said/);
   });
   it.each([["Continue Stripe setup", "connect"], ["Open Stripe dashboard", "dashboard"]] as const)("%s: a refusal the server explains is shown as written", async (label, action) => {
-    const error = "Your studio's payment country is not set yet. Contact Hone support to set it.";
+    const error = "Your studio's country is not set yet. Set it in Settings, under Country & currency, then connect Stripe.";
     S[action].mockResolvedValue({ ok: false, error });
     const host = mount();
     await press(button(host, label));

@@ -41,7 +41,7 @@ function logInternal(event: string, detail: unknown) {
   }
 }
 
-const COUNTRY_NOT_SET = "Your studio's payment country is not set yet. Contact Hone support to set it.";
+const COUNTRY_NOT_SET = "Your studio's country is not set yet. Set it in Settings, under Country & currency, then connect Stripe.";
 const COUNTRY_UNCONFIRMED = "Hone could not confirm this studio's payment country. Contact Hone support.";
 const COUNTRY_NOT_AVAILABLE = "Payments are not available for this studio's payment country yet. Contact Hone support.";
 

@@ -22,7 +22,7 @@ const NOT_AUTHORIZED = "You are not authorized to do that.";
 const VISIT_BILLED =
   "This visit is now paid through the visit bill. Reload to see its payments.";
 const JURISDICTION_MISSING =
-  "This studio's payment country and currency have not been confirmed yet, so nothing was recorded. Contact Hone support to finish payment setup.";
+  "This studio's payment country and currency have not been confirmed yet, so nothing was recorded. The studio owner can set them in Settings, under Country & currency.";
 
 const METHOD_UNAVAILABLE = `E-transfer is not used for a US studio, so nothing was recorded. Choose "${SETTLEMENT_ACTION_LABEL.paid_other_external}" instead.`;
 
