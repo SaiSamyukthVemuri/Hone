@@ -50,6 +50,7 @@ describe("buildGlobalSecurityHeaders", () => {
   });
   it("opens the camera on the texting setup page and on no other page", async () => {
     const { default: config } = await import("@/next.config");
+    // @ts-expect-error -- the matcher Next ships has no type declarations
     const { pathToRegexp } = await import("next/dist/compiled/path-to-regexp");
     const rules = await (config as { headers: () => Promise<{ source: string; headers: { key: string; value: string }[] }[]> }).headers();
     const policy = (path: string) => rules
