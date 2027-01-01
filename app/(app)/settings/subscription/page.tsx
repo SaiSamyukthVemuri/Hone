@@ -6,6 +6,7 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { SubscriptionControls } from "./subscription-controls";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
+import { VoidRecoveryError, type PaymentRecovery } from "@/lib/subscriptions/billing-overview";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact, type ProviderIds } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled, parsePlanKey, planPriceLabel, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
 import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
@@ -44,7 +45,9 @@ async function stripeOverview({ customer, subscription, invoice }: ProviderIds) 
       stripe.billingProfile(customer, subscription).catch(() => null),
       stripe.billingInvoices(customer, subscription).catch(() => null),
       config ? stripe.canEditTaxDetails(config).catch(() => false) : false,
-      invoice ? stripe.paymentRecovery(customer, subscription, invoice).catch(() => null) : null,
+      invoice ? stripe.paymentRecovery(customer, subscription, invoice).catch((error: unknown): PaymentRecovery | null =>
+        error instanceof VoidRecoveryError ? { state: "void", newer: null } : null,
+      ) : null,
     ]);
     return { profile, invoices, editTax, recovery, invoice };
   } catch {
@@ -83,10 +86,14 @@ export default async function SubscriptionPage({ searchParams }: {
   const terminal = billing.status === "canceled";
   const freeAgain = terminal && (await readOwnerAgreement(studio.id).catch(() => null)) !== null;
   const freeNotice = freeAgain ? await readFreeAccessNotice(studio.id) : null;
-  const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
-    soloImpact, monthly: profile?.monthly ?? undefined };
   const plan = PLANS[billing.plan];
-  const monthly = profile?.monthly ?? undefined;
+  const switching = billing.pending === "solo" || billing.pending === "studio";
+  const monthly = !switching && profile?.monthlyPlan === billing.plan ? profile.monthly ?? undefined : undefined;
+  const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
+    soloImpact, monthly };
+  const rate = monthly === undefined
+    ? terminal ? "Previous rate unavailable" : "Rate unavailable"
+    : (terminal ? "Previous rate: " : "") + planPriceLabel(plan.key, monthly);
   const state = states[billing.status];
   const query = await searchParams;
   const unsaved = query.error === "unsaved";
@@ -125,7 +132,7 @@ export default async function SubscriptionPage({ searchParams }: {
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-xl font-semibold text-on-accent" aria-hidden="true">H</span>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold tracking-tight">{terminal ? "Former " : ""}{plan.label} plan</h3><StatusPill tone={state.tone}>{state.label}</StatusPill></div>
-            <p className="text-sm font-medium">{terminal && "Previous rate: "}{planPriceLabel(plan.key, monthly)}</p>
+            <p className="text-sm font-medium">{rate}</p>
             {endsOn ? null : !terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>
@@ -168,7 +175,8 @@ export default async function SubscriptionPage({ searchParams }: {
         <p className={secondary}>Your billing address decides the tax on your subscription.</p>
         {profile?.taxIds ? profile.taxIds.length ? profile.taxIds.map((tax, i) => <p key={i} className={secondary}>{tax.type} ending in {tax.last4}</p>) : <p className={secondary}>No tax ID on file.</p>
           : <p className={secondary}>Tax ID details are temporarily unavailable.</p>}</div>
-        {editTax && <form action={portal}><Button size="sm" type="submit">Update address or tax ID</Button></form>}
+        {editTax && <form action={portal} className="space-y-1.5"><Button size="sm" type="submit">Update address or tax ID</Button>
+          <p className={secondary}>On Stripe’s page, open Wallet, then Edit profile.</p></form>}
       </div>
     </section>
     <section aria-labelledby="billing-invoices" className={section}>

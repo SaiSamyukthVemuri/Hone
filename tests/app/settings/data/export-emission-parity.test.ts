@@ -6,8 +6,10 @@ import {
   auditEmissionParity, auditSourceCountCoverage,
   exportedResources,
   expectedCsvFiles,
-  pendingResources
 } from "@/lib/export/resource-registry";
+import { inventoryFor } from "@/lib/export/resource-inventory";
+const everyMigration = inventoryFor(() => true);
+const onProduction = inventoryFor((m) => m === "0287");
 const BASE_CSV_HEADERS: Readonly<Record<string, readonly string[]>> = {
   "waitlist-decline-answers.csv": ["answer_id", "followup_id", "entry_id", "invitation_id", "client_id", "kind", "why_not_work", "better_times", "submitted_at", "answers_erased_at"],
   "client_consent_signatures.csv": ["id", "client_id", "template_id", "template_title_snapshot", "template_body_snapshot", "template_version", "template_hash", "signature_name", "signed_at", "response", "response_label_snapshot", "created_at"],
@@ -45,6 +47,7 @@ let declineCalls: Array<{ args: Record<string, unknown>; ownerChecksBefore: numb
 let declineHandler: (args: Record<string, unknown>) => { data: unknown; error: unknown } = () => ({ data: [], error: null });
 let completedExportReads = 0;
 let failingTables = new Set<string>();
+let missingTables = new Set<string>();
 let mutateSelect: ((table: string, columns: string) => string) | null = null;
 function builder(
   result: StubResult,
@@ -106,6 +109,9 @@ function makeClient() {
             return Promise.resolve({ error: null });
           },
         };
+      }
+      if (missingTables.has(table)) {
+        return builder({ data: null, error: { code: "PGRST205", message: `Could not find the table 'public.${table}' in the schema cache` }, count: null }, table);
       }
       return failingTables.has(table)
         ? builder(
@@ -298,12 +304,35 @@ describe("the manifest describes itself honestly", () => {
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
     expect(
       manifest.not_exported.map((r: { resource: string }) => r.resource).sort(),
-    ).toEqual(pendingResources().map((e) => e.resource).sort());
+    ).toEqual(everyMigration.pending.map((e) => e.resource).sort());
     for (const row of manifest.not_exported) {
       expect(String(row.reason).length).toBeGreaterThan(0);
       expect(Object.keys(row).sort()).toEqual(["reason", "resource", "tier"]);
     }
-    for (const e of pendingResources()) expect(e.disposition.ticket).toMatch(/^TRUTH-01/);
+    for (const e of everyMigration.pending) expect(e.disposition.ticket).toMatch(/^TRUTH-01/);
+  });
+  it("names only the record types the connected database has, in the manifest and the README", async () => {
+    missingTables = new Set(["waitlist_times_feedback", "client_id_photos", "payment_refund_failure_reviews"]);
+    try {
+      const zip = await buildArchive();
+      const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
+      const readme = await zip.files["README.txt"].async("string");
+      expect(manifest.not_exported.map((r: { resource: string }) => r.resource)).toEqual(onProduction.pending.map((e) => e.resource));
+      for (const { resource } of [...onProduction.pending, ...onProduction.excluded]) expect(readme).toMatch(new RegExp(`^- ${resource}[: ]`, "m"));
+      for (const { resource } of [...everyMigration.pending, ...everyMigration.excluded]) {
+        if (!onProduction.resources.includes(resource)) expect(readme).not.toMatch(new RegExp(`^- ${resource}[: ]`, "m"));
+      }
+    } finally {
+      missingTables = new Set();
+    }
+  });
+  it("refuses the archive when it cannot establish what the database has", async () => {
+    failingTables = new Set(["client_id_photos"]);
+    try {
+      await expect(buildArchive()).rejects.toThrow(/couldn’t confirm which records/);
+    } finally {
+      failingTables = new Set();
+    }
   });
   it("the export format version is unchanged by this slice", async () => {
     const zip = await buildArchive();
@@ -315,7 +344,7 @@ describe("the README states its own incompleteness", () => {
   it("lists every omitted resource by name", async () => {
     const zip = await buildArchive();
     const readme = await zip.files["README.txt"].async("string");
-    for (const { resource } of pendingResources()) {
+    for (const { resource } of everyMigration.pending) {
       expect(readme, `${resource} missing from the README omissions`).toContain(resource);
     }
   });

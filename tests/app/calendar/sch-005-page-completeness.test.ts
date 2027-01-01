@@ -105,6 +105,7 @@ describe("calendar service menus", () => {
     const tree = elements(await CalendarPage({
       searchParams: Promise.resolve({ view, day: "2026-10-19", layout: "grid" }),
     }));
+    expect(state.getActiveServices).toHaveBeenLastCalledWith("studio-1", "calendar");
     const sidebar = tree.find(el => el.type === CalendarSidebar);
     expect(sidebar?.props.findTime).toHaveProperty("services",
       menu.map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes })),
@@ -122,6 +123,19 @@ describe("calendar service menus", () => {
     const services = openings[0].props.services;
     expect(services).toStrictEqual(menu);
     for (const consumer of [...columns, ...mobile]) expect(consumer.props.services).toBe(services);
+  });
+
+  it.each(["week", "day", "month"])("%s offers a staff-only service to staff and marks it", async view => {
+    const staffOnly = { ...menu[2], id: "private", name: "Private visit", staff_booking: "enabled" };
+    state.getActiveServices.mockResolvedValueOnce([menu[2], staffOnly] as Service[]);
+    const tree = elements(await CalendarPage({
+      searchParams: Promise.resolve({ view, day: "2026-10-19", layout: "grid" }),
+    }));
+    const findTime = tree.find(el => el.type === CalendarSidebar)?.props.findTime as { services: { name: string }[] };
+    expect(findTime.services.map(service => service.name)).toEqual(["Short visit", "Private visit · Staff only"]);
+    const openings = tree.filter(el => el.type === CalendarOpeningBooking);
+    expect(openings).toHaveLength(view === "month" ? 0 : 1);
+    for (const opening of openings) expect(opening.props.services).toStrictEqual([menu[2], staffOnly]);
   });
 });
 
@@ -184,6 +198,26 @@ describe("SCH-005 the real views receive every loaded appointment", () => {
     const shown = [...byDate.values()].flat();
     expect(shown).toHaveLength(1100);
     expect(new Set(shown.map((a) => a.id)).size).toBe(1100);
+  });
+});
+
+describe("a calendar address with a date it cannot read still opens the calendar", () => {
+  it.each<[Record<string, string | undefined>, Record<string, string | undefined>]>([
+    [{ view: "month", month: "2026-10-01", day: "x" }, { view: "month", month: "2026-10-01" }],
+    [{ week: "soon" }, {}], [{ week: "2026-02-31" }, {}], [{ day: "soon" }, {}], [{ day: "2026-13-45", week: "" }, {}],
+    [{ day: "soon", week: "2026-10-18" }, { week: "2026-10-18" }],
+    [{ view: "day", day: "2026-13-45" }, { view: "day" }],
+    [{ view: "day", day: ["2026-10-19", "2026-10-20"] as unknown as string }, { view: "day" }],
+  ])("%o opens the same dates as %o", async (unreadable, without) => {
+    state.team = unreadable.view === "day";
+    const loaded = async (params: Record<string, string | undefined>) => {
+      state.calls = [];
+      await CalendarPage({ searchParams: Promise.resolve(params) });
+      return state.calls;
+    };
+    const expected = await loaded(without);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(await loaded(unreadable)).toEqual(expected);
   });
 });
 

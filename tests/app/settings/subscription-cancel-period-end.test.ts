@@ -49,7 +49,7 @@ beforeEach(() => {
   h.ids.mockResolvedValue({ data: { customer: "cus_1", subscription: "sub_1", invoice: null }, error: null });
   h.process.mockResolvedValue("scheduled");
   h.consent.mockResolvedValue({ data: true, error: null });
-  h.profile.mockResolvedValue({ hasMethod: true, taxIds: [], renews: 1798200000, ends: null });
+  h.profile.mockResolvedValue({ monthly: 9900, monthlyPlan: "studio", hasMethod: true, taxIds: [], renews: 1798200000, ends: null });
 });
 
 afterEach(() => vi.useRealTimers());
@@ -156,6 +156,7 @@ describe("a plan change is confirmed with the price, the date and the cancellati
 
   it("a dearer plan is not requested without the ticked box, and with it the owner's own words are saved", async () => {
     status = { ...active, plan: "solo" };
+    h.profile.mockResolvedValue({ monthly: 4900, monthlyPlan: "solo", renews: 1798200000 });
     await expect(changeSubscription(studio.id, "chg-1", form({ target: "studio" }))).rejects.toThrow("redirect /settings/subscription?error=charge&plan=studio");
     expect([requests, h.consent.mock.calls]).toEqual([[], []]);
     expect(await page({ error: "charge", plan: "studio" })).toContain("Please confirm the monthly charge for your plan.");
@@ -238,3 +239,45 @@ describe("a written-off renewal invoice", () => {
     expect(html).not.toContain("closed without payment");
   });
 });
+
+describe("the current Studio rate is checked again before saving a move to Solo", () => {
+  const date = "December 25, 2026";
+  const confirmed = (amount: number | "unknown") =>
+    form({ target: "solo", charge_consent: "plan change 2026-12-26.solo." + date + ".confirm." + amount });
+  it.each([
+    [3900, "studio", 3900], [4899, "studio", 4899], [null, null, "unknown"], [null, "studio", "unknown"],
+  ] as const)("requires confirmation when the profile has %s on %s", async (monthly, monthlyPlan, amount) => {
+    h.profile.mockResolvedValue({ monthly, monthlyPlan, renews: 1798200000 });
+    for (const stale of [toSolo(), confirmed(4000), confirmed(amount === "unknown" ? 3900 : "unknown")]) {
+      await expect(changeSubscription(studio.id, "chg-1", stale)).rejects.toThrow("?error=stale");
+    }
+    await expect(changeSubscription(studio.id, "chg-1", form({ target: "solo" }))).rejects.toThrow("?error=charge&plan=solo");
+    expect([requests, h.consent.mock.calls, h.process.mock.calls]).toEqual([[], [], []]);
+    await expect(changeSubscription(studio.id, "chg-1", confirmed(amount))).rejects.toThrow("?notice=change");
+    expect(requests).toHaveLength(1);
+    expect(h.consent).toHaveBeenCalledTimes(1);
+    expect(h.consent.mock.calls[0][0]).toMatchObject({
+      p_plan: "solo", p_price_minor: 4900, p_price_currency: "usd", p_charge_version: "plan change 2026-12-26",
+      p_charge_text: expect.stringContaining("By confirming, you authorize Hone Care, Inc. to charge your card $49 USD"),
+    });
+    expect(h.process).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not use a confirmation for a previous rate if the studio has since changed plans", async () => {
+    await expect(changeSubscription(studio.id, "chg-1", confirmed(3900))).rejects.toThrow("?error=stale");
+    expect([requests, h.consent.mock.calls, h.process.mock.calls]).toEqual([[], [], []]);
+  });
+});
+
+it.each([["studio", "solo", 4900], ["solo", "studio", 9900]] as const)(
+  "rejects a stale change from %s when billing already shows %s, even after confirmation",
+  async (plan, monthlyPlan, monthly) => {
+    status = { ...active, plan };
+    h.profile.mockResolvedValue({ monthly, monthlyPlan, renews: 1798200000 });
+    for (const suffix of ["", ".confirm.unknown"]) {
+      const proposed = form({ target: monthlyPlan, charge_consent: "plan change 2026-12-26." + monthlyPlan + ".December 25, 2026" + suffix });
+      await expect(changeSubscription(studio.id, "chg-1", proposed)).rejects.toThrow("?error=stale");
+    }
+    expect([requests, h.consent.mock.calls, h.process.mock.calls]).toEqual([[], [], []]);
+  },
+);

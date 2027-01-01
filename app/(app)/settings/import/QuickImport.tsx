@@ -1,6 +1,7 @@
 "use client";
 
 import { displayArea } from "@/lib/sessions/display-area";
+import { CLIENT_NAME_MAX } from "@/lib/clients/identity";
 import { copyText } from "@/lib/clipboard/copy-text";
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
@@ -225,7 +226,7 @@ function PreviewView({ preview }: { preview: PreviewSummary }) {
 
       {preview.errorRows > 0 ? (
         <p className="text-xs text-red-700 dark:text-red-300">
-          {preview.errorRows} row(s) have no usable name and will not be imported.
+          {preview.errorRows} row(s) will not be imported. The name is missing or longer than {CLIENT_NAME_MAX} characters.
         </p>
       ) : null}
 
@@ -249,6 +250,11 @@ function PreviewView({ preview }: { preview: PreviewSummary }) {
           >
             <span className="font-medium">{g.fullName || "(no name)"}</span>
             <StatusChip action={g.action} />
+            {g.action === "skip_duplicate" && g.duplicateReason ? (
+              <span className="text-xs text-neutral-500">
+                {g.duplicateReason} as a client already in Hone
+              </span>
+            ) : null}
             {g.memoryRowCount > 0 ? (
               <span className="text-xs text-neutral-500">
                 {g.memoryRowCount} memory row(s)

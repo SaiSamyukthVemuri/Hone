@@ -24,6 +24,7 @@ type FindTimeInput = {
   practitionerId?: string | null;
   fromDate: string;
   toDate: string;
+  firstOnly?: boolean;
 };
 
 type FindTimeResult =
@@ -84,8 +85,10 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
     serviceDurationMinutes: service.data.default_duration_minutes,
     practitionerCapacityEnabled: capacityOn,
   };
+  const firstOnly = params.firstOnly === true;
   const load = (id: string | null) => loadSlotsForAuthorizedDates(
-    supabase, { ...context, practitionerId: id }, dates, now, { packing: INTERNAL_SLOT_PACKING },
+    supabase, { ...context, practitionerId: id }, dates, now,
+    { packing: INTERNAL_SLOT_PACKING, stopAfterFirstMatch: firstOnly },
   );
   const shared = capacityOn ? undefined : await load(null);
   if (shared && !shared.ok) return readFailure("slots");
@@ -126,5 +129,6 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
     }
   }
   const openings = dates.flatMap(date => openingsByDate.get(date) ?? []);
+  if (firstOnly) return { ok: true, openings: openings.slice(0, 1) };
   return limited ? { ok: true, openings, limited: true } : { ok: true, openings };
 }

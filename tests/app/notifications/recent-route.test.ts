@@ -15,7 +15,7 @@ function query() {
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, from: () => query() }) }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio: { id: STUDIO, timezone: "UTC" }, practitioner: { id: STAFF, role } }) }));
-vi.mock("@/lib/notifications/disinfectant-alerts", () => ({ checkOverdueDisinfectantAlerts: async () => overdue }));
+vi.mock("@/lib/notifications/disinfectant-alerts", () => ({ checkDisinfectantNotices: async () => overdue }));
 import { GET } from "@/app/api/notifications/recent/route";
 
 beforeEach(() => {
@@ -23,7 +23,7 @@ beforeEach(() => {
   user = { id: "u" };
   role = "owner";
   result = { data: [], error: null };
-  overdue = { status: "ok", alerts: [{ id: "d", contextLabel: "Jar", daysOverdueText: "2 days overdue", href: "/records?record=1" }] };
+  overdue = { status: "ok", alerts: [{ id: "d", contextLabel: "Jar", title: "Disinfectant replacement overdue by 2 days.", href: "/records?record=1" }] };
 });
 
 describe("GET /api/notifications/recent", () => {
@@ -33,7 +33,7 @@ describe("GET /api/notifications/recent", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store, private");
     expect(await res.json()).toEqual({
       items: [{ id: "a", title: "New", body: "b", created_at: "t2" }],
-      alerts: [{ id: "d", text: "Jar: 2 days overdue", href: "/records?record=1" }],
+      alerts: [{ id: "d", text: "Jar: Disinfectant replacement overdue by 2 days.", href: "/records?record=1" }],
     });
     expect(calls).toContainEqual(["eq", "studio_id", STUDIO]);
     expect(calls).toContainEqual(["is", "read_at", null]);

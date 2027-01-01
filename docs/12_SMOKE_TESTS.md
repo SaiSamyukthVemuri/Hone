@@ -78,6 +78,12 @@ Confirms the unauthenticated public booking error logs never carry raw client PI
 
 Do NOT exercise this against production data.
 
+### Interrupted form checks in an isolated studio
+
+Use fictional records and a fake payment provider. Try a double submit before the first reply. Check one intended operation. Drop a week lookup after entering booking details. Check that the selected date and entered details survive, the failed lookup is distinguishable from no availability, and Try again reloads the same week. On an untouched form, also verify the initial booking error screen and recovery.
+
+Interrupt a consent or intake save and check the recorded result before trying again. Reopen in another tab, change the applicable consent, and verify that an old signature cannot be silently applied to a different agreement. Check that a different client never sees those entries. Interrupt the reply after a successful card setup. Verify the saved card against the provider fixture and the portal before any new attempt. Check recovery after using Back and returning to the form. A message that asks for confirmation is insufficient evidence of a completed write.
+
 ## 2. Portal smoke
 
 1. Request a magic link at `/portal/login?studio=willow-electrolysis` for a test client.
@@ -1060,6 +1066,10 @@ Flow: Copy template → paste rows (Google Sheets/Excel TSV or CSV; include the 
 
 Safety invariants, all unchanged from PR #257: two rows for the same client (e.g. Upper lip + Chin, same email) group into **one** client with two memory rows; a row matching an existing client by email/phone/name+DOB is **skipped**, never overwritten or merged; a same-name-only match is created with a "Review" warning, never merged; imported history is labelled "Imported history, not charted live in Hone." and never writes `sessions`/`session_blocks`/`appointments`; the raw pasted text is never stored or logged; 2000-row cap; no OCR, AI, API sync, upload, external fetch, email, SMS or payment.
 
+In a fresh disposable test studio, preview three fictional visits. Give rows 1 and 3 the same email but different names and put a valid unrelated visit on row 2. Verify the error names only the affected row numbers, Confirm import is absent and no clients, batches or memories exist. Repeat with conflicting birth dates and with phone only. For two real people who share a contact, keep both in one file. Choose a person who is not yet in Hone, clear every shared email and phone on all of their rows, and make their other details the same on each row. In the preview, check that this person says Create once, with all of their visits. Leaving either shared contact, or importing the two people one after the other, skips the second person as an existing client.
+
+Correct the fictional paste so rows 1 and 3 are visits by the same client. Preview again, confirm once and verify two clients, three memories and their exact attribution. After reopening, preview the corrected file again and check that both existing matches are skipped. The original conflicting file must still be refused, even after those contacts exist. Verify the saved records are unchanged.
+
 ### 3. Root fix still pending
 
 Self-service import stays disabled until a **staged / transactional / resumable** import exists — stage the rows, commit atomically or resume idempotently, plus an **attach-to-existing-client** repair path so a retry can complete a partial import instead of skipping it. That is a separate, migration-owning project. Until it ships, do **not** describe Quick Import as safe or self-service anywhere. Tracked as **L24** in [docs/production/known-limitations.md](./production/known-limitations.md); the decision is recorded under IMPORT-01 in [docs/13](./13_BACKLOG_AND_DECISIONS.md).
@@ -1557,3 +1567,17 @@ On an isolated stack, check a prior pilot, a nonmember and a brand new studio wi
 ## Staff-only service smoke test
 
 In an isolated studio with fake payments and outbound mail captured locally, create a paid staff-only consultation beside a public one. Verify that the anonymous booking page and portal picker offer only the public service. A direct request for the staff service must fail without creating a client or hold. Book the staff service from the client profile, then archive it. Verify that staff cannot create a second booking and that the original visit still accepts charting and quotes the correct amount. Review the fake charge, restore the service for staff, and recheck the public menu. Never use live cards in this test.
+
+## Business overview
+
+With a synthetic owner, compare confirmed bookings in the studio's time zone against
+Business → Overview for the rest of this week, next week and the week after.
+Check the week boundary, missing prices, custom prices and available hours.
+Open a day, follow an appointment and return to the same day. Repeat at phone width.
+Check that a failed read gives an unavailable state and that an empty week stays empty.
+
+With the same owner, open Dashboard and show the practice overview. Confirm the
+dashboard and its initial payload contain no projected amounts. Open Business →
+Overview, then go back and reload Dashboard. Confirm amounts stay off Dashboard.
+Verify that a practitioner cannot open the report. Compare earned value and
+collections separately against Financials and Statements for the same visits.

@@ -149,10 +149,17 @@ async function sendHeldWelcome(claim: StudioWelcomeClaim, deps: StudioWelcomeDep
   if (!deps.transport) {
     return "not_configured";
   }
+  const studio = claim.studio_name?.trim().toLowerCase();
+  const placeholder = claim.source === "paid" && !claim.invited &&
+    [claim.owner_name, claim.recipient.split("@")[0]].some(value => {
+      const starter = value?.trim().replace(/\s+/g, " ");
+      return !!starter && (studio === (starter.slice(0, 89) + "'s studio").toLowerCase() ||
+        studio === (starter.slice(0, 85) + "'s new studio").toLowerCase());
+    });
   const mail = buildStudioWelcomeEmail({
     studioId: claim.studio,
-    studioName: claim.studio_name ?? "",
-    ownerName: claim.owner_name,
+    studioName: placeholder ? "" : claim.studio_name ?? "",
+    ownerName: placeholder ? null : claim.owner_name,
     plan: parsePlanKey(claim.plan),
     invited: claim.invited,
     paid: claim.source === "paid",

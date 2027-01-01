@@ -35,7 +35,7 @@ import {
 } from "@/lib/supabase/queries";
 import { isAdmin } from "@/lib/admin";
 import { todayInTz } from "@/lib/booking/tz";
-import { loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
+import { loadDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { AppFooter } from "@/app/_components/AppFooter";
 import { SkipLink } from "@/app/_components/marketing/SkipLink";
 import { timed } from "@/lib/observability/perf-timing";
@@ -82,15 +82,14 @@ export default async function AppLayout({
     <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
       <BlockDraftScope scope={draftScope(practitioner.id, studio.id)} />
-      {canSwitchStudio && (
-        <PageStudioGuard
-          key={studio.id}
-          studioId={studio.id}
-          studioName={studio.name}
-          checkAction={pageStudioStatusAction}
-          switchBackAction={switchStudioAction}
-        />
-      )}
+      <PageStudioGuard
+        key={studio.id}
+        studioId={studio.id}
+        studioName={studio.name}
+        checkOnReturn={canSwitchStudio}
+        checkAction={pageStudioStatusAction}
+        switchBackAction={switchStudioAction}
+      />
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>
@@ -213,7 +212,7 @@ async function loadOverdueDisinfectantCount(
 ): Promise<number> {
   try {
     const supabase = await createClient();
-    const alerts = await loadOverdueDisinfectantAlerts(
+    const alerts = await loadDisinfectantNotices(
       supabase,
       studioId,
       todayInTz(timezone),

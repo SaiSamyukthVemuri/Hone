@@ -11,6 +11,10 @@ export function absorbTransportFailure(error: unknown): void {
   if (!isServerActionTransportFailure(error)) throw error;
 }
 
+export function absorbUnconfirmedResponse(error: unknown): void {
+  if (!isUnconfirmedActionResponse(error)) throw error;
+}
+
 // Constraint: A broken response can follow a successful write. Reconcile before retrying.
 export function isUnconfirmedActionResponse(error: unknown): boolean {
   return (

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import { utcInstantFromLocal } from "@/lib/booking/tz";
+import { resolveTimeFormat } from "@/lib/booking/tz";
+import { blockRangeFromLocal } from "@/lib/booking/local-time-policy";
 import { ALL_PRACTITIONERS_SCOPE_VALUE } from "@/lib/calendar/block-scope";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
@@ -47,16 +48,10 @@ export async function createCalendarTimedBlockAction(
     };
   }
 
-  const startsAt = utcInstantFromLocal(
-    dateStr,
-    startLocal,
-    studio.timezone,
-  ).toISOString();
-  const endsAt = utcInstantFromLocal(
-    dateStr,
-    endLocal,
-    studio.timezone,
-  ).toISOString();
+  const range = blockRangeFromLocal(dateStr, startLocal, endLocal, studio.timezone, resolveTimeFormat(studio));
+  if (!range.ok) return { ok: false, error: range.error };
+  const startsAt = range.startsAt.toISOString();
+  const endsAt = range.endsAt.toISOString();
   if (new Date(endsAt).getTime() <= Date.now()) {
     return { ok: false, error: "Blocked time must end in the future." };
   }

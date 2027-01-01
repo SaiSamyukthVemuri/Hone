@@ -201,8 +201,8 @@ function applyMigration(sql, tables, functions) {
   }
 }
 
-export function buildSchemaSnapshot(dir = path.join(REPO_ROOT, "supabase/migrations")) {
-  const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+export function buildSchemaSnapshot(dir = path.join(REPO_ROOT, "supabase/migrations"), includes = () => true) {
+  const files = readdirSync(dir).filter((f) => f.endsWith(".sql") && includes(f.slice(0, 4))).sort();
   const hash = createHash("sha256");
   const tables = new Set();
   const functions = new Map();

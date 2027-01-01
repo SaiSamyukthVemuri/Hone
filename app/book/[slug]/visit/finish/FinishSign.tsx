@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
+import { refusedBookingMessage } from "@/lib/booking/lost-booking-reply";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
 import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
@@ -87,13 +89,15 @@ export function FinishSign({
   const needsIntake = intake !== null;
   const [phase, setPhase] = useState<"intake" | "review">(needsIntake ? "intake" : "review");
   const [intakeReady, setIntakeReady] = useState<IntakeReady | null>(null);
-  const [agreed, setAgreed] = useState<Record<string, boolean>>({});
+  const [agreed, setAgreed] = useState<Record<string, string | undefined>>({});
   const [accuracy, setAccuracy] = useState(false);
   // Constraint: A refresh can change the terms while the component stays mounted.
   const [acceptedTerms, setAcceptedTerms] = useState<string | null>(null);
   const terms = displayedPolicyHash ?? policy;
   const policyOk = policy == null || acceptedTerms === terms;
-  const [signature, setSignature] = useState("");
+  const signingFor = JSON.stringify(consents.map(({ id, templateHash }) => [id, templateHash]));
+  const [signedName, setSignedName] = useState({ signingFor, value: "" });
+  const signature = signedName.signingFor === signingFor ? signedName.value : "";
   const [notes, setNotes] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
@@ -101,6 +105,9 @@ export function FinishSign({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
+  const deciding = useRef(false);
+  const replyLost = useRef(false);
+  const [releasing, startReleasing] = useTransition();
   const [pending, startPending] = useTransition();
 
   const accuracyFromIntake = intakeReady?.responses.ack_accurate === true;
@@ -119,7 +126,7 @@ export function FinishSign({
   function reviewErrors(): Record<string, string> {
     const errors: Record<string, string> = {};
     if (!accuracyFromIntake && !accuracy) errors.accuracy = "Check the box to confirm your health information is accurate.";
-    for (const c of consents) if (!agreed[c.id]) errors[`agree-${c.id}`] = `Check the box to agree to “${c.title}”.`;
+    for (const c of consents) if (!c.templateHash || agreed[c.id] !== c.templateHash) errors[`agree-${c.id}`] = `Check the box to agree to “${c.title}”.`;
     if (!policyOk) errors.policy = "Check the box to accept the booking policy.";
     if (signing && signature.trim().length < 2) errors.signature = "Type your full name to sign.";
     return errors;
@@ -140,6 +147,7 @@ export function FinishSign({
   }
 
   function confirm() {
+    if (pending || releasing || deciding.current) return;
     setError(null);
     if (needsIntake && !intakeReady) return editIntake();
     const problems = reviewErrors();
@@ -170,10 +178,18 @@ export function FinishSign({
       fd.append("template", `${c.id}:${c.templateHash}`);
       fd.set(`agree_${c.id}`, "true");
     }
+    deciding.current = true;
     startPending(async () => {
-      const r = await finishBookingAction(fd);
+      const r = await finishBookingAction(fd).catch(absorbUnconfirmedResponse);
+      if (!r) {
+        deciding.current = false;
+        replyLost.current = true;
+        setError("We couldn’t confirm your booking. Check your connection and appointments before trying again.");
+        return;
+      }
       if (!r.ok) {
-        setError(r.error);
+        deciding.current = false;
+        setError(refusedBookingMessage(r.error, replyLost.current));
         return;
       }
       setBooked(r);
@@ -196,9 +212,21 @@ export function FinishSign({
   }
 
   return (
-    <>
+    <fieldset className="contents" disabled={pending || releasing}>
       {hold ? (
-        <HoldSummary slug={hold.slug} holdId={holdId} title={hold.title} when={hold.when} expiresAt={hold.expiresAt} scopedFirstVisit={scopedFirstVisit} />
+        <HoldSummary
+          {...hold}
+          holdId={holdId}
+          scopedFirstVisit={scopedFirstVisit}
+          releasing={releasing}
+          startReleasing={(release) => {
+            if (deciding.current || pending || releasing) return;
+            deciding.current = true;
+            startReleasing(async () => {
+              if (!await release()) deciding.current = false;
+            });
+          }}
+        />
       ) : null}
       {needsIntake ? (
         <div id="finish-intake" tabIndex={-1} hidden={phase !== "intake"}>
@@ -248,8 +276,8 @@ export function FinishSign({
                   <summary className="cursor-pointer text-sm font-semibold">{c.title}</summary>
                   <p className="mt-3 whitespace-pre-wrap text-sm">{c.body}</p>
                 </details>
-                <Tick id={fieldId(`agree-${c.id}`)} name={`agree_${c.id}`} label={`I agree to “${c.title}”.`} checked={!!agreed[c.id]}
-                  error={fieldErrors[`agree-${c.id}`]} onChange={(v) => { setAgreed((a) => ({ ...a, [c.id]: v })); clearError(`agree-${c.id}`); }} />
+                <Tick id={fieldId(`agree-${c.id}`)} name={`agree_${c.id}`} label={`I agree to “${c.title}”.`} checked={!!c.templateHash && agreed[c.id] === c.templateHash}
+                  error={fieldErrors[`agree-${c.id}`]} onChange={(v) => { setAgreed((a) => ({ ...a, [c.id]: v ? c.templateHash : undefined })); clearError(`agree-${c.id}`); }} />
               </div>
             ))}
             {policy ? (
@@ -299,7 +327,7 @@ export function FinishSign({
                     value={signature}
                     aria-invalid={fieldErrors.signature ? true : undefined}
                     aria-describedby={`finish-signature-hint${fieldErrors.signature ? " finish-signature-error" : ""}`}
-                    onChange={(e) => { setSignature(e.target.value); clearError("signature"); }}
+                    onChange={(e) => { setSignedName({ signingFor, value: e.target.value }); clearError("signature"); }}
                   />
                 </label>
                 <p id="finish-signature-hint" className="mt-1 text-[13px] text-fg-muted">
@@ -316,6 +344,6 @@ export function FinishSign({
           </StepCard>
         </div>
       ) : null}
-    </>
+    </fieldset>
   );
 }

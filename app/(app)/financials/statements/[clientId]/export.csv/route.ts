@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
-import { statementCsv, statementCsvFileName } from "@/lib/finance/statement-csv";
+import { parseStatementCsvFormat, statementCsv, statementCsvFileName } from "@/lib/finance/statement-csv";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
@@ -28,15 +28,22 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!UUID.test(clientId)) return refuse(404, "not_found");
 
   const q = request.nextUrl.searchParams;
-  const result = await loadOwnerClientStatement({
-    practitioner,
-    studio,
-    clientId,
-    monthParam: q.getAll("month").length > 1 ? "invalid" : (q.get("month") ?? undefined),
-    viewParam: q.getAll("view").length > 1 ? "invalid" : (q.get("view") ?? undefined),
-    strict: true,
-    now: new Date(),
-  });
+  const format = parseStatementCsvFormat(q.getAll("format"));
+  if (format === null) return refuse(400, "bad_request");
+  let result: Awaited<ReturnType<typeof loadOwnerClientStatement>>;
+  try {
+    result = await loadOwnerClientStatement({
+      practitioner,
+      studio,
+      clientId,
+      monthParam: q.getAll("month").length > 1 ? "invalid" : (q.get("month") ?? undefined),
+      viewParam: q.getAll("view").length > 1 ? "invalid" : (q.get("view") ?? undefined),
+      strict: true,
+      now: new Date(),
+    });
+  } catch {
+    return refuse(503, "unavailable");
+  }
   if (!result.ok) {
     if (result.refusal === "not_owner") return refuse(403, "forbidden");
     if (result.refusal === "bad_request") return refuse(400, "bad_request");
@@ -46,7 +53,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   let body: string;
   try {
-    body = statementCsv(result.document, result.offDocumentWithMoney);
+    body = statementCsv(result.document, result.offDocumentWithMoney, format);
   } catch {
     return refuse(503, "unavailable");
   }
@@ -55,7 +62,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${statementCsvFileName(result.document.scope)}"`,
+      "Content-Disposition": `attachment; filename="${statementCsvFileName(result.document.scope, format)}"`,
       ...NO_STORE,
       "X-Content-Type-Options": "nosniff",
     },

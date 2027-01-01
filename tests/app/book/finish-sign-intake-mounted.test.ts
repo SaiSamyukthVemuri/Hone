@@ -5,11 +5,11 @@ import { expect, it, vi } from "vitest";
 import { INTAKE_STEPS, NONE_VALUE, type Question } from "@/lib/intake/questions";
 import { FinishSign } from "@/app/book/[slug]/visit/finish/FinishSign";
 
-const calls = vi.hoisted(() => ({ finish: vi.fn(), save: vi.fn(), submitIntake: vi.fn() }));
+const calls = vi.hoisted(() => ({ push: vi.fn(), release: vi.fn(), finish: vi.fn(), save: vi.fn(), submitIntake: vi.fn() }));
 vi.mock("@/app/book/[slug]/visit/finish/actions", () => ({ finishBookingAction: calls.finish }));
 vi.mock("@/app/intake/[token]/actions", () => ({ saveIntakeStepAction: calls.save, submitIntakeAction: calls.submitIntake }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/app/portal/rebook-actions", () => ({ releasePortalHoldAction: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: calls.push }) }));
+vi.mock("@/app/portal/rebook-actions", () => ({ releasePortalHoldAction: calls.release }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -332,6 +332,159 @@ it("requires fresh agreement when the policy changes during a scoped visit", asy
     await click(findButton("Confirm appointment"));
     expect(calls.finish).toHaveBeenCalledOnce();
     expect(calls.finish.mock.calls[0][0].get("policy_hash")).toBe("c".repeat(64));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("lets the client choose whether to leave after a released hold loses its response and the retry is refused", async () => {
+  const { host, root, click, findButton, edit } = harness();
+  calls.push.mockClear();
+  calls.finish.mockClear();
+  let released = false;
+  calls.release.mockReset().mockImplementation(async (request: FormData) => {
+    expect(request.get("holdId")).toBe("test");
+    if (released) return { ok: false };
+    released = true;
+    throw new TypeError("network error");
+  });
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "test", intake: null, consents: [], policy: null, clientName: "Test client",
+      reminders: null, dueLine: "$0 due today",
+      hold: { slug: "studio", title: "Visit", when: "Tuesday", expiresAt: new Date(Date.now() + 600_000).toISOString() },
+    })));
+    const note = host.querySelector("textarea")!;
+    await edit(note, "Keep this note");
+    await click(findButton("Change time"));
+    expect(released).toBe(true);
+    expect(host.querySelector('[data-testid="booking-hold"]')?.textContent).not.toMatch(/Time reserved|holding this time/);
+    await click(findButton("Change time"));
+    expect(calls.release).toHaveBeenCalledTimes(2);
+    expect(calls.push).not.toHaveBeenCalled();
+    expect(note.value).toBe("Keep this note");
+    expect(host.querySelector('[data-testid="booking-hold"]')?.textContent).toMatch(/unconfirmed/i);
+    await click(findButton("Return to available times"));
+    expect(host.textContent).toMatch(/lose.*unsaved/i);
+    await click(findButton("Stay on this page"));
+    expect(calls.push).not.toHaveBeenCalled();
+    expect(host.querySelector("textarea")!.value).toBe("Keep this note");
+    await click(findButton("Return to available times"));
+    await act(async () => {
+      const leave = findButton("Discard unsaved answers and leave");
+      leave.click();
+      leave.click();
+    });
+    expect(calls.push).toHaveBeenCalledOnce();
+    expect(calls.push).toHaveBeenCalledWith("/book/studio/visit");
+    expect(calls.finish).not.toHaveBeenCalled();
+    expect(calls.release).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps the review and notes on a refused hold release, then permits a confirmed retry", async () => {
+  const { host, root, click, findButton } = harness();
+  calls.push.mockClear();
+  calls.release.mockReset().mockResolvedValueOnce({ ok: false, error: "Synthetic refusal." }).mockResolvedValue({ ok: true });
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "test", intake: null, consents: [], policy: null, clientName: "Test client",
+      reminders: null, dueLine: "$0 due today",
+      hold: { slug: "studio", title: "Visit", when: "Tuesday", expiresAt: new Date(Date.now() + 600_000).toISOString() },
+    })));
+    const note = host.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, "Keep this note");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(findButton("Change time"));
+    expect(calls.push).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="booking-hold"] [role=alert]')?.textContent).toBeTruthy();
+    expect(host.querySelector("textarea")!.value).toBe("Keep this note");
+    await click(findButton("Change time"));
+    expect(calls.release).toHaveBeenCalledTimes(2);
+    expect(calls.push).toHaveBeenCalledOnce();
+    expect(calls.push).toHaveBeenCalledWith("/book/studio/visit");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("requires fresh agreement to changed forms after a lost response and keeps other answers", async () => {
+  const { host, root, click, findButton, edit } = harness();
+  const render = (hash: string) => act(async () => root.render(createElement(FinishSign, {
+    holdId: "test", intake: null, policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today",
+    consents: [
+      { id: "t1", title: "Consent", body: "Version " + hash, templateHash: hash },
+      { id: "t2", title: "Other", body: "Unchanged", templateHash: "unchanged" },
+    ],
+  })));
+  const agree = (id: string) => host.querySelector<HTMLInputElement>("#finish-agree-" + id)!;
+  const accuracy = () => host.querySelector<HTMLInputElement>('input[name="accuracy"]')!;
+  calls.finish.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({ ok: false, error: "Not available" });
+  try {
+    await render("h1");
+    await click(accuracy());
+    await click(agree("t1"));
+    await click(agree("t2"));
+    await edit(host.querySelector<HTMLInputElement>("#finish-signature")!, "Test client");
+    await click(findButton("Sign & confirm booking"));
+    expect(calls.finish).toHaveBeenCalledOnce();
+    await render("h2");
+    expect(agree("t1").checked).toBe(false);
+    expect(agree("t2").checked).toBe(true);
+    expect(accuracy().checked).toBe(true);
+    await click(findButton("Sign & confirm booking"));
+    expect(calls.finish).toHaveBeenCalledOnce();
+    await click(agree("t1"));
+    await edit(host.querySelector<HTMLInputElement>("#finish-signature")!, "Test client");
+    await click(findButton("Sign & confirm booking"));
+    expect(calls.finish).toHaveBeenCalledTimes(2);
+    expect((calls.finish.mock.calls[1][0] as FormData).getAll("template")).toEqual(["t1:h2", "t2:unchanged"]);
+    const refusal = host.querySelector('[role="alert"]')!.textContent;
+    expect(refusal).toContain("Not available");
+    expect(refusal).toMatch(/earlier attempt may have gone through.*before choosing another time/i);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it.each(["Confirm booking", "Change time"])("stays on review when %s loses the server reply", async (label) => {
+  const { host, root, click, findButton } = harness();
+  calls.push.mockClear();
+  calls.release.mockReset().mockResolvedValue({ ok: true });
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Not available" });
+  const action = label === "Confirm booking" ? calls.finish : calls.release;
+  const request = Promise.withResolvers<never>();
+  action.mockReset().mockReturnValueOnce(request.promise);
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "test", intake: null, consents: [], policy: null, clientName: "Test client",
+      reminders: null, dueLine: "$0 due today",
+      hold: { slug: "studio", title: "Visit", when: "Tuesday", expiresAt: new Date(Date.now() + 600_000).toISOString() },
+    })));
+    const accuracy = host.querySelector<HTMLInputElement>('input[name="accuracy"]')!;
+    await click(accuracy);
+    await act(async () => {
+      findButton(label).click();
+      findButton(label === "Confirm booking" ? "Change time" : "Confirm booking").click();
+    });
+    expect(action).toHaveBeenCalledOnce();
+    const competingButton = findButton(label === "Confirm booking" ? "Change time" : "Confirm booking");
+    await click(competingButton);
+    const locked = accuracy.matches(":disabled");
+    await act(async () => request.reject(new TypeError("Failed to fetch")));
+    expect(locked).toBe(true);
+    expect(label === "Confirm booking" ? calls.release : calls.finish).not.toHaveBeenCalled();
+    expect(host.textContent).toMatch(/connection/i);
+    expect(accuracy.checked).toBe(true);
+    expect(calls.push).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     host.remove();

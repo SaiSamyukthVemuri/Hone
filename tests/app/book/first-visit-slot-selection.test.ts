@@ -195,7 +195,8 @@ it("updates the heading, grid and available dates across week and month changes"
   expect(heading()).toBe(february);
   expect(container.querySelector('[role="grid"]')?.getAttribute("aria-label")).toBe(february);
   expect(container.textContent).toContain("couldn't load times");
-  expect(byLabel(`${day.format(new Date("2027-02-19"))}, no times`)?.disabled).toBe(true);
+  expect(byLabel(day.format(new Date("2027-02-19")))?.disabled).toBe(true);
+  expect(container.querySelector('[role="gridcell"][aria-label*="no times"]')).toBeNull();
   await click(byLabel("Previous month"));
   expect(byLabel(january)?.disabled).toBe(false);
   expect(byLabel(january)?.getAttribute("aria-selected")).toBe("true");

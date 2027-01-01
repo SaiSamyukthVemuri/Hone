@@ -82,6 +82,7 @@ describe("the overview's count of Needs attention comes from the model the panel
     upcomingVisitClients: Promise.resolve(new Set<string>()) as never,
     followUpAssistant: Promise.resolve({ items: [], totalFound: 0 }) as never,
     expiringSupplies: Promise.resolve([]) as never,
+    disinfectantNotices: Promise.resolve({ status: "ok" as const, alerts: [] }),
     isOwner: false,
     todayLocal: "2026-11-02",
     studioId: "studio-1",

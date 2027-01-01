@@ -129,7 +129,7 @@ describe("what a person types or chooses before the page works is what Hone rece
       { id: "second", name: "Second treatment", default_duration_minutes: 60 },
     ];
     await startAfter(
-      createElement(PortalRebookCard, { services, timezone: "America/Toronto", minDate: DAY, maxDate: "2030-03-07", studioName: "Studio" }),
+      createElement(PortalRebookCard, { pageOwner: "current-client", services, timezone: "America/Toronto", minDate: DAY, maxDate: "2030-03-07", studioName: "Studio" }),
       () => {
         field<HTMLSelectElement>("select").value = "second";
         field("input[type=date]").value = LATER;
@@ -140,7 +140,7 @@ describe("what a person types or chooses before the page works is what Hone rece
     expect(sent.rebookSlots.at(-1)).toEqual({ serviceId: "second", date: LATER });
     await press("10:00 am");
     await press("Book appointment");
-    expect(sent.rebook).toEqual([{ serviceId: "second", startsAt: `${LATER}T15:00:00.000Z`, notes: "Chin" }]);
+    expect(sent.rebook).toEqual([{ page_owner: "current-client", serviceId: "second", startsAt: `${LATER}T15:00:00.000Z`, notes: "Chin" }]);
   });
 
   it("cancelling: the reason and the note", async () => {

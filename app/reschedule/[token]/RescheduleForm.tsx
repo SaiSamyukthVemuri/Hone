@@ -1,6 +1,9 @@
 "use client";
 
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
+import { lostResponse } from "@/lib/actions/action-result";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { todayInTz } from "@/lib/booking/tz";
 import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { OnlyOnceStarted } from "@/components/forms/only-once-started";
@@ -94,7 +97,8 @@ export function RescheduleForm({
     studioPublicBookingHorizonMonths,
   );
   const [date, setDate] = useState(horizon.min);
-  const [slots, setSlots] = useState<Slot[]>([]);
+  const [slots, setSlots] = useState<Slot[] | null>([]);
+  const [slotsRetry, setSlotsRetry] = useState(0);
   const [picked, setPicked] = useState<Slot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{
@@ -104,7 +108,7 @@ export function RescheduleForm({
     emailStatus: "sent" | "failed" | "disabled";
   } | null>(null);
   const [loadingSlots, startLoading] = useTransition();
-  const [submitting, startSubmitting] = useTransition();
+  const [submitting, startSubmitting] = useSubmissionTransition();
   const [acknowledged, setAcknowledged] = useState(false);
   const earlyDate = useEarlyAnswer<HTMLInputElement>((box) => setDate(box.value));
   const [findingNext, startFindingNext] = useTransition();
@@ -132,12 +136,15 @@ export function RescheduleForm({
         r = await fetchRescheduleSlotsAction({ token, date });
       } catch (error) {
         if (cancelled) return;
-        throw error;
+        absorbUnconfirmedResponse(error);
+        setSlots(null);
+        setError("We couldn’t load times. Check your connection and try again.");
+        return;
       }
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
-        setSlots([]);
+        setSlots(null);
         return;
       }
       setSlots(r.slots);
@@ -145,7 +152,7 @@ export function RescheduleForm({
     return () => {
       cancelled = true;
     };
-  }, [token, date]);
+  }, [token, date, slotsRetry]);
 
   useEffect(() => {
     return () => { nextSearchRevision.current += 1; };
@@ -165,7 +172,9 @@ export function RescheduleForm({
         });
       } catch (error) {
         if (revision !== nextSearchRevision.current) return;
-        throw error;
+        absorbUnconfirmedResponse(error);
+        setError("We couldn’t check later dates. Check your connection and try again.");
+        return;
       }
       if (revision !== nextSearchRevision.current) return;
       if (!r.ok) {
@@ -188,6 +197,7 @@ export function RescheduleForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     if (!picked) {
       setError("Pick a time first.");
       return;
@@ -209,7 +219,9 @@ export function RescheduleForm({
       }
     }
     startSubmitting(async () => {
-      const r = await rescheduleAppointmentViaTokenAction(fd);
+      const r = await rescheduleAppointmentViaTokenAction(fd).catch(
+        lostResponse("We couldn’t confirm the new time. Check your connection and appointment details before trying again."),
+      );
       if (!r.ok) {
         setError(r.error);
         return;
@@ -270,6 +282,7 @@ export function RescheduleForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
+      <fieldset disabled={submitting} className="contents">
       <label className="flex flex-col gap-2">
         <span
           className="text-[13px] font-medium"
@@ -297,6 +310,14 @@ export function RescheduleForm({
         </span>
         {loadingSlots ? (
           <p className="text-sm text-[#6B6B6B]">Loading slots…</p>
+        ) : slots === null ? (
+          <button
+            type="button"
+            onClick={() => setSlotsRetry((revision) => revision + 1)}
+            className="min-h-11 self-start rounded-full border border-[#cfd0c8] px-4 py-1.5 text-sm font-medium"
+          >
+            Retry times
+          </button>
         ) : slots.length === 0 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-[#6B6B6B]">
@@ -369,7 +390,7 @@ export function RescheduleForm({
         </OnlyOnceStarted>
       )}
 
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
       <div className="flex items-center gap-3">
         <button
@@ -397,6 +418,7 @@ export function RescheduleForm({
       <p className="text-sm text-neutral-600">
         Your current appointment stays booked until the new time is confirmed.
       </p>
+      </fieldset>
     </form>
   );
 }

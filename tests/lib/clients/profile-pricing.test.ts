@@ -97,10 +97,11 @@ describe("the loaders do not fetch a price for a non-owner (Sam's ruling)", () =
 describe("the profile page wires the ruling", () => {
   const PAGE = read("app/(app)/clients/[id]/page.tsx");
   it("the owner decision gates both loaders", () => {
+    expect(PAGE).toContain('import { getActiveServices } from "@/lib/clients/profile-booking";');
     expect(PAGE).toMatch(/const isOwner = canViewClientBilling\(practitioner\.role\);/);
     expect(PAGE).toMatch(/const priceReads = \{ includePrices: isOwner \};/);
     expect(PAGE).toContain("getClientById(studio.id, id, priceReads)");
-    expect(PAGE).toContain("getActiveServices(studio.id, { ...priceReads, forStaffBooking: true })");
+    expect(PAGE).toContain("getActiveServices(studio.id, priceReads)");
   });
 });
 describe("pinned notes: Overview AND the notes tab, one source, no second write path", () => {

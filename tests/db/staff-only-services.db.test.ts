@@ -80,6 +80,20 @@ describe("Staff only services", () => {
     expect((await adminQuery("select id from public.clients where studio_id=$1 and email=$2", [s.studioId, email])).rows).toEqual([]);
   });
 
+  it("refuses a waitlist invitation for the service and leaves the person waiting", async () => {
+    const round = await adminQuery("select * from public.open_new_client_waitlist_admission_round($1,$2,5)", [s.studioId, s.userId]);
+    expect(round.rows[0].result).toBe("opened");
+    const joined = await adminQuery("select * from public.create_practitioner_waitlist_entry($1,$2,'Prospect',$3,null,null)",
+      [s.studioId, s.userId, randomUUID() + "@example.test"]);
+    const entry = joined.rows[0].entry_id;
+    const invite = async (serviceId: string) => (await adminQuery(
+      "select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,1000)",
+      [s.studioId, s.userId, entry, serviceId, day(1), day(30)])).rows[0];
+    expect(await invite(consultation)).toMatchObject({ result: "invalid_service", invitation_id: null, raw_token: null });
+    expect((await adminQuery("select status from public.new_client_waitlist_entries where id=$1", [entry])).rows).toEqual([{ status: "waiting" }]);
+    expect((await invite(visible)).result).toBe("admitted");
+  });
+
   it("blocks publication by stale Show controls and direct updates, even while archived", async () => {
     const id = await createStaffService(s, "Staff treatment");
     for (const state of ["enabled", "archived"]) {

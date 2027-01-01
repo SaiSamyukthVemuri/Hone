@@ -177,11 +177,60 @@ it("a second press while the first request runs sends nothing more", async () =>
     let answer!: (r: { ok: boolean }) => void;
     h.start.mockReturnValue(new Promise((r) => { answer = r; }));
     f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
-    await f.submit();
+    const form = f.host.querySelector("form")!;
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
     expect(f.button("Send me a code")!.disabled).toBe(true);
     await f.click(f.button("Send me a code")!);
+    await f.submit();
     expect(h.start).toHaveBeenCalledTimes(1);
     await act(async () => answer({ ok: true }));
+  } finally {
+    f.done();
+  }
+});
+
+it("keeps the submitted address and code stable until the request settles, then allows edits after failure", async () => {
+  const f = await mount({ plan: "solo" });
+  try {
+    const email = f.host.querySelector<HTMLInputElement>('input[type="email"]')!;
+    const send = Promise.withResolvers<{ ok: true }>();
+    h.start.mockReturnValueOnce(send.promise);
+    f.fill(email, "owner@example.test");
+    await f.submit();
+    expect(email.matches(":read-only")).toBe(true);
+    await act(async () => send.reject(new TypeError("Failed to fetch")));
+    expect(f.host.textContent).toMatch(/couldn.t reach Hone/i);
+    expect(email.matches(":read-write")).toBe(true);
+
+    h.start.mockResolvedValueOnce({ ok: true });
+    await f.submit();
+    const code = f.host.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!;
+    const verify = Promise.withResolvers<{ ok: false; error: string }>();
+    h.confirm.mockReturnValueOnce(verify.promise);
+    f.fill(code, "12345678");
+    await f.submit();
+    expect(code.matches(":read-only")).toBe(true);
+    await f.submit();
+    expect(h.confirm).toHaveBeenCalledTimes(1);
+    await act(async () => verify.reject(new TypeError("Failed to fetch")));
+    expect(code.matches(":read-write")).toBe(true);
+    expect(code.value).toBe("12345678");
+  } finally {
+    f.done();
+  }
+});
+
+it("says so when a request fails for a reason no connection check recognises", async () => {
+  const f = await mount({ plan: "solo" });
+  try {
+    h.start.mockRejectedValueOnce(new Error('Server Action "abc" was not found on the server.'));
+    f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
+    await f.submit();
+    expect(f.host.querySelector('[role="status"]')!.textContent).toMatch(/couldn.t reach Hone/i);
+    expect(f.button("Send me a code")!.disabled).toBe(false);
   } finally {
     f.done();
   }

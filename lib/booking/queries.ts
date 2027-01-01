@@ -17,20 +17,41 @@ import type {
 } from "@/lib/types/database";
 import { dbErrorCode, dbFailureCode } from "@/lib/logging/error-class";
 
-type ServiceOptions = ProfileReadOptions & { forStaffBooking?: boolean };
+const activeServiceFields = {
+  calendar: ["id", "name", "modality", "sort_order", "default_duration_minutes", "price_cents", "staff_booking"],
+  readiness: ["active", "name", "modality", "default_duration_minutes"],
+} as const satisfies Record<string, readonly (keyof Service)[]>;
 
-export async function getActiveServices(
+type ServiceProjection = keyof typeof activeServiceFields;
+type ProjectedService<K extends ServiceProjection> = K extends ServiceProjection
+  ? Pick<Service, (typeof activeServiceFields)[K][number]>
+  : never;
+export type ReadinessService = ProjectedService<"readiness">;
+type ServiceRead = ProfileReadOptions | ServiceProjection;
+
+function activeServiceSelect(read: ServiceRead) {
+  return typeof read === "string" ? activeServiceFields[read].join(", ") : serviceSelect(read);
+}
+
+export function getActiveServices<K extends ServiceProjection>(
   studioId: string,
-  o: ServiceOptions = {},
-): Promise<Service[]> {
-  const db = await createClient();
-  const menu = db.from("services").select(serviceSelect(o)).eq("studio_id", studioId);
-  const { data, error } = await (o.forStaffBooking ? menu.or(STAFF_BOOKABLE) : menu.eq("active", true))
+  projection: K,
+): Promise<ProjectedService<K>[]>;
+export function getActiveServices(studioId: string, options?: ProfileReadOptions): Promise<Service[]>;
+export async function getActiveServices(studioId: string, read: ServiceRead = {}) {
+  const supabase = await createClient();
+  const menu = supabase
+    .from("services")
+    .select<string, Service | ProjectedService<ServiceProjection>>(activeServiceSelect(read))
+    .eq("studio_id", studioId);
+  const { data, error } = await (read === "calendar" ? menu.or(STAFF_BOOKABLE) : menu.eq("active", true))
     .order("sort_order", { ascending: true })
     .order("name");
   if (error) throw new Error(`Failed to load services: ${dbErrorCode(error)}`);
-  const rows = (data ?? []) as unknown as Service[];
-  return o.includePrices === false ? rows.map((r) => ({ ...r, price_cents: null })) : rows;
+  const rows = data ?? [];
+  return typeof read !== "string" && read.includePrices === false
+    ? rows.map((r) => ({ ...r, price_cents: null }))
+    : rows;
 }
 
 export async function servicesHaveCalendarColor(studioId: string): Promise<boolean> {
@@ -63,6 +84,7 @@ export async function getAllServices(studioId: string): Promise<Service[]> {
 
 export async function getAvailabilityDefaults(
   studioId: string,
+  requireComplete = false,
 ): Promise<StudioAvailabilityDefault[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -72,6 +94,7 @@ export async function getAvailabilityDefaults(
     .order("day_of_week");
   if (error)
     throw new Error(`Failed to load weekly defaults: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioAvailabilityDefault[];
 }
 
@@ -79,6 +102,7 @@ export async function getOverridesForRange(
   studioId: string,
   startDate: string,
   endDate: string,
+  requireComplete = false,
 ): Promise<StudioAvailabilityOverride[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -89,10 +113,11 @@ export async function getOverridesForRange(
     .lte("effective_date", endDate)
     .order("effective_date");
   if (error) throw new Error(`Failed to load overrides: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioAvailabilityOverride[];
 }
 
-export async function getBlockouts(studioId: string): Promise<StudioBlockout[]> {
+export async function getBlockouts(studioId: string, requireComplete = false): Promise<StudioBlockout[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("studio_blockouts")
@@ -100,6 +125,7 @@ export async function getBlockouts(studioId: string): Promise<StudioBlockout[]> 
     .eq("studio_id", studioId)
     .order("starts_on");
   if (error) throw new Error(`Failed to load blockouts: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioBlockout[];
 }
 
