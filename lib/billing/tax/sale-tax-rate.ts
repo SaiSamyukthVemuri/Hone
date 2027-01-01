@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { divRoundHalfUp } from "@/lib/billing/tax/engine";
-import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_ARCHIVED_STAFF_SERVICE_HINT, TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
 import { localDateString } from "@/lib/booking/tz";
 import { dbFailureCode } from "@/lib/logging/error-class";
@@ -55,10 +55,11 @@ function refusedRead(step: "active" | "rate" | "choice", code: string): Appointm
   return REFUSED;
 }
 
+type VisitService = { active?: boolean; staff_booking?: string | null };
 type VisitRow = {
   starts_at?: string;
   service_id?: string | null;
-  service?: { active?: boolean } | Array<{ active?: boolean }> | null;
+  service?: VisitService | VisitService[] | null;
   studio?: { timezone?: string | null } | Array<{ timezone?: string | null }> | null;
 };
 type TaxPeriod = { id: string; effective_from: string; effective_to: string | null };
@@ -66,7 +67,7 @@ const one = <T,>(row: T | T[] | null | undefined): T | null | undefined => (Arra
 
 // Constraint: a tax ended and not replaced means untaxed; otherwise another tax in force that day is a missed tax.
 async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmentId: string): Promise<AppointmentSaleTax> {
-  const visit = await admin.from("appointments").select("starts_at, service_id, service:services(active), studio:studios(timezone)")
+  const visit = await admin.from("appointments").select("starts_at, service_id, service:services(active, staff_booking), studio:studios(timezone)")
     .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
   if (visit.error) return refusedRead("choice", readFailureCode(visit.error));
   const row = visit.data as VisitRow | null;
@@ -89,7 +90,9 @@ async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmen
   const missed = ended ? inForce.some((tax) => tax.effective_from > named.effective_from) : inForce.length > 0;
   if (!missed) return { kind: "taxed", label: null, rateMilliPct: null };
   const message = ended ? TAX_REPLACED_MESSAGE : TAX_NOT_IN_FORCE_MESSAGE;
-  return { kind: "refused", message: one(row.service)?.active === false ? message + TAX_HIDDEN_SERVICE_HINT : message };
+  const service = one(row.service);
+  const hint = service?.staff_booking === "archived" ? TAX_ARCHIVED_STAFF_SERVICE_HINT : service?.active === false && !service.staff_booking ? TAX_HIDDEN_SERVICE_HINT : "";
+  return { kind: "refused", message: message + hint };
 }
 
 export async function loadAppointmentSaleTax(

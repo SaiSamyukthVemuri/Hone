@@ -5,7 +5,7 @@ import {
   taxedTotalCents,
   type AppointmentSaleTax,
 } from "@/lib/billing/tax/sale-tax-rate";
-import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_ARCHIVED_STAFF_SERVICE_HINT, TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 const TAXED: AppointmentSaleTax = { kind: "taxed", label: "HST", rateMilliPct: 10000 };
 
@@ -137,6 +137,11 @@ describe("no rate for the visit date", () => {
     expect(await load(named)).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
     expect(await load({ ...named, appointments: { data: { ...VISIT, service: { active: false } }, error: null } }))
       .toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT });
+  });
+
+  it.each([["enabled", ""], ["archived", TAX_ARCHIVED_STAFF_SERVICE_HINT]])("does not send the owner to a button a staff-only service lacks (%s)", async (staff_booking, hint) => {
+    expect(await load({ ...named, appointments: { data: { ...VISIT, service: { active: false, staff_booking } }, error: null } }))
+      .toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE + hint });
   });
 
   it("is untaxed when the visit was before the studio's first tax started, by the studio's own date", async () => {

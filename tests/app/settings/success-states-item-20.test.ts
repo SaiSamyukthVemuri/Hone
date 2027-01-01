@@ -19,6 +19,7 @@ const sentence = (r: unknown) => { expect(r).toMatchObject({ ok: false }); const
 beforeEach(() => { state.role = "owner"; state.writes = 0; state.dbError = null; vi.spyOn(console, "error").mockImplementation(() => {}); });
 describe("services: every refusal is a returned sentence, and a refusal writes nothing", () => {
   it("validation and the owner gate", async () => {
+    expect(sentence(await createServiceAction(form({ name: "Facial", default_duration_minutes: "30" })))).toBe("This page is out of date. Reload it, then add the service again.");
     expect(sentence(await createServiceAction(form({ visibility: "public", new_service_name: "", default_duration_minutes: "30" })))).toBe("Enter the service name, then save again.");
     expect(sentence(await createServiceAction(form({ visibility: "public", new_service_name: "Cut", default_duration_minutes: "2" })))).toMatch(/between 5 and 480 minutes/);
     expect(sentence(await createServiceAction(form({ visibility: "public", new_service_name: "Cut", default_duration_minutes: "30", calendar_color: "rose-neon" })))).toMatch(/calendar colour/);

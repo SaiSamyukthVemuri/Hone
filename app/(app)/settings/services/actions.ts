@@ -73,6 +73,7 @@ async function assertOwner(): Promise<{ ok: true; studioId: string } | { ok: fal
 }
 
 const NAME_REQUIRED = "Enter the service name, then save again.";
+const PAGE_OUT_OF_DATE = "This page is out of date. Reload it, then add the service again.";
 const DURATION_INVALID = "Enter a duration between 5 and 480 minutes, then save again.";
 const COLOR_INVALID = "Choose a calendar colour from the list, then save again.";
 
@@ -82,7 +83,7 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
   const { studioId } = owner;
   // Constraint: New create forms omit "name" so a rolled-back handler cannot publish them.
   const name = nullable(formData.get("new_service_name"));
-  if (!name) return actionFailed(NAME_REQUIRED);
+  if (!name) return actionFailed(formData.has("new_service_name") || !formData.has("name") ? NAME_REQUIRED : PAGE_OUT_OF_DATE);
   const duration = parseDuration(formData.get("default_duration_minutes"));
   if (duration == null) return actionFailed(DURATION_INVALID);
 

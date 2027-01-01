@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import { getAvailabilityDefaults, getBlockouts, getOverridesForRange } from "@/lib/booking/queries";
 import { openStretches } from "@/lib/booking/open-time";
 import {
@@ -113,7 +114,7 @@ export async function loadOpenTime(
       getAvailabilityDefaults(studio.id, true),
       getOverridesForRange(studio.id, start, last, true),
       getBlockouts(studio.id, true),
-      supabase.from("services").select("id, default_duration_minutes").eq("studio_id", studio.id).eq("active", true),
+      supabase.from("services").select("id, default_duration_minutes").eq("studio_id", studio.id).or(STAFF_BOOKABLE),
       ownCalendars
         ? supabase
             .from("practitioners")
