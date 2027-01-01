@@ -69,10 +69,10 @@ The December 28 production read-back recorded 383 applied versions through `0710
 | Field | Value |
 |---|---|
 | **Hosted (production) migration max** | **0710**, declared in `docs/production/migration-state.json` after the notification and waitlist changes. |
-| **Repo migration max** | **0710** (`0710_notification_text_is_fixed.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Repo migration max** | **0748** (`0748_payment_receipts.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
 | **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
-| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. |
-| **Next free number** | Next free number is **0711** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. `0748` (`0748_payment_receipts.sql`, one permanent numbered receipt for each payment and waived fee) is above the hosted maximum and NOT applied. It is applied before its application change ships. `0711` to `0747` are reserved for other open work. |
+| **Next free number** | Next free number is **0749** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
 | **Project ref** | Canonical Hone production project. |
 
 ### December 28 notification and waitlist read-back

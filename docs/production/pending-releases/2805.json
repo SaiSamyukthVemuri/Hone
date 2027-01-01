@@ -1,0 +1,10 @@
+{
+  "pr": 2805,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0748_payment_receipts.sql"
+  ],
+  "release_receipt": "01-ops/2805-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Every receipt the application opens, and the portal's receipt list, comes from the 0748 commands, which must exist before the application ships."
+}

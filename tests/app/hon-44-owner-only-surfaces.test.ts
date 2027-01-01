@@ -99,7 +99,7 @@ describe("payment receipt page (HON-140)", () => {
   const src = read("app/(app)/clients/[id]/receipts/[attemptId]/page.tsx");
   it("refuses a non-owner before the receipt loader runs", () => {
     const refusal = src.indexOf('if (practitioner.role !== "owner")');
-    const load = src.indexOf("loadPaymentReceiptView(");
+    const load = src.indexOf("loadOwnerReceiptDocuments(");
     expect(refusal).toBeGreaterThan(-1);
     expect(load).toBeGreaterThan(refusal);
     expect(src).toMatch(/if \(practitioner\.role !== "owner"\) \{\s*return \(/);
