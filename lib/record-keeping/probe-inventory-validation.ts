@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { todayInTz } from "@/lib/booking/tz";
 import { isUuid } from "@/lib/sessions/probe-lot-validation";
 
 export type ProbeInventoryResolution =
@@ -25,7 +26,7 @@ const LOT_MAX = 120;
 
 export async function resolveProbeInventorySelection(
   supabase: SupabaseClient,
-  studioId: string,
+  studio: { id: string; timezone: string },
   input: ProbeInventoryInput,
 ): Promise<ProbeInventoryResolution> {
   const rawId = (input.probeInventoryItemId ?? "").trim();
@@ -72,7 +73,7 @@ export async function resolveProbeInventorySelection(
     .from("record_keeping_sterile_items")
     .select("id, studio_id, lot_number, probe_key, expiry_date, date_discarded, used_up_on")
     .eq("id", rawId)
-    .eq("studio_id", studioId)
+    .eq("studio_id", studio.id)
     .maybeSingle();
 
   if (error) {
@@ -120,7 +121,7 @@ export async function resolveProbeInventorySelection(
   }
 
   const expiry = (data.expiry_date as string | null) ?? null;
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayInTz(studio.timezone);
   const isExpired = expiry != null && expiry < todayIso;
   if (isExpired && !input.probeLotConfirmed) {
     return {

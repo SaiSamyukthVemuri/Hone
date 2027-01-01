@@ -141,7 +141,7 @@ describe("page + view thread the inventory through to the form", () => {
     "app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx",
   );
   it("the session page loads the inventory for electrolysis and passes it down", () => {
-    expect(PAGE).toMatch(/getProbeLotInventory\(studio\.id\)/);
+    expect(PAGE).toMatch(/getProbeLotInventory\(studio\.id, studio\.timezone\)/);
     expect(PAGE).toMatch(/probeLotInventory=\{probeLotInventory\}/);
   });
   it("the view forwards probeLotInventory to every BlockSetupForm mount", () => {

@@ -3,7 +3,7 @@
 import { CHART_CARD_CHECK_UNAVAILABLE_ERROR, CHART_HOLDS_CARD_MONEY_ERROR, checkChartCardMoney } from "@/lib/billing/appointment-card-guard";
 import { revalidatePath } from "next/cache";
 import { safeLog } from "@/lib/logging/safe-log";
-import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
+import { GENERIC_SESSION_COMMAND_ERROR, mapSessionCommandError } from "@/lib/sessions/session-command-errors";
 import { CHANGED_ELSEWHERE_MESSAGE, CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedElsewhere } from "@/lib/sessions/changed-elsewhere";
 import { mapBlockCommandError } from "@/lib/sessions/block-command-errors";
 import { redirect } from "next/navigation";
@@ -101,21 +101,25 @@ function parseAreasJson(value: FormDataEntryValue | null): string[] {
   return out;
 }
 
+const VISIT_DELETED_ERROR =
+  "This visit was deleted, so this was not saved. Copy any text you want to keep before you leave this page.";
+
 async function assertSessionVisible(
   studioId: string,
   clientId: string,
   sessionId: string,
-): Promise<void> {
+): Promise<{ deleted: boolean }> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("sessions")
-    .select("id")
+    .select("id, deleted_at")
     .eq("id", sessionId)
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
     .maybeSingle();
   if (error) throw new Error(`Failed to load session: ${dbErrorCode(error)}`);
   if (!data) throw new Error("Session not found.");
+  return { deleted: data.deleted_at != null };
 }
 
 type EnsureBlockParams = {
@@ -194,7 +198,7 @@ export async function addElectrolysisEntryAction(
       : null;
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if ((await assertSessionVisible(studio.id, clientId, sessionId)).deleted) return { ok: false, code: "not_persisted", error: VISIT_DELETED_ERROR };
 
   const apilusModalityRaw = pickEnum(
     formData.get("apilus_modality"),
@@ -355,7 +359,7 @@ export async function addLaserEntryAction(formData: FormData): Promise<ActionRes
   if (!zone) return actionFailed("Enter the treatment zone, then add the entry again.");
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if ((await assertSessionVisible(studio.id, clientId, sessionId)).deleted) return actionFailed(VISIT_DELETED_ERROR);
 
   const equipmentParams: Record<string, string> = {};
   const fluence = nullableString(formData.get("fluence"));
@@ -391,7 +395,7 @@ export async function addLaserEntryAction(formData: FormData): Promise<ActionRes
 async function softDeleteEntry(
   table: "electrolysis_entries" | "laser_entries",
   formData: FormData,
-): Promise<void> {
+): Promise<ActionResult> {
   const id = formData.get("id");
   const sessionId = formData.get("session_id");
   const clientId = formData.get("client_id");
@@ -408,7 +412,7 @@ async function softDeleteEntry(
   if (!practitioner.active) {
     throw new Error("Inactive practitioners cannot remove passes.");
   }
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if ((await assertSessionVisible(studio.id, clientId, sessionId)).deleted) return actionFailed(VISIT_DELETED_ERROR);
 
   const admin = createAdminClient();
   const { data, error } = await admin
@@ -455,16 +459,17 @@ async function softDeleteEntry(
   }
   revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
   revalidatePath(`/clients/${clientId}`);
+  return ACTION_OK;
 }
 
 export async function deleteElectrolysisEntryAction(
   formData: FormData,
-): Promise<void> {
-  await softDeleteEntry("electrolysis_entries", formData);
+): Promise<ActionResult> {
+  return softDeleteEntry("electrolysis_entries", formData);
 }
 
-export async function deleteLaserEntryAction(formData: FormData): Promise<void> {
-  await softDeleteEntry("laser_entries", formData);
+export async function deleteLaserEntryAction(formData: FormData): Promise<ActionResult> {
+  return softDeleteEntry("laser_entries", formData);
 }
 
 export async function updateSessionPriceAction(formData: FormData): Promise<void> {
@@ -486,7 +491,7 @@ export async function updateSessionPriceAction(formData: FormData): Promise<void
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") throw new Error("Only the studio owner can change prices.");
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if ((await assertSessionVisible(studio.id, clientId, sessionId)).deleted) throw new Error(VISIT_DELETED_ERROR);
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_session_price", {
@@ -520,7 +525,7 @@ export async function updateNextSessionNoteAction(
   const expectedNote = nullableString(formData.get("expected_next_session_note"));
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if ((await assertSessionVisible(studio.id, clientId, sessionId)).deleted) return { ok: false, error: VISIT_DELETED_ERROR };
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_next_session_note", {
@@ -557,7 +562,7 @@ export async function updateSessionPerformerAction(
   if (typeof clientId !== "string" || !clientId) return actionFailed("That client could not be found. Reload the page and try again.");
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if ((await assertSessionVisible(studio.id, clientId, sessionId)).deleted) return actionFailed(VISIT_DELETED_ERROR);
 
   const newPerformerId = typeof performerId === "string" && performerId
     ? performerId
@@ -656,6 +661,11 @@ export async function editSessionStartedAtAction(
 
   if (!practitioner.active) {
     return { ok: false, error: "Inactive practitioners cannot edit sessions." };
+  }
+  try {
+    if ((await assertSessionVisible(studio.id, clientId, sessionId)).deleted) return { ok: false, error: VISIT_DELETED_ERROR };
+  } catch {
+    return { ok: false, error: GENERIC_SESSION_COMMAND_ERROR };
   }
 
   const supabase = await createClient();

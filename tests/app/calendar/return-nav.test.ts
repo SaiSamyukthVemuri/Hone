@@ -70,7 +70,10 @@ describe("calendar return-nav wiring (source pins)", () => {
   it("the appointment preview carries the return context on its full-details link", () => {
     expect(DAYCOL).toMatch(/<AppointmentPreviewDrawer[\s\S]*?returnTo=\{returnTo\}/);
     const PREVIEW = read("app/(app)/calendar/AppointmentPreviewDrawer.tsx");
-    expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
+    expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}#appointment-details`\}/);
+  });
+  it("the full-details link points at the start of the detail page", () => {
+    expect(DETAIL).toMatch(/return \(\s*<div id="appointment-details" className="flex scroll-mt-24 flex-col gap-6">\s*<Link\s+href=\{back\.href\}/);
   });
   it("the detail page reads searchParams and uses a safe back href", () => {
     expect(DETAIL).toMatch(/appointmentReturn\(await searchParams\)/);
