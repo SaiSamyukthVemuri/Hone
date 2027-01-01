@@ -129,6 +129,7 @@ describe("createStudioTaxAction", () => {
 });
 
 describe("endStudioTaxAction", () => {
+  beforeEach(() => { h.tables = { studio_tax_services: { data: [], error: null } }; });
   const current = { id: "t1", label: "Studio tax", rate_milli_pct: 9975, effective_from: "2026-01-01", effective_to: null };
 
   it("ends the tax yesterday in the studio's timezone, so it is no longer on the card today", async () => {
@@ -165,6 +166,35 @@ describe("endStudioTaxAction", () => {
       ok: false,
       error: "A tax can be ended only after its start date.",
     });
+  });
+});
+
+describe("endStudioTaxAction while a service still uses the tax", () => {
+  beforeEach(() => { h.result = [{ result: "ended" }]; });
+  const end = () => endStudioTaxAction(form({ studio_tax_id: "t1" }));
+
+  it("names the services to change first, and never ends the tax", async () => {
+    h.tables = {
+      studio_tax_services: { data: [{ service_id: "svc-1" }, { service_id: "svc-2" }], error: null },
+      services: { data: [{ name: "Facial", active: true }, { name: "Peel", active: false }], error: null },
+    };
+    expect(await end()).toEqual({
+      ok: false,
+      error: "Still used by Facial, Peel (hidden from booking). Change those services' tax first. To change a hidden service, choose Show in booking in Settings → Services first.",
+    });
+    expect(h.calls).toEqual([]);
+  });
+
+  it("is refused without the names when they cannot be read", async () => {
+    h.tables = { studio_tax_services: { data: [{ service_id: "svc-1" }], error: null } };
+    expect(await end()).toEqual({ ok: false, error: "A service still uses this tax. Change that service first." });
+    expect(h.calls).toEqual([]);
+  });
+
+  it("is refused when it cannot tell whether a service uses it", async () => {
+    h.tables = {};
+    expect(await end()).toEqual({ ok: false, error: "We couldn't save the tax. Please try again." });
+    expect(h.calls).toEqual([]);
   });
 });
 

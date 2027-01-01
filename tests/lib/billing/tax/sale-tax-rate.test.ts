@@ -5,7 +5,7 @@ import {
   taxedTotalCents,
   type AppointmentSaleTax,
 } from "@/lib/billing/tax/sale-tax-rate";
-import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 const TAXED: AppointmentSaleTax = { kind: "taxed", label: "HST", rateMilliPct: 10000 };
 
@@ -32,7 +32,20 @@ describe("the tax on a price, added on top", () => {
 });
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string } | null }>;
-const admin = (rpc: Rpc) => ({ rpc }) as never;
+type Read = { data: unknown; error: { code?: string } | null };
+const EXEMPT: Record<string, Read> = {
+  appointments: { data: { service_id: "service-1", service: { active: true } }, error: null },
+  studio_tax_services: { data: { choice: "exempt" }, error: null },
+};
+const admin = (rpc: Rpc, tables = EXEMPT) => ({
+  rpc,
+  from: (table: string) => {
+    const q: Record<string, unknown> = {};
+    q.select = q.eq = () => q;
+    q.maybeSingle = async () => tables[table];
+    return q;
+  },
+}) as never;
 
 describe("reading the tax for a visit", () => {
   it("is off, without asking for a rate, while the studio's tax is not active", async () => {
@@ -101,6 +114,31 @@ describe("reading the tax for a visit", () => {
   it("refuses when it cannot tell whether tax is active", async () => {
     const load = await loadAppointmentSaleTax(admin(async () => ({ data: null, error: { code: "57014" } })), "studio-1", "appointment-1");
     expect(load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+  });
+});
+
+describe("no rate for the visit date", () => {
+  const noRate: Rpc = async (name) =>
+    name === "studio_tax_active" ? { data: true, error: null } : { data: [{ result: "assessed", label: null, rate_milli_pct: null }], error: null };
+  const load = (tables: Record<string, Read>) => loadAppointmentSaleTax(admin(noRate, { ...EXEMPT, ...tables }), "studio-1", "appointment-1");
+  const named = { studio_tax_services: { data: { choice: "named_tax" }, error: null } };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is refused when the service names a tax, and says so for a hidden service", async () => {
+    expect(await load(named)).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+    expect(await load({ ...named, appointments: { data: { service_id: "service-1", service: { active: false } }, error: null } }))
+      .toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT });
+  });
+
+  it.each([
+    ["the visit cannot be read", { appointments: { data: null, error: { code: "57014" } } }],
+    ["the visit is gone", { appointments: { data: null, error: null } }],
+    ["the service's choice cannot be read", { studio_tax_services: { data: null, error: { code: "57014" } } }],
+    ["the service's choice is gone", { studio_tax_services: { data: null, error: null } }],
+  ])("is refused, never untaxed, when %s", async (_why, tables) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await load(tables)).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+    expect(log).toHaveBeenCalledTimes(1);
   });
 });
 
