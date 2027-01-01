@@ -12,7 +12,7 @@ export function ContactLinks({ phone, email }: { phone: string | null; email: st
   return (
     <div data-testid="client-contact-links" className="flex min-w-0 flex-wrap items-center gap-x-4 text-sm text-fg-muted [overflow-wrap:anywhere]">
       {number && (canCall ? <a href={`tel:${dial}`} className={LINK}>{`Call ${number}`}</a> : <span>{number}</span>)}
-      {address && (canEmail ? <a href={`mailto:${encodeURIComponent(address).replace("%40", "@")}`} className={LINK}>{`Email ${address}`}</a> : <span>{address}</span>)}
+      {address && (canEmail ? <a href={`mailto:${encodeURIComponent(address).replaceAll("%40", "@")}`} className={LINK}>{`Email ${address}`}</a> : <span>{address}</span>)}
     </div>
   );
 }
