@@ -1,0 +1,19 @@
+{
+  "plugins": [],
+  "categories": { "correctness": "off" },
+  "jsPlugins": ["oxlint-plugin-react-doctor"],
+  "rules": {
+    "react-doctor/no-derived-state-effect": "warn",
+    "react-doctor/no-effect-chain": "warn",
+    "react-doctor/no-effect-with-fresh-deps": "warn",
+    "react-doctor/no-self-updating-effect": "warn",
+    "react-doctor/no-unstable-nested-components": "warn",
+    "react-doctor/no-eager-new-in-use-state-initializer": "warn",
+    "react-doctor/no-inline-prop-on-memo-component": "warn",
+    "react-doctor/no-transition-all": "warn",
+    "react-doctor/no-unthrottled-scroll-mutation": "warn",
+    "react-doctor/no-unbounded-animation-frame-loop": "warn",
+    "react-doctor/rerender-lazy-state-init": "warn",
+    "react-doctor/rerender-lazy-ref-init": "warn"
+  }
+}
