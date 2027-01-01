@@ -1,0 +1,87 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Operator-owned photo backup in a separate AWS account
+Parameters:
+  Enabled:
+    Type: String
+    Default: 'no'
+    AllowedValues: ['yes', 'no']
+  ExecutionRoleArn:
+    Type: String
+  SourceProject:
+    Type: String
+    AllowedPattern: '[a-z0-9]{20}'
+  SourceRegion:
+    Type: String
+  SourceSecretArn:
+    Type: String
+  VaultBucket:
+    Type: String
+  VaultKeyArn:
+    Type: String
+  AlertTopicArn:
+    Type: String
+  IncludePortraits:
+    Type: String
+    AllowedValues: ['yes', 'no']
+Conditions:
+  Active: !Equals [!Ref Enabled, 'yes']
+Resources:
+  Backup:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Role: !Ref ExecutionRoleArn
+      MemorySize: 1024
+      Timeout: 900
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          SOURCE_PROJECT: !Ref SourceProject
+          SOURCE_REGION: !Ref SourceRegion
+          SOURCE_SECRET: !Ref SourceSecretArn
+          VAULT_ACCOUNT: !Ref AWS::AccountId
+          VAULT_BUCKET: !Ref VaultBucket
+          VAULT_KEY_ARN: !Ref VaultKeyArn
+          INCLUDE_PORTRAITS: !Ref IncludePortraits
+      Events:
+        Hourly:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+            Enabled: !If [Active, true, false]
+  Failed:
+    Type: AWS::CloudWatch::Alarm
+    Condition: Active
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Backup
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+  Late:
+    Type: AWS::CloudWatch::Alarm
+    Condition: Active
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Backup
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 18
+      DatapointsToAlarm: 18
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopicArn]
