@@ -56,7 +56,6 @@ const { loadOverview } = await import("@/lib/business-analytics/server/overview-
 const S = "22222222-2222-4222-8222-222222222222";
 const OTHER = "33333333-3333-4333-8333-333333333333";
 const studio = { id: S, timezone: "America/Toronto" };
-const owner = { role: "owner", studio_id: S };
 /** Wednesday, November 18, 2026, 1 pm in Toronto. The week is November 15 to 21. */
 const NOW = new Date("2026-11-18T18:00:00Z");
 const TODAY = "2026-11-18T15:00:00Z";

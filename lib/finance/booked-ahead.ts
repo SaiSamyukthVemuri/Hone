@@ -137,7 +137,7 @@ async function collectedBetween(studio: StudioRef, sunday: string, currency: Pay
 
 export type NetCollected = NonNullable<WeekSoFar["collected"]>;
 
-// Constraint: the one "collected" on the Business overview: payments less every refund, by visit date, from the Statement.
+// Constraint: the one collected figure of the Business overview, payments less every refund by visit date.
 export function netCollected({ all, reconciliation }: Statement): NetCollected | null {
   if (reconciliation.rowsWithoutAppointment || reconciliation.rowsClassified !== reconciliation.rowsIn) return null;
   const { paymentsCents, refundsCents, netCents } = quickbooksTotalsFromStatement(all);

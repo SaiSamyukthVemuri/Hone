@@ -5,7 +5,7 @@ export const MAX_PERIODS_BACK = 60;
 
 export type SnapshotRange = { key: ReportingPeriod; label: string; dates: string; startLocal: string; endLocalExclusive: string };
 
-// Constraint: a null amount is a figure that could not be read or has no price. It carries its reason and is never a zero.
+// Constraint: a null amount was not read or has no price. Its note says which, and it is never a zero.
 export type SnapshotAmount = { amount: string | null; notes: string[] };
 export type SnapshotPeriodView = { key: ReportingPeriod; label: string; dates: string; booked: SnapshotAmount; collected: SnapshotAmount };
 export type SnapshotView = { back: number; olderAllowed: boolean; currency: string | null; periods: SnapshotPeriodView[] };
@@ -30,7 +30,6 @@ const NAMES: Record<ReportingPeriod, readonly [string, string, string]> = {
   month: ["This month", "Last month", "months ago"],
 };
 
-/** The day, the week and the month that lie `back` of their own length before today. */
 export function snapshotRanges(todayLocal: string, back: number): SnapshotRange[] {
   const anchor: Record<ReportingPeriod, string> = { today: addDays(todayLocal, -back), week: addDays(todayLocal, -7 * back), month: monthStart(todayLocal, back) };
   return (["today", "week", "month"] as const).map((key) => {
@@ -47,7 +46,6 @@ export function snapshotRanges(todayLocal: string, back: number): SnapshotRange[
 
 type LocalRange = Pick<SnapshotRange, "startLocal" | "endLocalExclusive">;
 
-/** The fewest reads that cover the periods, so a visit in two of them is read once and both see the same answer. */
 export function rangesToRead(ranges: readonly LocalRange[]): LocalRange[] {
   const out: LocalRange[] = [];
   for (const { startLocal, endLocalExclusive } of [...ranges].sort((a, b) => a.startLocal.localeCompare(b.startLocal))) {

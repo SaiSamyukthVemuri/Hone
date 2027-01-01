@@ -21,14 +21,9 @@ type PriceList = { service: (id: string | null) => { name: string; price_cents: 
 type PeriodRead = { appointments: AssembleAppointment[]; money: MoneyRows | null; prices: PriceList | null };
 
 export type BookedValue = { visits: number; cents: number | null; withoutPrice: number; finishedAtListPrice: number };
-/** null = could not be read. */
 export type Collected = NetCollected | "currency_not_set" | null;
 export type PracticeSnapshot = { back: number; currency: PaymentCurrency | null; periods: Array<SnapshotRange & { booked: BookedValue | null; collected: Collected }> };
 
-/**
- * Booked service value and collected revenue for a day, a week and a month.
- * Collected comes from the Statement through netCollected, the same figure the Business overview shows for this week.
- */
 // Security: studio money is owner-only, and only for the owner's own studio, so this refuses before any read.
 export async function loadPracticeSnapshot(studio: StudioRef, viewer: SnapshotViewer, back: number, now: Date = new Date()): Promise<PracticeSnapshot | null> {
   if (viewer.role !== "owner" || !studio.id || viewer.studio_id !== studio.id) return null;

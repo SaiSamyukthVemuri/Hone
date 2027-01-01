@@ -8,7 +8,6 @@ export type VisitPrice =
   | { state: "evidence"; evidence: PriceEvidenceClass; cents: number }
   | { state: "missing"; reason: MissingReason };
 
-/** The price written down when the visit was settled or billed. A payment is money, not a price, and is left out. */
 export function pricesRecordedAtVisit(candidates: readonly { source: string; cents: number | null }[]): PriceCandidate[] {
   return candidates.filter((c) => c.source === "settlement_quote").map((c) => ({ evidence: "recorded_at_visit", cents: c.cents }));
 }
