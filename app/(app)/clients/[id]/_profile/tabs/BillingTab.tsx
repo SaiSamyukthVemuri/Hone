@@ -1,3 +1,4 @@
+import { DocumentReview } from "@/components/document-review/DocumentReview";
 import type { ReactNode } from "react";
 import { AddPricingForm } from "@/components/add-pricing-form";
 import { PaymentMethodCard } from "@/components/payment-method-card";
@@ -179,6 +180,9 @@ export function BillingTab({
           <>
             {billing && <PaymentHistory clientId={clientId} billing={billing} />}
             {receipts}
+            {process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1" && billing?.ok && canEditPricing && (
+              <DocumentReview key={clientId} kind="insurance" />
+            )}
           </>
         }
         aside={

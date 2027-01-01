@@ -12,7 +12,7 @@ export const metadata = {
 };
 
 export default async function ImportPage() {
-  const { practitioner } = await requirePractitionerWithStudio();
+  const { practitioner, studio } = await requirePractitionerWithStudio();
 
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can import clients and treatment history.</OwnerOnlyNotice>;
@@ -21,7 +21,7 @@ export default async function ImportPage() {
   const operator = await isImportOperator();
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
+    <div key={process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1" ? studio.id : undefined} className="flex max-w-3xl flex-col gap-6">
       <header>
         <h2 tabIndex={-1} data-settings-heading className="text-2xl font-semibold tracking-tight outline-none">
           Import clients and history

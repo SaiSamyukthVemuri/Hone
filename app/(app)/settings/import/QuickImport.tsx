@@ -5,6 +5,8 @@ import { CLIENT_NAME_MAX } from "@/lib/clients/identity";
 import { copyText } from "@/lib/clipboard/copy-text";
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
+import { DocumentReview } from "@/components/document-review/DocumentReview";
+import { cardDraft } from "@/lib/document-review/draft";
 import Link from "next/link";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
@@ -105,6 +107,15 @@ export function QuickImport({ template }: { template: string }) {
           </select>
         </label>
       </div>
+      {process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1" && sourceType === "paper_card" && !isPending && !text && (
+        <DocumentReview kind="card" onApply={values => {
+          const row = cardDraft(values);
+          if (!row) return;
+          setPreview(null);
+          setFailure(null);
+          setText(row);
+        }} />
+      )}
       {copyFailed ? (
         <div role="status" className="flex flex-col gap-2 text-sm">
           <p className="text-neutral-600 dark:text-neutral-400">Couldn’t copy. Select the template below and copy it by hand.</p>

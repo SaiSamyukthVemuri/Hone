@@ -80,5 +80,5 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
       return { ok: true };
     },
   };
-  return <PracticeFinanceApp data={data} api={api} />;
+  return <PracticeFinanceApp key={process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1" ? studioId : undefined} data={data} api={api} />;
 }

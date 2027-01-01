@@ -1512,6 +1512,10 @@ git diff -- '*.ts' '*.tsx' '*.sql' | grep -E '^\+' | grep -c '-'
 grep -rn '@stripe/' --include='*.ts' --include='*.tsx' . | grep -v node_modules | grep -v .next
 ```
 
+## Document reader checks
+
+Follow [the document review runbook](features/document-review.md). In an isolated enabled build, confirm the role gates, clear drafts when switching studios, reject conflicting labels, verify no upload or save from reading, and confirm that editing invalidates approval. In a default build the controls and worker must stay inactive.
+
 ## What the harness cannot verify
 
 When opening a PR, the report MUST explicitly call out which smoke steps were not run. Items that always require manual execution because GitHub Actions CI (PR #154) cannot exercise them without real credentials or a real browser:

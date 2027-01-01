@@ -1,6 +1,8 @@
 "use client";
 
 import { useId } from "react";
+import { DocumentReview } from "@/components/document-review/DocumentReview";
+import { supportsDisplay } from "@/lib/document-review/supported";
 
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -63,6 +65,15 @@ export function SettingDraftFields({
 
   return (
     <>
+      {process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1" && !frozen && !mode.captureHold &&
+        profile.availability === "active" && mode.availability === "active" &&
+        supportsDisplay(profile.profileId, profile.version, mode.key) && (
+          <DocumentReview
+            key={`${profile.profileId}:${profile.version}:${mode.key}`}
+            kind="machine"
+            selected={{ profileId: profile.profileId, version: profile.version, modeKey: mode.key }}
+          />
+        )}
       {mode.captureHold && (
         <p role="status" className="text-sm text-neutral-600" data-testid="native-control-pending">
           {mode.captureHold}

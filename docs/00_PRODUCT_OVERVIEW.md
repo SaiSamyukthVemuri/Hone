@@ -57,6 +57,10 @@ Owners open [Monthly review](./features/monthly-review.md) from Analytics → So
 - **Admin / support dashboard.** The `/admin` portal is allowlist-gated to a handful of emails and shows read-only data, not a support console.
 - **Self-serve onboarding.** Studio creation is manual SQL.
 
+## Optional document review
+
+A [review build](features/document-review.md) adds operator-assisted paper card drafts, read-only previews beside machine readings, owner previews of insurance documents, and expense draft suggestions. No clinical record, subscription or claim is created by a scan.
+
 ## Current product moat
 
 > Hone is not just a calendar. The moat is **treatment memory**: what was done last time, what worked, what the client tolerated, what needs caution, and what the practitioner should remember before the next visit.
