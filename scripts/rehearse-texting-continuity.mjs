@@ -12,15 +12,18 @@ export const USAGE = [
   "--today is a checkout of the application that is live now; the new application is this checkout. --out is a new evidence folder.",
   "--previous is a checkout of the release just before this one, with the same migrations: the run ends by going back to it.",
   "The database starts with the migrations production has. The run applies the rest itself, in the order of the runbook: today's application",
-  "before them, after the ones that leave the reminder workers running and after the last four, then the new one, back, forward again with the runbook's recovery, then the failure drills and the US account present, on and failing. It stops at the first failure.",
+  "before them, after the first eleven, after the next twenty and after the last four, then the new one, back, forward again with the runbook's recovery, then the failure drills and the US account present, on and failing. It stops at the first failure.",
 ].join("\n");
 
 const NEW = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Constraint: the first release (#2776) applies these eleven and is live before the rest; the runbook and its receipt say the same.
+export const FIRST_STEP = ["0409", "0410", "0423", "0426", "0427", "0428", "0449", "0458", "0650", "0730", "0731"];
 // Constraint: applied last, in this order, with the reminder workers paused; the runbook and the receipt say the same.
 export const WORKERS_PAUSED = ["0507", "0737", "0738", "0740"];
 
 const STAGES = [
   ["1-today", "today"],
+  ["1a-today-first-step", "today"],
   ["1b-today-workers-running", "today"],
   ["2-today-after-migrations", "today"],
   ["3-new", "new"],
@@ -48,9 +51,18 @@ export function parseRehearsalArgs(argv, env) {
 }
 
 export function releaseMigrations(today, next) {
-  const has = new Set(today);
+  const has = new Set(today.filter((name) => part(name) !== 0));
   const last = (name) => WORKERS_PAUSED.indexOf(name.slice(0, 4));
-  return next.filter((name) => name.endsWith(".sql") && !has.has(name)).sort((a, b) => last(a) - last(b) || (a < b ? -1 : 1));
+  return next.filter((name) => name.endsWith(".sql") && !has.has(name)).sort((a, b) => part(a) - part(b) || last(a) - last(b) || (a < b ? -1 : 1));
+}
+
+const part = (name) => (FIRST_STEP.includes(name.slice(0, 4)) ? 0 : WORKERS_PAUSED.includes(name.slice(0, 4)) ? 2 : 1);
+
+// The one statement of 0410 that the runbook repeats right before the second step (section 1d).
+export function stopCopy(sql) {
+  const start = sql.indexOf("insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid, occurred_at)\nselect null");
+  if (start < 0) throw new Error("0410 no longer holds the STOP copy");
+  return sql.slice(start, sql.indexOf(";", start) + 1);
 }
 
 async function main() {
@@ -104,11 +116,15 @@ async function main() {
 
   try {
     stage(STAGES[0]);
-    const paused = (name) => WORKERS_PAUSED.includes(name.slice(0, 4));
-    await migrate(pending.filter((name) => !paused(name)));
+    await migrate(pending.filter((name) => part(name) === 0));
     stage(STAGES[1]);
-    await migrate(pending.filter(paused));
-    for (const next of STAGES.slice(2)) if (next[1] !== "previous" || ask.previous) stage(next);
+    const copy = stopCopy(readFileSync(path.join(NEW, "supabase/migrations/0410_sms_stop_start_ledger.sql"), "utf8"));
+    summary.stop_copy = [(await db.query(copy)).rowCount, (await db.query(copy)).rowCount];
+    if (summary.stop_copy.join() !== "1,0") throw new Error(`the repeated STOP copy added ${summary.stop_copy.join(" and then ")} rows, not 1 and then 0`);
+    await migrate(pending.filter((name) => part(name) === 1));
+    stage(STAGES[2]);
+    await migrate(pending.filter((name) => part(name) === 2));
+    for (const next of STAGES.slice(3)) if (next[1] !== "previous" || ask.previous) stage(next);
     console.log("PASS texting continuity rehearsal");
     return 0;
   } finally {

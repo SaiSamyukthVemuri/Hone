@@ -2,21 +2,12 @@
   "pr": 2421,
   "runtime": true,
   "migrations": [
-    "supabase/migrations/0409_sms_consent_ledger.sql",
-    "supabase/migrations/0410_sms_stop_start_ledger.sql",
-    "supabase/migrations/0423_studio_sms_sender_for_send.sql",
-    "supabase/migrations/0426_sms_consent_renewal.sql",
-    "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql",
-    "supabase/migrations/0428_waitlist_sms_reconsent.sql",
     "supabase/migrations/0429_studio_sms_sender_owner_consents.sql",
-    "supabase/migrations/0449_sms_destination_blocks.sql",
-    "supabase/migrations/0458_studio_sms_toll_free_approval.sql",
     "supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql",
     "supabase/migrations/0464_studio_sms_customer_profile.sql",
     "supabase/migrations/0476_waitlist_texts_agreement_sender.sql",
     "supabase/migrations/0513_sms_allowlist_alarm_daily_claim.sql",
     "supabase/migrations/0576_studio_sms_shared_number_requests.sql",
-    "supabase/migrations/0650_studio_sms_sender_account.sql",
     "supabase/migrations/0660_studio_texting_limits.sql",
     "supabase/migrations/0661_texting_setup_emails.sql",
     "supabase/migrations/0662_texting_kinds_at_approval.sql",
@@ -26,8 +17,6 @@
     "supabase/migrations/0721_sms_landline_blocks.sql",
     "supabase/migrations/0722_own_number_needs_a_plan.sql",
     "supabase/migrations/0723_limit_on_numbers_bought.sql",
-    "supabase/migrations/0730_sms_stop_copy_origin.sql",
-    "supabase/migrations/0731_personal_sms_renewal.sql",
     "supabase/migrations/0732_us_texting_entitlement.sql",
     "supabase/migrations/0733_canadian_enrollment.sql",
     "supabase/migrations/0734_appointment_change_sms.sql",
@@ -40,5 +29,5 @@
   ],
   "release_receipt": "01-ops/2421-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The application requires the client and current phone consent checks in 0409, 0410, 0423, 0426 and 0730. Review the aggregate delivery gap for every affected studio before the window. Keep consent evidence intact. The application uses schema that 0449, 0463, 0464, 0476, 0513, 0576, 0650, 0660 to 0664, 0720 to 0723, 0730 to 0738 and 0740 add or change, and 0507 binds each reminder to its start time. Without 0736 the application holds back booking, cancellation, move and waitlist emails, because it claims each one in the database first. Apply the first 31 files with the reminder workers running. Pause and drain both workers, then apply 0507, 0737, 0738 and 0740, deploy, and resume them. The pause stops the reminder emails of every studio and nobody sends the missed ones later. Before rolling the application back past this release, count the recorded email-only waitlist choices, pause each affected studio with set_studio_sms_pause and also turn every texting switch of that studio off, because the application before this release does not read the pause; check the switches while it is live, since the studio waitlist text setting is not enough because the owner can turn it back on."
+  "deploy_before_apply_reason": "The eleven files of #2776 (0409, 0410, 0423, 0426, 0427, 0428, 0449, 0458, 0650, 0730 and 0731) are applied and merged first; the application requires their client and current phone consent checks. Review the aggregate delivery gap for every affected studio before the window. Keep consent evidence intact. The application uses schema that 0463, 0464, 0476, 0513, 0576, 0660 to 0664, 0720 to 0723, 0732 to 0738 and 0740 add or change, and 0507 binds each reminder to its start time. Without 0736 the application holds back booking, cancellation, move and waitlist emails, because it claims each one in the database first. Right before the apply, repeat the STOP copy of 0410. Apply the first 20 files with the reminder workers running. Pause and drain both workers, then apply 0507, 0737, 0738 and 0740, deploy, and resume them. The pause stops the reminder emails of every studio and nobody sends the missed ones later. Before rolling the application back past this release, count the recorded email-only waitlist choices, pause each affected studio with set_studio_sms_pause and also turn every texting switch of that studio off, because the application before this release does not read the pause; check the switches while it is live, since the studio waitlist text setting is not enough because the owner can turn it back on."
 }

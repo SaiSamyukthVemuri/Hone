@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
-import { parseRehearsalArgs, releaseMigrations } from "../../scripts/rehearse-texting-continuity.mjs";
+import { parseRehearsalArgs, releaseMigrations, stopCopy } from "../../scripts/rehearse-texting-continuity.mjs";
 import { EXPECTED, EXPECTED_WAITLIST } from "../db/rehearsal/texting-continuity/expected";
 import { RECOVERY, runbookSql } from "../db/rehearsal/texting-continuity/runbook-sql";
 
@@ -19,6 +20,18 @@ describe("the texting rehearsal", () => {
   });
   it("applies what the new checkout adds, in order", () => {
     expect(releaseMigrations(["0001_a.sql"], ["0003_c.sql", "0001_a.sql", "0002_b.sql", "README.md"])).toEqual(["0002_b.sql", "0003_c.sql"]);
+  });
+  it("puts the first release before the rest, also when the application that is live already carries its files", () => {
+    const names = ["0409_a.sql", "0429_b.sql", "0507_c.sql", "0731_d.sql", "0736_e.sql"];
+    const order = ["0409_a.sql", "0731_d.sql", "0429_b.sql", "0736_e.sql", "0507_c.sql"];
+    expect(releaseMigrations([], names)).toEqual(order);
+    expect(releaseMigrations(["0409_a.sql", "0731_d.sql"], names)).toEqual(order);
+  });
+  it("repeats only the STOP copy of 0410", () => {
+    const copy = stopCopy(readFileSync("supabase/migrations/0410_sms_stop_start_ledger.sql", "utf8"));
+    expect(copy).toMatch(/^insert into public\.sms_keyword_events [^;]*;$/);
+    expect(copy).toContain("not exists");
+    expect(() => stopCopy("begin; commit;")).toThrow(/no longer holds/);
   });
   it("keeps the files that need paused reminder workers for the end", () => {
     const names = ["0409_a.sql", "0507_b.sql", "0736_c.sql", "0737_d.sql", "0738_e.sql", "0740_f.sql"];

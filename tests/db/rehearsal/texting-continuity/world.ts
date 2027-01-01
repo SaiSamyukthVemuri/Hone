@@ -138,7 +138,7 @@ export async function seedWorld(): Promise<World> {
   w.people.agreed_then_changed_phone = await addClient(w, { consented: true });
   w.people.agreed_then_changed_phone.phone = await changePhone(w.people.agreed_then_changed_phone.id);
   w.people.no_consent = await addClient(w, { consented: false });
-  for (const p of ["stopped", "stopped_then_started", "started_on_new", "stopped_with_workers_running", "stopped_in_the_gap", "stopped_on_new", "stopped_in_the_rollback", "changed_phone_after_the_apply"] as const) {
+  for (const p of ["stopped", "stopped_then_started", "started_on_new", "stopped_after_the_first_step", "stopped_with_workers_running", "stopped_in_the_gap", "stopped_on_new", "stopped_in_the_rollback", "changed_phone_after_the_apply"] as const) {
     w.people[p] = await addClient(w, { consented: true });
   }
   await setAdmission(w, "waitlist");

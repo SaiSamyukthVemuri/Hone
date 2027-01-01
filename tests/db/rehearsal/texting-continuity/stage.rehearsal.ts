@@ -281,7 +281,7 @@ async function recordStop(phone: string, sid: string) {
   return adminQuery("select public.record_sms_keyword(null, $1, 'stop', $2, $3::jsonb, $4, $5::text[])", [phone, sid, JSON.stringify(keyed.args.p_phone_hashes), keyed.args.p_active_key_id, keyed.args.p_key_ids]);
 }
 
-async function recoverWhatTheOlderReleaseTook(from: string, to: string, people: Person[]) {
+async function recoverWhatTheOlderReleaseTook(from: string, to: string, people: Person[], alreadyCopied = 0) {
   const count = async () => (await adminQuery(runbookSql(RECOVERY.count))).rows as { row_kind: string; stamps_with_no_ledger_stop: string }[];
   const missing = async () => Number((await count()).find((r) => r.row_kind === "client")!.stamps_with_no_ledger_stop);
   const before = await missing();
@@ -302,7 +302,7 @@ async function recoverWhatTheOlderReleaseTook(from: string, to: string, people: 
   const result = { stops_missing_before: before, message_ids: ids.length, steps, stops_missing_after: await missing(), consents: [dry, repeated].map((r) => (r.code === 0 ? JSON.parse(r.out) : r)) };
   found.recovery = result;
   expect(result).toMatchObject({
-    stops_missing_before: people.length, message_ids: people.length, steps: people.map((who) => ({ who, held: 1, recorded: "recorded" })), stops_missing_after: 0,
+    stops_missing_before: people.length - alreadyCopied, message_ids: people.length, steps: people.map((who) => ({ who, held: 1, recorded: "recorded" })), stops_missing_after: 0,
     consents: [{ missing_from_the_ledger: 1, copied: 0 }, { missing_from_the_ledger: 1, copied: 0 }],
   });
 }
@@ -366,6 +366,18 @@ async function reconfirmGap(name: "agreed_in_the_gap" | "agreed_in_the_rollback"
   found.sent_after_personal_reconfirmation = sent;
 }
 
+async function todayBetweenTheParts(stops: Person, books: Person) {
+  const stage = STAGE as "1a-today-first-step" | "1b-today-workers-running";
+  await acrossTheSwitch({ agreed: 1 });
+  found.replies = { STOP: await inbound(person(stops).phone, "STOP") };
+  const form = await bookOnTheForm(books, false);
+  expect(form).toMatchObject({ confirmations: {}, emailed: true });
+  await staffMoveAndCancel();
+  await everyone(EXPECTED[stage]);
+  await waitlist(EXPECTED_WAITLIST[stage]);
+  await leaveOneReminderUnsent("agreed");
+}
+
 const stages: Record<Stage, () => Promise<void>> = {
   "1-today": async () => {
     for (const name of ["stopped", "stopped_then_started", "started_on_new"] as const) await inbound(person(name).phone, "STOP");
@@ -380,11 +392,11 @@ const stages: Record<Stage, () => Promise<void>> = {
     expect(w.before).toMatchObject({
       country: "CA",
       switches: { confirmations: true, reminder_24h: true, reminder_2h: TWO_HOUR_TEXTS, waitlist: true },
-      textable: { confirmations: 8, reminders: 8, united_states: 1, without_email: 1 },
+      textable: { confirmations: 9, reminders: 9, united_states: 1, without_email: 1 },
       waitlist: { sendable: 2, recorded_by_studio: 1 },
-      // The two-hour reminders are the two in 36 hours and the eight people whose 24-hour reminder just went.
+      // The two-hour reminders are the two in 36 hours and the nine people whose 24-hour reminder just went.
       due_48h: TWO_HOUR_TEXTS
-        ? { reminder_24h: 2, reminder_2h: 10, united_states: 2, without_email: 2 }
+        ? { reminder_24h: 2, reminder_2h: 11, united_states: 2, without_email: 2 }
         : { reminder_24h: 2, reminder_2h: 0, united_states: 1, without_email: 1 },
       last_7_days: { failed: REFUSED_US_TEXTS },
     });
@@ -392,16 +404,8 @@ const stages: Record<Stage, () => Promise<void>> = {
     await leaveOneReminderUnsent("agreed");
     await adminQuery("update public.appointments set status = 'cancelled', cancelled_at = now() where id = $1", [cancelledLater.id]);
   },
-  "1b-today-workers-running": async () => {
-    await acrossTheSwitch({ agreed: 1 });
-    found.replies = { STOP: await inbound(person("stopped_with_workers_running").phone, "STOP") };
-    const form = await bookOnTheForm("booked_with_workers_running", false);
-    expect(form).toMatchObject({ confirmations: {}, emailed: true });
-    await staffMoveAndCancel();
-    await everyone(EXPECTED[STAGE as "1b-today-workers-running"]);
-    await waitlist(EXPECTED_WAITLIST[STAGE as "1b-today-workers-running"]);
-    await leaveOneReminderUnsent("agreed");
-  },
+  "1a-today-first-step": () => todayBetweenTheParts("stopped_after_the_first_step", "booked_after_the_first_step"),
+  "1b-today-workers-running": () => todayBetweenTheParts("stopped_with_workers_running", "booked_with_workers_running"),
   "2-today-after-migrations": async () => {
     // Taken before anyone does anything new, so only the migrations can have changed it.
     const after = await continuityCheck("after", w.times.check_at!);
@@ -423,7 +427,7 @@ const stages: Record<Stage, () => Promise<void>> = {
       "STOP: due_48h.without_email", "STOP: not_textable.stopped", "STOP: textable.confirmations", "STOP: textable.reminders", "STOP: textable.without_email",
       "STOP: waitlist", "STOP: waitlist.sendable", "expected: due_48h.united_states", "expected: textable.united_states",
     ]);
-    expect(lines, "one more stopped client: the STOP between the two parts").toContainEqual(expect.stringMatching(/^STOP: not_textable\.stopped was 3, is 4/));
+    expect(lines, "two more stopped clients: the STOPs after the first and the second part").toContainEqual(expect.stringMatching(/^STOP: not_textable\.stopped was 3, is 5/));
     for (const name of ["agreed", "agreed_no_email", "agreed_us_phone", "changed_phone_after_the_apply",
       "stopped_on_new", "stopped_in_the_rollback"] as const) await agreePersonally(name);
     await acrossTheSwitch({ agreed: 1 });
@@ -439,7 +443,7 @@ const stages: Record<Stage, () => Promise<void>> = {
   "3-new": async () => {
     // Constraint: a gap stamp stays silent until the client personally reconfirms this number.
     await acrossTheSwitch({ agreed: 1 });
-    await recoverWhatTheOlderReleaseTook(w.times["1b-today-workers-running start"]!, w.times["3-new start"]!, ["stopped_with_workers_running", "stopped_in_the_gap"]);
+    await recoverWhatTheOlderReleaseTook(w.times["1a-today-first-step start"]!, w.times["3-new start"]!, ["stopped_after_the_first_step", "stopped_with_workers_running", "stopped_in_the_gap"], 1);
     await reconfirmGap("agreed_in_the_gap");
 
     const registered = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER]);

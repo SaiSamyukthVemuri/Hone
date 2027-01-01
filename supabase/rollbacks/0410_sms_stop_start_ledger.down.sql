@@ -1,7 +1,8 @@
 -- 0410 DOWN: drop the STOP/START ledger and its two functions, and restore 0207's waitlist invitation claim. Roll the APPLICATION back first (it calls record_sms_keyword and
 -- sms_send_permission_facts). Client and waitlist opt-out stamps were never changed by 0410 and stay as they are.
--- WARNING: dropping the ledger forgets every START. The pre-0410 application reads row stamps only, so this REFUSES while any hold exists
--- or any STOP other than the rows 0410 copied from those stamps.
+-- WARNING: dropping the ledger forgets every START. The pre-0410 application reads row stamps only, so this REFUSES while any hold exists,
+-- any STOP other than the rows 0410 copied from those stamps, or any copied STOP whose stamp is gone (the client was deleted, or the number
+-- changed since): the ledger is then the only record that this number said STOP.
 -- IDEMPOTENT.
 begin;
 set local lock_timeout = '5s';
@@ -9,9 +10,23 @@ set local lock_timeout = '5s';
 do $$
 begin
   if pg_catalog.to_regclass('public.sms_keyword_events') is not null then
+    -- Constraint: no stamp may go between this check and the drop. Dropping the holds takes this lock on both tables anyway.
+    lock table public.clients, public.new_client_waitlist_entries in access exclusive mode;
     lock table public.sms_keyword_events in access exclusive mode;
     if exists (select 1 from public.sms_keyword_events where kind = 'stop' and source <> 'legacy_row_opt_out') then
       raise exception '0410 rollback refused: a STOP is recorded only in the ledger' using errcode = '55000';
+    end if;
+    if exists (
+      select 1 from public.sms_keyword_events k
+       where k.kind = 'stop'
+         and not exists (select 1 from public.clients c
+                          where c.sms_opt_out_source = 'twilio_stop' and c.sms_opted_out_at = k.occurred_at
+                            and public.sms_normalized_phone(c.phone) = k.phone_e164)
+         and not exists (select 1 from public.new_client_waitlist_entries w
+                          where w.sms_opt_out_source = 'twilio_stop' and w.sms_opted_out_at = k.occurred_at
+                            and public.sms_normalized_phone(w.phone) = k.phone_e164)
+    ) then
+      raise exception '0410 rollback refused: a copied STOP no longer has its client or waitlist stamp' using errcode = '55000';
     end if;
   end if;
   if pg_catalog.to_regclass('public.sms_stop_holds') is not null then
