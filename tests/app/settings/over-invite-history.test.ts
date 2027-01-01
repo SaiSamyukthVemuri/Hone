@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import OverInvitePage from "@/app/(app)/settings/waitlist/over-invite/page";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const session = vi.hoisted(() => ({ client: vi.fn(), identity: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: session.identity }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: session.client }));

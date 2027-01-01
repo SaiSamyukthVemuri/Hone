@@ -34,7 +34,7 @@ test.describe("invite beyond the estimate", () => {
     const link = page.locator('[data-testid="over-invite-link"] a');
     await expect(link).toBeVisible({ timeout: T });
     await expect(link).toHaveText("Invite beyond the estimate");
-    await expect(page.locator('[data-testid="over-invite-link"]')).toContainText("You confirm once; sending continues in the background.");
+    await expect(page.locator('[data-testid="over-invite-link"]')).toContainText("Your confirmed batches show which invitations were sent.");
     await link.click();
     await expect(page).toHaveURL((url) => url.pathname === "/waitlist/over-invite", { timeout: T });
     await page.getByLabel("Service").selectOption({ label: seed.serviceName });
