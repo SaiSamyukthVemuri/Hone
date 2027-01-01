@@ -168,10 +168,14 @@ async function staffMoveAndCancel() {
   const cancelled = await book(w, person("agreed").id, "24h");
   const to = new Date(Math.floor((Date.now() + 24 * 60 * 60_000) / 60_000) * 60_000);
   const local = new Intl.DateTimeFormat("sv-SE", { timeZone: w.timezone, dateStyle: "short", timeStyle: "short" }).format(to).split(" ");
-  const move = await moveAppointmentAction({
+  const input = {
     appointmentId: moved.id, expectedStartsAt: moved.startsAt.toISOString(), expectedEndsAt: new Date(moved.startsAt.getTime() + 30 * 60_000).toISOString(),
-    localDate: local[0]!, localTime: local[1]!, mode: "custom_time", outsideAvailabilityConfirmed: true,
-  });
+    localDate: local[0]!, localTime: local[1]!, mode: "custom_time" as const, outsideAvailabilityConfirmed: true,
+  };
+  const first = await moveAppointmentAction(input);
+  // The client has other visits that day, so the application may ask first; staff keep both.
+  const asked = !first.ok && "code" in first && first.code === "same_day" ? first.sameDay.ack : null;
+  const move = asked === null ? first : await moveAppointmentAction({ ...input, sameDayAck: asked });
   const afterMove = provider.take();
   const form = new FormData();
   form.set("appointment_id", cancelled.id);
