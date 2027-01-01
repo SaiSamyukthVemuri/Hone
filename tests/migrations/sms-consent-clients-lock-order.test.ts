@@ -87,3 +87,17 @@ describe("the eleven text-consent migrations never upgrade to ACCESS EXCLUSIVE o
     expect(upgrades(`create table public.x (c uuid references public.clients (id));\n${fine};`)).toEqual([]);
   });
 });
+
+describe("0734 takes its table locks in the order a booking writes", () => {
+  it("locks appointments before the audit, ahead of every other statement", () => {
+    const run = read("0734")
+      .replace(/--[^\n]*/g, "")
+      .split(";")
+      .map((s) => s.trim().replace(/\s+/g, " "));
+    expect(run.slice(0, 3)).toEqual([
+      "begin",
+      "set local lock_timeout = '5s'",
+      "lock table public.appointments, public.clients, public.appointment_audit, public.studios in share row exclusive mode",
+    ]);
+  });
+});

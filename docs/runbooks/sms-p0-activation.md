@@ -83,7 +83,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 
 1. **First step, with the workers running, apply 11 files:** `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0449`, `0458`, `0650`, `0730` and `0731`. How: §1d. Then #2776 merges. Today's application keeps booking, reminding and taking STOPs after them (rehearsed, §9). Days may pass before the next step, but first read *What changes for studios* below.
 2. **Right before the second step, repeat the STOP copy** of §1d, with its own approval.
-3. **Second step, with the workers running, apply 20 files:** `0429`, `0463`, `0464`, `0476`, `0513`, `0576`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722`, `0723`, `0732`, `0733`, `0734`, `0735` and `0736`. Use an isolated bundle as in §1d: what production has by then, plus these. Today's application still works after them, and staff can still move and cancel visits (rehearsed, §9). `0664` fixes the day of the release, see below.
+3. **Second step, with the workers running, apply 20 files:** `0429`, `0463`, `0464`, `0476`, `0513`, `0576`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722`, `0723`, `0732`, `0733`, `0734`, `0735` and `0736`. Use an isolated bundle as in §1d: what production has by then, plus these. Today's application still works after them, and staff can still move and cancel visits (rehearsed, §9). `0664` fixes the day of the release, see below. Choose a quiet time. `0734` makes bookings, moves and cancellations wait for the moment it runs. If the push stops with `40P01` or `55P03`, that file changed nothing: do a new dry run, check that it lists exactly the files that are left, and run the same push again. Any other error: **stop and report it**.
 4. **Pause both reminder workers and wait until a run that has started is done.** Both are one job outside this repository, the one that calls `/api/cron/appointment-reminders` every 15 minutes. Turn that job off.
 5. **With the workers paused, apply 4 files:** `0507`, `0737`, `0738` and `0740`. `0737`, `0738` and `0740` need `0507` or each other, so none of them can go earlier.
 6. Read the 24 versions back, post the signed `hone/production-apply` status on the same commit and edit the PR description, which starts a new `production apply evidence` check. No other check runs again. Merge, and wait until the production deployment is live.
@@ -91,7 +91,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 
 No file of the second step has to go before one of the first: where two files change the same function, the later number is still applied later. Both orders give the same tables, functions, rules and rights on a local copy of production's database; only the place of the column `carrier_verified_at` within its table differs, and nothing reads columns by place.
 
-Never resume the workers on the application before this release once `0507` is applied. If the deployment cannot go live, keep them paused and repair the deployment: the way back of `0507` is refused as soon as a visit is moved.
+If the deployment cannot go live, keep the workers paused and repair the deployment. Resume them on the older application only through the rollback of §2d, where all texting is off first: the way back of `0507` is refused as soon as a visit is moved.
 
 **What the pause costs.** The job sends the 24-hour and two-hour reminder **emails** of every studio, also of studios that never text, and the texts. It sends the alerts about new leads too. Nothing catches up on the emails: a two-hour email goes out only while the visit is 105 to 135 minutes away, and a 24-hour email only while it is 23 to 25 hours away. A pause of more than about 15 minutes can lose two-hour emails, and one of more than about 1 hour 45 minutes can lose 24-hour emails. Count them first (§0a), and choose a time with few visits. Before step 4 have everything of step 6 ready: checks green on the exact commit, approvals given, the time the last production deployment took known. The pause lasts four files plus step 6.
 
@@ -619,8 +619,11 @@ account, never the studio's country or the client's phone, and one account is ne
       where id = '<studio id>';
      ```
   5. Confirm that the owner cannot turn them on again on the older build. The build of 1 Jan 2027 refuses it only for a studio
-     created on or after 23 Dec 2026 (UTC). The owner of an earlier studio can turn them on there.
-  6. Go back to the older build. While it is live, run step 3 again: no rows. Appointment emails go on by their own choices.
+     created on or after 23 Dec 2026 (UTC). The owner of an earlier studio can turn them on there. If a paused studio is that
+     old, **stop here**: keep this release live with its studios paused, and correct forward.
+  6. Turn off the job that calls `/api/cron/appointment-reminders` and wait until a run that has started is done. Go back to
+     the older build. While it is live, run step 3 again: no rows. Then turn the job on again, so that appointment emails go
+     on by their own choices. What the pause costs: §0. On the older build a reminder email that fails is not tried again.
 
   Preserve email-only choices (§7). If one of these conditions cannot be proved, hold the rollback and correct forward.
   Keep unrelated Canadian studios on their existing sender. Never roll back the database as part of application recovery.

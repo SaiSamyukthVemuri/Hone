@@ -4,6 +4,8 @@
 -- Existing appointments, history, email, ordinary confirmations and reminders are not backfilled.
 begin;
 set local lock_timeout = '5s';
+-- Constraint: bookings write appointments before appointment_audit; take the locks in that order or the two deadlock.
+lock table public.appointments, public.clients, public.appointment_audit, public.studios in share row exclusive mode;
 
 create table public.appointment_change_sms_settings (
   studio_id uuid primary key references public.studios(id) on delete cascade,
