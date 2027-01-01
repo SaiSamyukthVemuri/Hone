@@ -499,6 +499,29 @@ describe("every word order of a request is read the same way", () => {
     ], true)).toEqual([]);
   });
 
+  it("a French request opts out only when it is the whole clause", () => {
+    expect(misread([
+      "Arrêtez les textos",
+      "Bonjour, pouvez-vous arrêter de m'envoyer des textos? Merci",
+      "Merci pour le rappel mais arrêtez les messages svp",
+      "Je ne veux plus recevoir vos messages",
+      "Ne me contactez plus",
+      "Je veux me désabonner",
+      "Cessez de m'écrire immédiatement",
+    ], true)).toEqual([]);
+    expect(misread([
+      "Je ne veux pas arrêter les messages",
+      "Merci de ne pas arrêter les rappels",
+      "Je ne voudrais pas arrêter les textos",
+      "Pourquoi avez-vous arrêté les rappels?",
+      "Arrêtez de texter ma soeur, pas moi",
+      "Ne m'envoyez pas de facture, je paie sur place",
+      "Ne me textez pas avant 9h svp",
+      "Comment je me désabonne des courriels?",
+      "Je ne me suis pas désabonné",
+    ], false)).toEqual([]);
+  });
+
   it("a client who says they did not stop texts keeps them", () => {
     const deeds = ["unsubscribe", "opt out", "opt out of texts", "stop the texts", "cancel my reminders", "turn off my reminders", "remove my number"];
     const messages = ["I didn't", "I did not", "I won't", "I will not", "I wouldn't", "I would not", "I haven't", "I shouldn't"].flatMap((no) => deeds.map((deed) => `${no} ${deed}`));
@@ -545,5 +568,10 @@ describe("the plain-language path keeps the STOP route's guarantees", () => {
       await say(unit.repeat(1600 / unit.length));
     }
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it("a far longer body than Twilio delivers does not slow the route down", async () => {
+    const started = performance.now();
+    for (const unit of ["a ", " ", "appointment ", "ne me "]) await say(unit.repeat(80_000 / unit.length));
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
