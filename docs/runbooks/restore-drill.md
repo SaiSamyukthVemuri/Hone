@@ -6,8 +6,8 @@ Issue #828 (gap G-12) and the Thursday rehearsal in #824 require an
 
 > This is local evidence about Hone's *procedure*. It is not evidence about
 > the hosted project's backup configuration (PITR, retention, plan). That
-> is checked read-only and recorded separately in
-> `docs/security/hipaa-readiness-assessment.md` (G-03, G-12).
+> is a separate read-only check, listed with the backup items in
+> [the supervised pilot checklist](../21_SUPERVISED_PILOT_CHECKLIST.md).
 
 ## Why Storage needs its own step
 

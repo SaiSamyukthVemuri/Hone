@@ -8,8 +8,8 @@
 > two approved studios and are genuinely in use — **Willow Electrolysis has 6 succeeded
 > live-mode charges, most recent 2026-07-26.** Still off or held: public-booking card
 > collection (off and unwired), deposits / packages / partial payments (not built), and live
-> manual no-show / late-cancel fees (**hard-held server-side** — only `session_payment` charges
-> live). Broad self-serve live payments are **not ready**.
+> manual no-show fees (**held server-side** except studios in `HONE_NO_SHOW_FEE_LIVE_STUDIO_IDS`);
+> live late-cancellation fees follow each studio's owner-enabled cancellation-fee rules (#1526). Broad self-serve live payments are **not ready**.
 >
 > **Other point-in-time asides below may also be stale.** Hardcoded migration numbers in
 > particular go stale on every migration — the current production max is **0157**.
