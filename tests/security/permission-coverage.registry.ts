@@ -269,6 +269,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     voidExpenseAction: "owner(self)",
     voidIncomeAction: "owner(self)",
   },
+  "app/(app)/financials/overview/snapshot/route.ts": {
+    GET: "owner(self)",
+  },
   "app/(app)/financials/books/export.zip/route.ts": {
     GET: "owner(self)",
   },

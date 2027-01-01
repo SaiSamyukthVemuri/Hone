@@ -2,12 +2,14 @@ import type { ClaimMode, ClaimedItem, ClaimOutcome, AdmitOutcome, IssuedInvitati
 
 export type DeliveryState = "accepted" | "refused" | "unknown";
 
+export type SendCheck = "sendable" | "not_sendable" | "read_failed" | "opening_expired" | "opening_filled";
+
 export type WorkerDeps = {
   claim: (limits: { perStudio: number; total: number; leaseSeconds: number }, mode: ClaimMode) => Promise<ClaimOutcome>;
   admit: (item: ClaimedItem) => Promise<AdmitOutcome>;
   settle: (target: SettleTarget, outcome: "sent" | "failed" | "unknown" | "skipped", reasonClass: string | null, expectedState?: string | null, expectedInvitationId?: string | null) => Promise<SettleOutcome>;
   deliver: (issued: IssuedInvitation, entryId: string, item: ClaimedItem) => Promise<DeliveryState>;
-  mayStillSend: (item: ClaimedItem) => Promise<"sendable" | "not_sendable" | "read_failed">;
+  mayStillSend: (item: ClaimedItem) => Promise<SendCheck>;
   sleep: (ms: number) => Promise<void>;
 };
 
@@ -71,14 +73,14 @@ async function runOne(deps: WorkerDeps, item: ClaimedItem): Promise<ItemOutcome>
     return s.ok ? { ...base, status: "skipped", reason } : { ...base, status: "failed", reason: "settle_failed" };
   };
 
-  let may: "sendable" | "not_sendable" | "read_failed";
+  let may: SendCheck;
   try {
     may = await deps.mayStillSend(item);
   } catch {
     may = "read_failed";
   }
   if (may === "read_failed") return { ...base, status: "failed", reason: "settle_failed" };
-  if (may !== "sendable") return skip("entry_not_sendable");
+  if (may !== "sendable") return skip(may === "not_sendable" ? "entry_not_sendable" : may);
 
   let admit: AdmitOutcome;
   try {

@@ -127,8 +127,12 @@ wrongly.
     technology, expanded areas, loading and error states, and the data sent to
     the browser. The dashboard shows operational figures instead. Studio money
     lives in Books and Financials, opened on purpose by a person allowed to see
-    it. The checkout window opened for one client is the only exception. This
-    applies on phone, iPad and desktop. *(Owner decision, 2026-12-22.)*
+    it. There are two exceptions. One is the checkout window opened for one
+    client. The other is the owner's Practice snapshot, which one small header
+    button opens: its figures are requested only after the press, by the owner
+    only, and closing it drops them. Until then the page, its labels and its data
+    carry no amount. This applies on phone, iPad and desktop. *(Owner decision,
+    2026-12-22. The snapshot exception: owner directive, 2027-01-01.)*
 
 **Calm**
 
@@ -421,7 +425,9 @@ None of these is decided. None may be smuggled into a polish PR.
 - Show an internal code, identifier or status string to a practitioner or client.
 - Soften a clinical caution into a general warning tone.
 - Add a second way to express something this file already has one way to express.
-- Put studio money on the dashboard, in any form or state (LAW 17).
+- Put studio money on the dashboard, in any form or state, outside the two
+  windows LAW 17 names. Never open the Practice snapshot by itself or remember it
+  as open.
 - Add a panel, tile or statistic to the dashboard that does not answer one of its
   three questions, unless it opens on demand (LAWS 19 and 20).
 - Hide a clinical or operational warning to make a screen calmer (LAW 20).
