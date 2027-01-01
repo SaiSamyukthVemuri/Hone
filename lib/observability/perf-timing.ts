@@ -67,6 +67,7 @@ export const PERF_SPAN_IDS = [
   "session-chart.payment-amount",
   "session-chart.treatment-counts",
   "session-chart.settlements",
+  "session-chart.undone-payments",
   "session-chart.appointment",
   "session-chart.plans",
   "session-chart.previous-note",
