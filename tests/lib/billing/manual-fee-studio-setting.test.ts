@@ -374,12 +374,12 @@ vi.mock("@/lib/billing/authoritative-appointment-price", () => ({ loadAppointmen
 describe("execute hold: the owner's settings now versus what was frozen at prepare", () => {
   beforeEach(() => { priceMock.load.mockReset(); priceMock.load.mockResolvedValue({ ok: true, result: { kind: "resolved", amountCents: 12000, source: "service_price", serviceName: "S", durationMinutes: null, customPricingNote: null } }); });
   const FIXED = { id: ATTEMPT, studio_id: STUDIO, charge_reason: LATE, amount_cents: 5000 };
-  const mk = (studio: unknown, frozen: unknown, studioErr = false, frozenErr = false, visit: unknown = TIER_TIMING) => ({
+  const mk = (studio: unknown, frozen: unknown, studioErr = false, frozenErr = false, visit: unknown = TIER_TIMING, visitErr = false) => ({
     from: (t: string) => {
       const q = { select: () => q, eq: () => q, maybeSingle: async () => {
         if (t === "studios") return { data: tierStudio(studio), error: studioErr ? { code: "x" } : null };
         if (t === "studio_cancellation_fee_rules") return { data: tierRules(studio), error: null };
-        if (t === "appointments") return { data: visit, error: null };
+        if (t === "appointments") return { data: visit, error: visitErr ? { code: "x" } : null };
         return { data: tierFrozen(frozen), error: frozenErr ? { code: "x" } : null };
       } }; return q;
     },
@@ -427,10 +427,11 @@ describe("execute hold: the owner's settings now versus what was frozen at prepa
   });
   it("a no-show fee is charged only while the visit is still marked as a no-show", async () => {
     const noShow = { ...FIXED, charge_reason: NOSHOW };
-    const hold = (visit: unknown) => loadManualFeeExecuteHold(mk(BOTH_ON, FROZEN_FIXED, false, false, visit), noShow);
+    const hold = (visit: unknown, visitErr = false) => loadManualFeeExecuteHold(mk(BOTH_ON, FROZEN_FIXED, false, false, visit, visitErr), noShow);
     expect(await hold({ status: "no_show" })).toBeNull();
     expect(await hold({ status: "confirmed" })).toBe(NO_SHOW_FEE_VISIT_CHANGED_MESSAGE);
     expect(await hold(null)).toBe(MANUAL_FEE_SETTING_UNREADABLE_MESSAGE);
+    expect(await hold({ status: "no_show" }, true)).toBe(MANUAL_FEE_SETTING_UNREADABLE_MESSAGE);
   });
   it("session payments and unknown reasons are not governed by it", async () => {
     expect(await loadManualFeeExecuteHold(mk(null, null, true), { ...FIXED, charge_reason: "session_payment" })).toBeNull();
