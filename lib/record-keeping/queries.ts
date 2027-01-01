@@ -57,6 +57,28 @@ export async function getSterileItemRecords(
   return read(200);
 }
 
+export async function getSterileItemForReminder(
+  studioId: string,
+  itemId: string,
+): Promise<RecordKeepingSterileItem | null> {
+  if (!isRecordUuid(itemId)) return null;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("record_keeping_sterile_items")
+      .select("*")
+      .eq("studio_id", studioId)
+      .eq("id", itemId)
+      .is("date_discarded", null)
+      .is("used_up_on", null)
+      .maybeSingle();
+    if (error || !data) return null;
+    return data as RecordKeepingSterileItem;
+  } catch {
+    return null;
+  }
+}
+
 export const EXPIRING_SUPPLIES_LIMIT = 50;
 
 export async function getExpiringSterileItems(

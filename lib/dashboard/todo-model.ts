@@ -2,6 +2,7 @@ import type { ClientsNeedingAttention } from "./clients-needing-attention";
 import type { MissingRecordsAssistant } from "./missing-records-assistant";
 import type { ProcedureActionMetrics } from "./practice-metrics";
 import { supplyExpiryState } from "@/lib/record-keeping/expiry";
+import { sterileItemHref } from "@/lib/record-keeping/sterile-item-focus";
 import type { DisinfectantNotice } from "@/lib/notifications/disinfectant-alerts";
 
 export type TodoKind =
@@ -269,7 +270,7 @@ export function buildDashboardTodo(
           ? "Expires today"
           : "Expires soon",
       detail: s.manufacturer_name || null,
-      action: { href: "/records?section=sterile", label: "Open records" },
+      action: { href: sterileItemHref(s.id), label: "Open record" },
       priority: expired
         ? TODO_PRIORITY.supply_expiry
         : SUPPLY_EXPIRING_SOON_PRIORITY,
