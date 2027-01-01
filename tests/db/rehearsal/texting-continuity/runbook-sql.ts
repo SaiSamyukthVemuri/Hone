@@ -22,5 +22,5 @@ export const RECOVERY = {
   count: "**Count them, read-only, straight after the deploy.**",
   find: "**Find their message ids, read-only.**",
   hold: "Tie the row stamps to the message",
-  record: "Record the STOP:",
+  record: "Record the STOP with the tool",
 } as const;

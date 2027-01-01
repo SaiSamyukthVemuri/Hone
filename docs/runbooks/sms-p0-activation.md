@@ -295,7 +295,7 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
   - **`HONE_SMS_STUDIO_ALLOWLIST`** is **required** once HON-93's shared-number change is deployed: it fails closed (malformed means no studio uses the shared number; unset or empty lists nobody, and the rule of 0663 decides for every other studio), and a production build without a well-formed value fails. Set it BEFORE that deploy, as in §2b. **`HONE_SMS_SHARED_SENDER_COUNTRIES`** is optional (default `CA`);
     - **Value:** only the studio ids approved for the shared number (today one, §2b), and nothing else, on the Production target. Every other studio without an approved number of its own texts only when the rule of 0663 says so (§2b).
     - **Read-back after setting it:** the value is non-empty; every comma-separated entry is a 36-character UUID; no quotes, spaces, trailing comma or other characters; it is on Production only (Preview stays unset); and the listed ids match the studios approved for the shared number, including every studio a read-only query shows texting in the last 30 days. One bad entry refuses every studio. Then confirm one reminder from the texting studio is recorded sent, not skipped `no_approved_sender`;
-  - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): set both together, as a sensitive variable, **before this release is deployed**. Without them `0738` records no STOP and no START: a STOP still blocks the client, but the webhook answers 500 and the block cannot be lifted by a START. The production build does not stop on two unset values, so read both names back in step 2 of the deployment sequence. One without the other, or a malformed value, fails the production build (`sms-phone-hash-env`); at run time it would skip every text and answer every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by the owner only. After 0423 is applied, and with the owner's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): the owner types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
+  - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): set both together, as a sensitive variable, **before this release is deployed**. Without them `0738` records no STOP and no START. The webhook answers 500, and a STOP is kept only as a hold without its message id, and only when a client or waitlist row has that phone. A phone with no such row gets no block, and no START lifts a hold. The production build of the live site fails when both are unset, when one is set without the other, and on a malformed value (`sms-phone-hash-env`). The test site may leave both unset. Still read both names back in step 2 of the deployment sequence. At run time a malformed value skips every text and answers every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by the owner only. After 0423 is applied, and with the owner's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): the owner types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
   - **`TWILIO_WEBHOOK_BASE_URL`** = `https://hone.care`. Without it no delivery reports are requested: sends still work, but outcomes stop at `accepted` / `unknown`.
 - **Who may start the setup.** Limit the pilot to the designated paying US studio. A missing, ambiguous or different designation cannot open a new purchase. Recheck eligibility just before placing the order. Reopening an existing account to correct a filing must never buy a second number. In the setup the owner ticks that they accept the SMS Terms; Hone saves the account, the time, the wording version, both exact texts and the date of the SMS Terms page (`lib/sms/setup-consent.ts`). A studio that already texts keeps its texts and is asked nothing.
 - **A US studio's own number is a toll-free number that the owner chooses,** on Hone's commercial Twilio account, §2d. The page lists five free numbers at a time, with no area code. Hone buys the chosen number or none: when it was taken meanwhile, the owner is told and chooses again. A Canadian studio is offered none: it uses Hone's shared number (next point). A Canadian local number stays closed in the code (`lib/sms/own-number-countries.ts`): it needs a carrier registration of its own, and Twilio has published no way for an application to file one. A studio that already has its own approved number keeps it.
@@ -793,11 +793,11 @@ select a.metadata->>'twilio_message_sid' as message_sid, min(a.created_at) as re
 
 The audit log lists only STOPs that stamped a row. Twilio's inbound log is the full list, and after a rollback it is the one to use (§7).
 
-**Record each one, oldest first.** No script does this. The writer is `public.record_sms_keyword`, the function the inbound route calls.
+**Record each one, oldest first.** The writer is `public.record_sms_keyword`, the command the inbound route also uses. `scripts/sms-record-stop.mjs` calls it.
 Each write needs the owner's per-change approval. For each message id:
 
 1. Open the message in the Twilio console (Monitor → Messaging logs). Read its From (the client) and its To (the number they texted).
-   Keep both out of tickets, chats and command lines. Put the SQL in a file only you can read, run it with `--file`, then delete it.
+   Keep both out of tickets, chats and command lines.
 2. Tie the row stamps to the message, so that they do not outlast it. This prints a count only, and 0 or empty means no row was stamped:
 
    ```sql
@@ -822,21 +822,43 @@ Each write needs the owner's per-change approval. For each message id:
      ) x;
    ```
 
-3. Record the STOP:
+3. Record the STOP with the tool. It needs the application's complete phone keyring (`SMS_PHONE_HASH_KEYS` and
+   `SMS_PHONE_HASH_ACTIVE_KEY`) in the environment of the approved operator runtime, as the continuity check below does. Type each
+   number at its silent prompt, as `+` and digits. Without `--apply` it only reads:
+
+   ```bash
+   read -rs HONE_OPS_DB_URL && export HONE_OPS_DB_URL
+   read -rs STOP_FROM
+   read -rs STOP_TO
+   printf '%s\n' "$STOP_FROM" "$STOP_TO" | node scripts/sms-record-stop.mjs --message-sid <MessageSid> --sent-to known
+   printf '%s\n' "$STOP_FROM" "$STOP_TO" | node scripts/sms-record-stop.mjs --message-sid <MessageSid> --sent-to known --apply
+   unset STOP_FROM STOP_TO HONE_OPS_DB_URL
+   ```
+
+   Which number it was sent to decides what the STOP blocks:
+   - **The shared number, before the day in §2b:** use `--sent-to unknown` and pipe `STOP_FROM` only. The STOP blocks every number, and no
+     START lifts it.
+   - **A studio's own number:** use `--sent-to known` with that number. Before the day in §2b, first run it once more with the shared number
+     as `STOP_TO` and the message id followed by `shared`.
+   - **The shared number, from that day on:** use `--sent-to known` with the shared number.
+
+   The dry run answers `would_record`. With `--apply` the answer is `recorded`, or `duplicate` when this STOP is already there for this
+   phone. Repeating it is safe. Every other answer wrote nothing and exits 1:
+   - `refused_from_is_a_hone_number` or `refused_to_is_not_a_hone_number`: the From and the To are swapped or mistyped, or the shared
+     number is not listed yet (§2a).
+   - `refused_id_used_for_something_else`: that message id is on file for another phone, or it was not a STOP. Check the id and the From.
+   - `refused_a_key_is_missing`: the ledger holds rows under a key that is not in the keyring. Add the retained key.
+   - `refused_waits_for_a_signed_retry`: this release holds that STOP and only Twilio's own signed retry may complete it. Its rows stay
+     blocked. Leave it and escalate.
+
+   **Only while neither phone hash key has ever been set**, for example in the rehearsal of §9, the same write in plain SQL is below. It
+   stores the plain number, so never use it once the keys are set. The database refuses it (55000) as soon as the ledger holds a hashed row.
+   Put it in a file only you can read, run it with `--file`, then delete it. Write the To in place of `null` where the list above says `known`:
 
    ```sql
    select public.record_sms_keyword(null, '<From>', 'stop', '<MessageSid>') as recorded;
    ```
 
-   No sender is right for a STOP sent to the shared number before the day in §2b: it blocks every number, and no START lifts it. For one
-   sent to a studio's own number, write that number in place of `null`. Before that day, first run it once more with the shared number and
-   the message id followed by `shared`. For one sent to the shared number from that day on, write the shared number.
-
-   The answer is `recorded`, or `duplicate` when that message id is already there. Repeating it is safe.
-   Once the ledger holds hashed rows this call is refused (55000). That starts with the first STOP or
-   START this release takes, so have the tool named below ready before the deploy. Once `SMS_PHONE_HASH_KEYS` is set, do not use it even if it would
-   work, because it stores the plain number. Pass the hashes the application makes (`ledgerPhoneArgs` in `lib/sms/phone-hash-core.ts`)
-   as `p_phone_hashes`, `p_active_key_id` and `p_key_ids`. No script prints them for a real number, so that case needs a small reviewed tool first.
 4. Run the count again. A stamp that still has no ledger STOP keeps blocking its row. Leave it, and report how many are left.
 
 An old STOP without a known receiving number remains in force across all senders. A new consent or a START
@@ -919,9 +941,9 @@ another time between the two runs still changes a count: find that change before
 A STOP taken by this release keeps working after a rollback: its inbound route stamps every matching client row on every STOP, so an older application refuses those clients. A STOP taken by the older application during the rollback is not in the ledger, so it must be recorded before rolling forward (next step). These limits remain. Each one leaves texting stricter, or needs the operator check named here before the rollback:
 
 - **After any rollback, before rolling forward: record the STOPs that arrived meanwhile.** The older application writes no ledger row. It leaves nothing at all for a phone with no client or waitlist row, or for a row that an earlier STOP already stamped, even if the client has since sent START. It also does not read a plain request such as "stop texting me".
-  1. Read-only first. In the Twilio console (Monitor → Messaging logs), list the inbound messages to every number Hone sends from (the shared number and each studio's own), from the moment the rollback went live. Note the MessageSid of each message that is an opt-out word or a plain request to stop (`SMS_OPT_OUT_KEYWORDS` and `FREE_TEXT_STOP_PHRASES` in `lib/sms/keywords.ts`). Keep no phone number and no message text.
+  1. Read-only first. In the Twilio console (Monitor → Messaging logs), list the inbound messages to every number Hone sends from (the shared number and each studio's own), from the moment the rollback went live. Note the MessageSid of each message that is an opt-out word or a plain request to stop (`SMS_OPT_OUT_KEYWORDS` in `lib/sms/keywords.ts`, and the rule in `lib/sms/plain-stop.ts`; its examples are the two lists in `tests/app/api/twilio-inbound-plain-stop.test.ts`). Keep no phone number and no message text.
   2. Drop the ones the ledger already has: `select m.sid from (values ('<MessageSid>'), ('<MessageSid>')) m(sid) where not exists (select 1 from public.sms_inbound_receipts r where r.message_sid = m.sid);`
-  3. Record the rest oldest first with `public.record_sms_keyword`, as in §6, *STOPs the older application took*. Record the STOPs only, never a START: a client who sent both stays stopped.
+  3. Record the rest oldest first with `scripts/sms-record-stop.mjs`, as in §6, *STOPs the older application took*. Record the STOPs only, never a START: a client who sent both stays stopped.
   4. Roll forward. Then list once more from step 1 up to the moment the deploy went live, and record any that arrived in between.
 - **Before returning to an older application**, hold registration and sending on both routes. The old build
   relies on row stamps and can send pending reminders to a changed number. Inventory every affected studio,
