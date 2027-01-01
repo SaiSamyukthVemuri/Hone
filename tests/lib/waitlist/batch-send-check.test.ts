@@ -84,4 +84,12 @@ describe("the send-time re-check of a batch item's opening", () => {
     const hung = io({ slotsFn: () => new Promise(() => {}) }).x;
     expect(await checkOpening(item(), "background", hung, 20)).toBe("read_failed");
   });
+  it("an item whose studio can never be read still ends: once its window is over in every time zone it is expired without any read", async () => {
+    const broken: OpeningIo["studio"][] = [async () => null, async () => ({ slug: "st", timezone: "Not/AZone", bufferMinutes: 0 }), () => new Promise(() => {})];
+    for (const studio of broken) {
+      const at = (now: string) => checkOpening(item({ endDate: "2026-12-16" }), "background", io({ now, studio }).x, 20);
+      expect(await at("2026-12-17T11:59:00Z")).toBe("read_failed");
+      expect(await at("2026-12-17T12:00:00Z")).toBe("opening_expired");
+    }
+  });
 });
