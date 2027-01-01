@@ -11,8 +11,9 @@
 > manual no-show / late-cancel fees (**hard-held server-side** — only `session_payment` charges
 > live). Broad self-serve live payments are **not ready**.
 >
-> **Other point-in-time asides below may also be stale.** Hardcoded migration numbers in
-> particular go stale on every migration — the current production max is **0157**.
+> Run `npm run migration:state` for repository numbers. The
+> [hosted migration record](./production/migration-state.json) gives the last verified
+> production state. Migration numbers in dated smoke examples apply to those runs only.
 >
 > Canonical current state:
 > [docs/production/current-state.md](./production/current-state.md) ·
@@ -1437,29 +1438,32 @@ that practitioner's own Settings tabs. Live payments unchanged.
 
 ## Quick gates a reviewer can run
 
-GitHub Actions CI (PR #154) runs the full validation suite on every PR. The local equivalent is:
+[GitHub Actions](../.github/workflows/ci.yml) selects jobs by changed path.
+Run these checks locally before choosing integration suites.
 
 ```bash
-npm run ci    # typecheck + lint + build + test + check:stripe-gates
+npm run ci:plan -- --json
+npm run ci
 git diff --check
 ```
 
-Since PR #220 there is also a DB/RLS integration lane (separate CI job `db-integration`; LOCAL database only, never production):
+Before starting or resetting a stack, follow [local DB testing](./engineering/local-db-testing.md).
+Verify that the project and endpoints belong to this run. Use the pinned CLI and a
+disposable database. A reset affects every worktree sharing that stack.
+
+Run the `db-integration` checks on the prepared local database.
 
 ```bash
-supabase db start          # local Docker stack (db port 54322)
-supabase db reset --local  # applies migrations 0001-current from scratch
 npm run test:db            # tests/db/: RLS, triggers, claim RPCs, constraints
 npm run check:db-types     # PR #221: lib/types/database.ts vs migrated schema
 ```
 
-And since PR #227 a browser E2E lane (separate CI job `browser-e2e`; LOCAL stack only, never production):
+For browser tests, check `npm run e2e:resources` and use a prepared local stack
+with auth and Mailpit. The [browser configuration](../playwright.config.ts) checks
+the local schema before and after the run.
 
 ```bash
-supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api
-supabase db reset --local
-npm run test:e2e           # Chromium, ALL 167 specs under e2e/ (testDir: ./e2e) —
-                           # the core treatment-memory loop plus every later spec
+npm run test:e2e           # Chromium specs in e2e/
 npm run test:e2e:payment   # fake-Stripe payment lane
 npm run test:e2e:mobile    # mobile-completion lane (iPhone profile)
 npm run test:e2e:google    # fake-Google calendar lane
