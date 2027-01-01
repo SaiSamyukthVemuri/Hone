@@ -225,6 +225,22 @@ describe("plan: what a deterministic refresh refuses to paper over", () => {
     expect(out.changelog).toContain("| **#703** | `01-ops/703-release-receipt.json` | Squash-merged |");
   });
 
+  it("records a merge commit GitHub made under a custom title, and blocks the same title from anyone else", () => {
+    const merged = (committer: Record<string, string>) => {
+      const r = makeRepo();
+      r.run(["tag", "b9e0003f", r.base.sha]);
+      r.run(["checkout", "-q", "-b", "side"]);
+      r.squash(704, { "lib/side.ts": "s\n" });
+      r.run(["checkout", "-q", "main"]);
+      r.run(["merge", "-q", "--no-ff", "side", "-m", "Record the policy (#704)", "-m", "A sentence that is not the title."], committer);
+      return refresh.plan(r.g, { now: r.now(), ref: "HEAD" });
+    };
+    const p = merged({ GIT_COMMITTER_NAME: "GitHub", GIT_COMMITTER_EMAIL: "noreply@github.com" });
+    expect(p.blocked).toBeNull();
+    expect(p.batch.at(-1)).toMatchObject({ pr: 704, isMerge: true, title: "Record the policy" });
+    expect(merged({ GIT_COMMITTER_NAME: "dev", GIT_COMMITTER_EMAIL: "dev@example.com" }).blocked).toMatch(/not a GitHub pull-request merge or squash merge/);
+  });
+
   it("refuses a local merge without a pull-request subject", () => {
     const r = makeRepo();
     r.run(["checkout", "-q", "-b", "side"]);

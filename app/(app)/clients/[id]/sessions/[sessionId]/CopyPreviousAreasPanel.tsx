@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   buildCopyDrafts,
@@ -8,8 +8,9 @@ import {
   type CopyAreaDraft,
 } from "@/lib/sessions/whole-session-copy";
 import { fastChartUrl, landingBlockId } from "@/lib/sessions/fast-chart-start";
-import { CopyDraftCard } from "@/components/copy-draft-card";
+import { loadPreviewEditor, prefetchPreviewEditor } from "./load-preview-editor";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { buttonClasses } from "@/components/ui/button";
 import {
   getWholeSessionCopySourceAction,
   commitWholeSessionCopyAction,
@@ -23,7 +24,7 @@ function VisitDate({ iso }: { iso: string | null }) {
   return <FormattedDateTime iso={iso ?? ""} format="date" />;
 }
 
-type Phase = "idle" | "preview";
+type Phase = "idle" | typeof import("@/components/copy-draft-card");
 
 const NOTHING_TO_COPY = "There's nothing from a previous visit to copy here.";
 const NO_AREAS = "Last session has no areas to copy.";
@@ -57,10 +58,14 @@ export function CopyPreviousAreasPanel({
   clientId,
   sessionId,
   sourceStartedAt: knownSourceStartedAt = null,
+  previewOnly = false,
+  onClose,
 }: {
   clientId: string;
   sessionId: string;
   sourceStartedAt?: string | null;
+  previewOnly?: boolean;
+  onClose?: () => void;
 }) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -170,9 +175,15 @@ export function CopyPreviousAreasPanel({
   function buildPreview() {
     setError(null);
     startLoad(async () => {
+      const editor = loadPreviewEditor();
       const loaded = await loadSource();
       if (!loaded.ok) {
         setError(loaded.error);
+        return;
+      }
+      const preview = await editor;
+      if (!preview) {
+        setError("Could not load the preview. Try again.");
         return;
       }
       setDrafts(loaded.drafts);
@@ -180,7 +191,7 @@ export function CopyPreviousAreasPanel({
       setSourceFingerprint(loaded.sourceFingerprint);
       setSourceStartedAt(loaded.sourceStartedAt);
       setIdempotencyKey(crypto.randomUUID());
-      setPhase("preview");
+      setPhase(preview);
     });
   }
 
@@ -199,7 +210,13 @@ export function CopyPreviousAreasPanel({
     setError(null);
     setAmbiguous(false);
     setPhase("idle");
+    onClose?.();
   }
+
+  useEffect(() => {
+    if (previewOnly) buildPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function commit() {
     if (drafts.length === 0 || !sourceSessionId || !sourceFingerprint) return;
@@ -224,6 +241,15 @@ export function CopyPreviousAreasPanel({
       cancel();
       landIn(created);
     });
+  }
+
+  if (phase === "idle" && previewOnly) {
+    return (
+      <div data-testid="copy-previous-loading" className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+        {error ? <span role="alert" className="text-red-600 dark:text-red-400">{error}</span> : <span role="status">Loading the last visit…</span>}
+        <button type="button" onClick={() => onClose?.()} className={buttonClasses({ size: "sm" })}>Close</button>
+      </div>
+    );
   }
 
   if (phase === "idle") {
@@ -252,6 +278,9 @@ export function CopyPreviousAreasPanel({
           </button>
           <button
             type="button"
+            onMouseEnter={prefetchPreviewEditor}
+            onFocus={prefetchPreviewEditor}
+            onTouchStart={prefetchPreviewEditor}
             onClick={buildPreview}
             disabled={busy || ambiguous}
             data-testid="copy-previous-preview"
@@ -286,6 +315,7 @@ export function CopyPreviousAreasPanel({
     );
   }
 
+  const { CopyDraftCard } = phase;
   return (
     <div
       data-testid="copy-previous-preview-panel"

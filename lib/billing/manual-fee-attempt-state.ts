@@ -1,3 +1,4 @@
+import { isPreparedChargeExpired, isRecordedExpiry } from "@/lib/billing/prepared-charge-expiry-rule";
 import { refundDisplayState, type RefundDisplay } from "@/lib/billing/refund-display-state";
 import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
@@ -8,7 +9,8 @@ export type FeeAttemptStateKind =
   | "succeeded"
   | "failed"
   | "needs_action"
-  | "cancelled";
+  | "cancelled"
+  | "expired";
 
 export type FeeAttemptStateInput = {
   status: string | null | undefined;
@@ -18,6 +20,8 @@ export type FeeAttemptStateInput = {
   stripe_status?: string | null;
   stripe_charge_id?: string | null;
   updated_at?: string | null;
+  created_at?: string | null;
+  cancelled_reason?: string | null;
 };
 
 export type FeeAttemptState = {
@@ -36,6 +40,9 @@ export const FEE_UNCLEAR_MESSAGE =
   "Charge status is unclear. Do not charge again until this is checked.";
 
 export function feeAttemptState(a: FeeAttemptStateInput, now: Date): FeeAttemptState {
+  if (isPreparedChargeExpired({ status: a.status, created_at: a.created_at }, now.getTime()) || isRecordedExpiry(a)) {
+    return { kind: "expired", label: "Expired", blocksNewCharge: false, mayRefreshCharge: false };
+  }
   switch (a.status) {
     case "ready":
       return { kind: "ready", label: "Ready to charge", blocksNewCharge: true, mayRefreshCharge: false };

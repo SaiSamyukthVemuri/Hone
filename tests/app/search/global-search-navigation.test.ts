@@ -1,3 +1,4 @@
+import { SEARCH_SHORTCUTS } from "@/lib/search/navigation-registry";
 import { parseOrFilter } from "./helpers/postgrest-or";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -241,6 +242,14 @@ describe("navigation results are shaped safely", () => {
     expect(result.href).toBe("/settings/booking/window");
     expect(result.date).toBeUndefined();
     expect(result.badge).toBeUndefined();
+  });
+  it("the instant shortcuts contain only links shared by all roles and feature states", async () => {
+    for (const role of ["owner", "practitioner"] as const) {
+      for (const enabled of [true, false]) {
+        signInAs(role, { google_calendar_connection_enabled: enabled });
+        expect(SEARCH_SHORTCUTS).toEqual(await search(""));
+      }
+    }
   });
   it("a sub-minimum query answers from the registry with ZERO database reads", async () => {
     const results = await search("h");

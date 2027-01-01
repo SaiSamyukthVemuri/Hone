@@ -11,13 +11,9 @@ import { loginAsOwner } from "./helpers/flows";
 // result. Neither is a backend-latency claim, and nothing in this file should
 // ever be quoted as one:
 //
-//   CLICK_TO_ACK             pointer down -> the control's pressed style is
-//                            actually applied. This is a CSS :active state with
-//                            no JavaScript and no network in the path, so the
-//                            honest claim is a CORRECTNESS one: the style is
-//                            live while the pointer is down. The number is
-//                            recorded because it is cheap, not because a CSS
-//                            state change could plausibly be slow.
+//   CLICK_TO_ACK             first pressed style while the pointer is down.
+//                            Mouse uses :active. Touch can defer :active until
+//                            finger-up, so also check the live held colour.
 //
 //   CLICK_TO_VISIBLE_PENDING click -> the pending mark is visible. This one is
 //                            genuinely measurable: it costs a React render, so
@@ -34,15 +30,7 @@ import { loginAsOwner } from "./helpers/flows";
 
 const T = 20_000;
 
-/**
- * Reads the live computed `scale`, which is what :active actually changes.
- *
- * NOT `transform`. Tailwind v4 compiles `active:scale-[0.98]` to the standalone
- * CSS `scale: .98` property, so `getComputedStyle(el).transform` stays "none"
- * forever and a proof written against it passes or fails for the wrong reason.
- * Verified against the compiled stylesheet, which emits:
- *   active\:scale-\[0\.98\]:active{scale:.98}
- */
+// The shared press rule changes the standalone scale property, leaving transform alone.
 async function computedScale(control: Locator): Promise<string> {
   return control.evaluate((el) => getComputedStyle(el).scale);
 }
@@ -55,7 +43,7 @@ async function computedScale(control: Locator): Promise<string> {
  * rather than the claim.
  *
  * 1. NOT boundingBox(). That reports the VISUAL box, which includes transforms,
- *    so a control under `active:scale-[0.98]` legitimately measures ~2% smaller
+ *    so a control under a scale of 0.98 legitimately measures ~2% smaller
  *    and the proof failed on 110-vs-111px while the code was correct. What
  *    UI-R01 claims is that a press cannot REFLOW anything — a statement about
  *    the LAYOUT box. offsetWidth/offsetHeight/offsetTop/offsetLeft are
@@ -176,9 +164,6 @@ test.describe("UI-R01 press acknowledgement — desktop", () => {
       .toBe(true);
     const clickToAck = Date.now() - startedAt;
 
-    // SETTLING is a separate question, and reading it in the same breath as ACK
-    // is what broke the first draft: it sampled mid-ease and got "0.991695"
-    // while asserting "0.98". The 120ms transition is a feature; poll it out.
     await expect
       .poll(async () => computedScale(control), { timeout: 2_000 })
       .toBe("0.98");
@@ -500,36 +485,15 @@ test.describe("UI-R01 press acknowledgement — 390px", () => {
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
 
-    // WHAT THIS CAN AND CANNOT OBSERVE — recorded, because review asked for
-    // the pressed state to be watched here and it could not be delivered.
-    //
-    // Tried, and both failed the same way: Playwright's `touchscreen.tap()` is
-    // atomic (down and up in one call, nothing to sample between them), and a
-    // CDP `Input.dispatchTouchEvent` touchStart held open — with and without a
-    // full touch point (id, radii, force) — never sets `:active` at all. The
-    // computed scale stays "none" for the whole hold. Chromium drives `:active`
-    // through its gesture pipeline, and a synthetic touch event does not reach
-    // it. This is a limitation of the harness, not of the control.
-    //
-    // So the touch claim is split across the two places that CAN carry it:
-    //
-    //   * HERE, what a browser can prove — the layout box does not move or
-    //     resize across a real tap, and the 44px floor holds at 390px.
-    //   * tests/components/…: that the control carries active:scale-[0.98]
-    //     with NO hover dependency, which is the property that makes touch
-    //     work; and the desktop proof above shows that class actually painting
-    //     when :active is genuinely applied.
-    //
-    //   REAL_DEVICE_TOUCH_ACTIVE = UNVERIFIED
-    //
-    // That marker is deliberate and should stay until a human taps a real
-    // phone. No synthetic input available in this harness can establish it, and
-    // the foundation is NOT blocked on it: what makes touch work is that the
-    // control carries an :active style with no hover dependency (proved
-    // structurally) and that the style paints when :active genuinely applies
-    // (proved on desktop). A real-device acceptance check belongs on the
-    // UI-R02 plan, not in front of this slice.
-    await page.touchscreen.tap(x, y);
+    // REAL_DEVICE_TOUCH_ACTIVE = UNVERIFIED. This is emulated touch.
+    const cdp = await page.context().newCDPSession(page);
+    const fill = await control.evaluate((el) => getComputedStyle(el).backgroundImage);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await expect(control).toHaveAttribute("data-touch-press", "");
+    expect(await control.evaluate((el) => getComputedStyle(el).backgroundImage)).not.toBe(fill);
+    expect(await boxOf(control)).toEqual(restBox);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(control).not.toHaveAttribute("data-touch-press");
 
     expect(await boxOf(control)).toEqual(restBox);
     await expect.poll(async () => computedScale(control), { timeout: 2_000 }).toBe(atRest);
@@ -537,4 +501,101 @@ test.describe("UI-R01 press acknowledgement — 390px", () => {
     // And the touch floor the press rides on is still intact.
     expect(restBox.h).toBeGreaterThanOrEqual(44);
   });
+});
+
+test.describe("Held presses and cancellation", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  async function center(target: Locator) {
+    await target.scrollIntoViewIfNeeded();
+    return target.evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/login");
+    const button = page.getByRole("button", { name: "Send magic link" });
+    await button.evaluate((element) => {
+      // Count native clicks without submitting a sign-in request.
+      element.addEventListener("click", (event) => {
+        event.preventDefault();
+        element.dataset.clicks = String(Number(element.dataset.clicks ?? 0) + 1);
+      });
+    });
+    await page.getByRole("checkbox", { name: "I am using my invited email address" }).check();
+    await expect(button).toBeEnabled();
+  });
+
+  test("a held touch paints immediately and a cancelled touch never activates", async ({ page }) => {
+    const button = page.getByRole("button", { name: "Send magic link" });
+    const cdp = await page.context().newCDPSession(page);
+    const at = await center(button);
+    const rest = await button.evaluate((el) => getComputedStyle(el).backgroundImage);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    await expect(button).toHaveAttribute("data-touch-press", "");
+    expect(await button.evaluate((el) => getComputedStyle(el).backgroundImage)).not.toBe(rest);
+    await expect(button).toHaveCSS("transition-duration", "0s");
+    await expect(button).not.toHaveAttribute("data-clicks");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    await expect(button).not.toHaveAttribute("data-touch-press");
+    await expect(button).toHaveCSS("background-image", rest);
+    await button.tap();
+    await expect(button).toHaveAttribute("data-clicks", "1");
+    await expect(button).not.toHaveAttribute("data-touch-press");
+  });
+
+  test("a disabled action stays still and ignores both touch and mouse", async ({ page }) => {
+    await page.getByRole("checkbox", { name: "I am using my invited email address" }).uncheck();
+    const button = page.getByRole("button", { name: "Send magic link" });
+    await expect(button).toBeDisabled();
+    const at = await center(button);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    await expect(button).not.toHaveAttribute("data-touch-press");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    expect(await computedScale(button)).toBe("none");
+    await page.mouse.up();
+    await expect(button).not.toHaveAttribute("data-clicks");
+  });
+
+  test("the switch responds to a touch on its label and leaves the change to the browser", async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    await page.evaluate(() => {
+      const label = document.createElement("label");
+      label.style.cssText = "position:fixed;inset:0 0 auto;z-index:100;padding:24px";
+      label.innerHTML = '<span>Reminders</span><input role="switch" type="checkbox">';
+      document.body.append(label);
+    });
+    const target = page.getByText("Reminders", { exact: true });
+    const control = page.getByRole("switch", { name: "Reminders" });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await center(target)] });
+    await expect(control).toHaveCSS("outline-width", "3px");
+    await expect(control).not.toBeChecked();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(control).toBeChecked();
+    await expect(page.locator("[data-touch-press]")).toHaveCount(0);
+    await control.focus();
+    await page.keyboard.press("Space");
+    await expect(control).not.toBeChecked();
+  });
+
+  for (const motion of ["no-preference", "reduce"] as const) {
+    test(`the outside pixel of a wide button still accepts a click (${motion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: motion });
+      const button = page.getByRole("button", { name: "Send magic link" });
+      const { y } = await center(button);
+      const { left, width } = await button.evaluate((el) => el.getBoundingClientRect().toJSON());
+      await page.mouse.move(left + 1, y);
+      await page.mouse.down();
+      const heldWidth = await button.evaluate((el) => el.getBoundingClientRect().width);
+      if (motion === "reduce") expect(heldWidth).toBe(width);
+      else expect(heldWidth).toBeLessThan(width);
+      await page.mouse.up();
+      await expect(button).toHaveAttribute("data-clicks", "1");
+    });
+  }
 });

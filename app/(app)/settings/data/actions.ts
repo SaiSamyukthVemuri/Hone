@@ -37,13 +37,12 @@ import {
   auditSourceCountCoverage,
   duplicateFilenameError,
   emissionParityError,
-  excludedResources,
   selectedColumnError,
   exportedResources,
   exportSpec,
-  pendingResources,
   rpcSourceOf,
 } from "@/lib/export/resource-registry";
+import { readResourceInventory } from "@/lib/export/resource-inventory";
 import {
   decideBudgetExportRead,
   type BudgetExportReadResult,
@@ -154,8 +153,9 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("electrolysis_entries")
         .select(
-          "id, session_id, area, areas, probe_size, probe_lot_id, mode, intensity, duration_seconds, pulse_count, pulse_delay_seconds, comments, observation_chips, created_at, block_id, energy_level, apilus_modality, machine_frequency, minutes_performed, probe_type, hairs_treated, galvanic_ma, galvanic_duration_seconds, galvanic_intensity_percent, thermolysis_intensity_percent, thermolysis_duration_seconds, units_of_lye, deleted_at",
+          "id, session_id, area, areas, probe_size, probe_lot_id, mode, intensity, duration_seconds, pulse_count, pulse_delay_seconds, comments, observation_chips, created_at, block_id, energy_level, apilus_modality, machine_frequency, minutes_performed, probe_type, hairs_treated, galvanic_ma, galvanic_duration_seconds, galvanic_intensity_percent, thermolysis_intensity_percent, thermolysis_duration_seconds, units_of_lye, deleted_at, sessions!inner()",
         )
+        .eq("sessions.studio_id", studio.id)
         .order("created_at", { ascending: false })
         .order("id", { ascending: true })
         .range(from, to),
@@ -164,8 +164,9 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("laser_entries")
         .select(
-          "id, session_id, zone, session_number, equipment_params, observation_notes, created_at, ejection_results, deleted_at",
+          "id, session_id, zone, session_number, equipment_params, observation_notes, created_at, ejection_results, deleted_at, sessions!inner()",
         )
+        .eq("sessions.studio_id", studio.id)
         .order("created_at", { ascending: false })
         .order("id", { ascending: true })
         .range(from, to),
@@ -258,7 +259,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("record_keeping_sterile_items")
         .select(
-          "id, date_purchased, item_description, manufacturer_name, amount_purchased, lot_number, expiry_date, date_discarded, notes, created_by_practitioner_id, created_at, updated_at, probe_key",
+          "id, date_purchased, item_description, manufacturer_name, amount_purchased, lot_number, expiry_date, date_discarded, notes, created_by_practitioner_id, created_at, updated_at, probe_key, used_up_on, used_up_by_practitioner_id",
         )
         .eq("studio_id", studio.id)
         .order("date_purchased", { ascending: false })
@@ -918,6 +919,11 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     return { ok: false, error: emissionParityError(parity) };
   }
 
+  const inventory = await readResourceInventory(supabase);
+  if (!inventory) {
+    return { ok: false, error: "We couldn’t confirm which records this export leaves out, so no file was made. Try again." };
+  }
+
   const manifest = {
     export_format: "hone.studio-export",
     export_format_version: 1,
@@ -973,7 +979,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         "issued for it today and its row count is therefore recorded but unverified.",
     },
     [INTAKE_QUESTIONNAIRES_MANIFEST_KEY]: buildIntakeQuestionnaireCatalogue(intakeSources),
-    not_exported: pendingResources().map(({ resource, disposition }) => ({
+    not_exported: inventory.pending.map(({ resource, disposition }) => ({
       resource,
       tier: disposition.tier,
       reason: disposition.reason,
@@ -1026,10 +1032,10 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         ? `\n- ${exportSpec("waitlist_decline_answers").file}: NOT AVAILABLE YET. Saved decline answers could not be read, so the file is not in this archive. It does NOT mean this studio has no saved answers.`
         : "",
     );
-  const notExportedLines = pendingResources()
+  const notExportedLines = inventory.pending
     .map(({ resource, disposition }) => `- ${resource}: ${disposition.reason}`)
     .join("\n");
-  const withheldLines = excludedResources()
+  const withheldLines = inventory.excluded
     .map(({ resource, disposition }) => `- ${resource} (${disposition.category}): ${disposition.reason}`)
     .join("\n");
 

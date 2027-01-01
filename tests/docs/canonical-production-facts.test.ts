@@ -337,7 +337,8 @@ async function loadClassifier(): Promise<(files: string[]) => { docs_only: boole
 // claim the receipt makes. Nothing is taken on trust:
 //
 //   (a) it is a two-parent merge whose subject is GitHub's
-//       "Merge pull request #N from ...", or a one-parent squash merge made by
+//       "Merge pull request #N from ..." (or, when GitHub is the committer, a
+//       custom title ending "(#N)"), or a one-parent squash merge made by
 //       GitHub (committer `GitHub <noreply@github.com>`) whose subject ends
 //       "(#N)" and is not a revert (the receipt is then bound the
 //       same way, and runtime and migrations are recomputed against its parent);
@@ -438,14 +439,15 @@ async function mergeFacts(
   if (parents === null) return null;
   const subject = g("log", "-1", "--format=%s", c);
   if (subject === null) return null;
-  const pr =
-    parents.length === 2
-      ? subject.match(MERGE_SUBJECT)?.[1]
-      : parents.length === 1
-        ? subject.match(SQUASH_SUBJECT)?.[1]
-        : undefined;
   const firstParent = parents[0] ?? null;
   const committer = g("log", "-1", "--format=%cn <%ce>", c);
+  const titled = subject.match(SQUASH_SUBJECT)?.[1];
+  const pr =
+    parents.length === 2
+      ? (subject.match(MERGE_SUBJECT)?.[1] ?? (committer === GITHUB_COMMITTER ? titled : undefined))
+      : parents.length === 1
+        ? titled
+        : undefined;
   const files = firstParent ? g("diff", "--name-only", "--no-renames", firstParent, c) : null;
   if (files === null) return null;
   const list = files.split("\n").filter(Boolean);
@@ -1121,6 +1123,34 @@ describe("canonical production docs: the ledger's current block agrees with the 
 
   it("every reserved-unallocated declaration is valid (above hosted, below the repo max, no repo file)", () => {
     expect(DERIVED.invalid_reserved_declarations).toEqual([]);
+  });
+
+  // Constraint: Preserve all 40 claims overtaken by 0710 even if a marker and its declaration vanish together.
+  function lostReservationClaims(held: string[], files: string[], unhosted: Set<string>, pending: string[]) {
+    const claims = Array.from({ length: 40 }, (_, i) => String(i + 670).padStart(4, "0"));
+    return claims.filter((v) => {
+      if (held.includes(v) === files.includes(v)) return true;
+      if (held.includes(v)) return !unhosted.has(v) || pending.includes(v);
+      return unhosted.has(v) !== pending.includes(v);
+    });
+  }
+
+  it("keeps every reservation passed by the 0710 apply until its own migration arrives", () => {
+    expect(lostReservationClaims(
+      DERIVED.held_markers_below_hosted ?? [], DERIVED.versions,
+      declaredUnhostedVersions(DERIVED.hosted_out_of_order), DERIVED.pending_migrations,
+    )).toEqual([]);
+  });
+
+  it("rejects simultaneous loss of a held entry and marker even when the version remains unhosted", () => {
+    const claims = Array.from({ length: 40 }, (_, i) => String(i + 670).padStart(4, "0"));
+    const unhosted = new Set(claims);
+    const rest = claims.slice(1);
+    expect(lostReservationClaims(rest, [], unhosted, [])).toEqual(["0670"]);
+    expect(lostReservationClaims(claims, ["0670"], unhosted, ["0670"])).toEqual(["0670"]);
+    expect(lostReservationClaims(rest, ["0670"], unhosted, [])).toEqual(["0670"]);
+    expect(lostReservationClaims(rest, ["0670"], unhosted, ["0670"])).toEqual([]);
+    expect(lostReservationClaims(rest, ["0670"], new Set(rest), [])).toEqual([]);
   });
 
   // F-OOO-1 / PEER-1264 C1. The shape rule, as a pure function so its negative
@@ -1956,9 +1986,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 64;
+const APPLY_HISTORY_ENTRIES = 65;
 const APPLY_HISTORY_DIGEST =
-  "855ffbfbdf08b85466030156524aed65c1442134d09fca46b5c42962a5e5c3e1";
+  "8e352762476b5feb30cdd50a667c3cfbda6bdd291e7ce198587d31572398db27";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
@@ -3223,7 +3253,8 @@ describe("RULE X — canonical documents agree with each other", () => {
         "branch, so this row and every count derived from it are stale until the record is refreshed, " +
         `or until the merge carries a ${PENDING_RELEASES_DIR}/<PR>.json receipt.`,
     );
-  });
+  // Constraint: time only, the assertion is unchanged. The walk grows with the merges and pays for the classifier when A3 has not run first.
+  }, 30_000);
 
   it(`A7${FRESHNESS_TAG}: receipt-covered merges after the recorded HEAD stay within the batching bound`, async () => {
     // Batching is a deferral, never an exemption. At most MAX_COVERED_MERGES
@@ -3245,7 +3276,7 @@ describe("RULE X — canonical documents agree with each other", () => {
       `the production record is batched past its bound: ${lag.ok ? "" : lag.reason}. Land the batched ` +
         "record PR (narrative, Current Git branch HEAD and runtime pin) before more releases.",
     );
-  });
+  }, 30_000);
 
   it("X4's endpoint is the production GIT HEAD, not the runtime pin — they are different facts", () => {
     // A DOCS-ONLY production merge advances the branch head and leaves the
@@ -4512,7 +4543,7 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     run(["commit", "-qm", "baseline"]);
     let n = 0;
     /** Merge a PR branch carrying `files` into prod as GitHub would title it. */
-    const land = (pr: number, files: Record<string, string>, opts: { at?: number; mv?: [string, string]; rm?: string[] } = {}) => {
+    const land = (pr: number, files: Record<string, string>, opts: { at?: number; mv?: [string, string]; rm?: string[]; subject?: string; committer?: { name: string; email: string } } = {}) => {
       const br = `b${++n}`;
       clock += 60;
       run(["checkout", "-q", "-b", br, "prod"]);
@@ -4525,7 +4556,7 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       run(["add", "-A"]);
       run(["commit", "-qm", br], opts.at);
       run(["checkout", "-q", "prod"]);
-      run(["merge", "-q", "--no-ff", br, "-m", `Merge pull request #${pr} from x/${br}`], opts.at);
+      run(["merge", "-q", "--no-ff", br, "-m", opts.subject ?? `Merge pull request #${pr} from x/${br}`], opts.at, opts.committer);
       return head();
     };
     /** A direct, single-parent commit on prod (what branch protection forbids). */
@@ -4808,6 +4839,22 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       const xr = x.head();
       expect((await coveredSince(x.g, xr, x.squash(77, { "app/page.tsx": "v2\n", [file(77)]: receipt(77, true) }, { subject }), [])).ok).toBe(false);
     }
+  });
+
+  it("S5b. a merge commit GitHub made under a custom \"title (#N)\" is covered; the same title from anyone else, or a revert, is not", async () => {
+    const GITHUB = { name: "GitHub", email: "noreply@github.com" };
+    const covered = async (opts: { subject?: string; committer?: { name: string; email: string } }) => {
+      const r = receiptRepo();
+      const recorded = r.head();
+      const prod = r.land(79, { "app/page.tsx": "v2\n", [file(79)]: receipt(79, true) }, opts);
+      return (await coveredSince(r.g, recorded, prod, [])).ok;
+    };
+    expect(await covered({ subject: "Record the policy (#79)", committer: GITHUB })).toBe(true);
+    expect(await covered({ subject: "Record the policy (#79)" })).toBe(false);
+    expect(await covered({ subject: 'Revert "title (#79)"', committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: 'Revert the policy (#79)', committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: "Record the policy (#80)", committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: "Record the policy", committer: GITHUB })).toBe(false);
   });
 
   it("S6. a squash with no receipt is refused; a late receipt naming its exact SHA covers it only when correct", async () => {

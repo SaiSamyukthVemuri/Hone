@@ -55,10 +55,10 @@ describe("readers guard a NULL count (source contracts)", () => {
 describe("every application write path sends a count of at least one (so an Off studio's stored values do not change)", () => {
   const actions = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts", "utf8");
   const simple = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts", "utf8");
-  it("entry-writing block commands send the clamped count; the two null senders create no entry (p_with_entry false)", () => {
+  it("entry-writing block commands send the clamped count; the null sender creates no entry (p_with_entry false)", () => {
     expect((actions.match(/p_pulse_count: clampPulseCount\(readings\.pulseCount\)/g) ?? []).length).toBe(2);
     const nulls = [...actions.matchAll(/p_with_entry: (true|false),[\s\S]{0,400}?p_pulse_count: null/g)];
-    expect(nulls.length).toBe(2);
+    expect(nulls.length).toBe(1);
     for (const m of nulls) expect(m[1]).toBe("false");
   });
   it("the simplified entry command sends the clamped count", () => {

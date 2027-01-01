@@ -80,6 +80,7 @@ type RequestIdentity =
       kind: "authenticated";
       userId: string;
       email: string | null;
+      metadata: Record<string, unknown>;
       rows: Array<Practitioner & { studio: Studio }>;
     };
 
@@ -111,6 +112,7 @@ const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
     kind: "authenticated",
     userId: user.id,
     email: user.email ?? null,
+    metadata: user.user_metadata ?? {},
     rows,
   };
 });
@@ -122,6 +124,11 @@ export async function getRequestAuthUser(): Promise<{
   const identity = await loadRequestIdentity();
   if (identity.kind === "anonymous") return null;
   return { id: identity.userId, email: identity.email };
+}
+
+export async function getRequestUserMetadata(): Promise<Record<string, unknown>> {
+  const identity = await loadRequestIdentity();
+  return identity.kind === "anonymous" ? {} : identity.metadata;
 }
 
 async function resolveActivePractitionerMembership(
@@ -232,53 +239,78 @@ export async function getPractitionersForStudio(
   return (data ?? []) as Practitioner[];
 }
 
-// Constraint: page by immutable id so the directory never stops at PostgREST's row ceiling.
-export const CLIENT_DIRECTORY_COLUMNS =
-  "id, name, preferred_name, pronouns, email, phone, address, archived_at";
-export type DirectoryClient = Pick<
-  Client,
-  "id" | "name" | "preferred_name" | "pronouns" | "email" | "phone" | "address" | "archived_at"
->;
+const clientFields = {
+  directory: ["id", "name", "preferred_name", "pronouns", "email", "phone", "address", "archived_at"],
+  calendar: ["id", "name", "preferred_name", "pronouns", "email", "phone"],
+  procedures: ["id", "name"],
+} as const satisfies Record<string, readonly (keyof Client)[]>;
+type ClientProjection = keyof typeof clientFields;
+type ClientRow<K> = K extends ClientProjection
+  ? Pick<Client, (typeof clientFields)[K][number]>
+  : never;
+export const CLIENT_DIRECTORY_COLUMNS = clientFields.directory.join(", ");
+export type DirectoryClient = ClientRow<"directory">;
 
-async function loadStudioClientDirectory(studioId: string, archived: boolean): Promise<DirectoryClient[]> {
+// Constraint: page by immutable id so the directory never stops at PostgREST's row ceiling.
+async function loadStudioClientDirectory<K extends ClientProjection>(
+  studioId: string,
+  projection: K,
+  archived: K extends "directory" ? boolean : false,
+): Promise<ClientRow<K>[]> {
   const supabase = await createClient();
-  const clients: DirectoryClient[] = [];
+  const columns = projection === "directory"
+    ? CLIENT_DIRECTORY_COLUMNS
+    : clientFields[projection].join(", ");
+  const clients: ClientRow<K>[] = [];
   const seen = new Set<string>();
   let afterId: string | null = null;
   const failure = archived ? "Failed to load archived clients" : "Failed to load clients";
   for (;;) {
-    let query = supabase.from("clients").select(CLIENT_DIRECTORY_COLUMNS).eq("studio_id", studioId);
+    let query = supabase
+      .from("clients")
+      .select<string, ClientRow<K>>(columns, afterId === null ? { count: "exact" } : undefined)
+      .eq("studio_id", studioId);
     query = archived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
     if (afterId !== null) query = query.gt("id", afterId);
-    const { data, error } = await query
+    const { data, error, count } = await query
       .order("id", { ascending: true })
       .range(0, 999);
     if (error) throw new Error(failure);
-    const rows = (data ?? []) as DirectoryClient[];
-    if (rows.length === 0) {
-      return clients.sort((a, b) => (
-        archived
-          ? Date.parse(b.archived_at!) - Date.parse(a.archived_at!)
-          : a.name.localeCompare(b.name, "en")
-      ) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    }
+    const rows: ClientRow<K>[] = data ?? [];
+    if (rows.length === 0) break;
     for (const row of rows) {
       if (seen.has(row.id)) throw new Error(failure);
       seen.add(row.id);
       clients.push(row);
     }
+    // Constraint: stop early only when page one holds its own exact count; else page to empty.
+    if (afterId === null && typeof count === "number" && rows.length >= count) break;
     afterId = rows[rows.length - 1].id;
   }
+  return clients;
 }
 
-export async function getClientsForStudio(studioId: string): Promise<DirectoryClient[]> {
-  return loadStudioClientDirectory(studioId, false);
+function compareClientIds(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function getClientsForStudio(studioId: string): Promise<DirectoryClient[]>;
+export function getClientsForStudio<K extends ClientProjection>(
+  studioId: string,
+  projection: K,
+): Promise<ClientRow<K>[]>;
+export async function getClientsForStudio(studioId: string, projection: ClientProjection = "directory") {
+  const clients = await loadStudioClientDirectory(studioId, projection, false);
+  return clients.sort((a, b) => a.name.localeCompare(b.name, "en") || compareClientIds(a.id, b.id));
 }
 
 export async function getArchivedClientsForStudio(
   studioId: string,
 ): Promise<DirectoryClient[]> {
-  return loadStudioClientDirectory(studioId, true);
+  const clients = await loadStudioClientDirectory(studioId, "directory", true);
+  return clients.sort((a, b) =>
+    Date.parse(b.archived_at!) - Date.parse(a.archived_at!) || compareClientIds(a.id, b.id)
+  );
 }
 
 export type SessionWithEntries = Session & {
@@ -350,6 +382,29 @@ function stripDeletedEntries(session: SessionWithEntries): SessionWithEntries {
   };
 }
 
+async function loadClientRow(
+  supabase: ServerSupabase,
+  studioId: string,
+  clientId: string,
+): Promise<Client | null> {
+  const { data, error } = await supabase
+    .from("clients")
+    .select("*")
+    .eq("studio_id", studioId)
+    .eq("id", clientId)
+    .maybeSingle();
+
+  if (error) throw new Error(`Failed to load client: ${dbErrorCode(error)}`);
+  return data as Client | null;
+}
+
+export async function getClientRowById(
+  studioId: string,
+  clientId: string,
+): Promise<Client | null> {
+  return loadClientRow(await createClient(), studioId, clientId);
+}
+
 export async function getClientById(
   studioId: string,
   clientId: string,
@@ -357,15 +412,7 @@ export async function getClientById(
 ): Promise<ClientCheatSheet | null> {
   const includePrices = options.includePrices === true;
   const supabase = await createClient();
-
-  const { data: client, error: clientErr } = await supabase
-    .from("clients")
-    .select("*")
-    .eq("studio_id", studioId)
-    .eq("id", clientId)
-    .maybeSingle();
-
-  if (clientErr) throw new Error(`Failed to load client: ${dbErrorCode(clientErr)}`);
+  const client = await loadClientRow(supabase, studioId, clientId);
   if (!client) return null;
 
   const [pricingRes, sessionsRes, { practitioners, attributionRoster }] = await Promise.all([
@@ -395,7 +442,7 @@ export async function getClientById(
     throw new Error(`Failed to load sessions: ${dbErrorCode(sessionsRes.error)}`);
 
   return {
-    client: client as Client,
+    client,
     pricing: (pricingRes.data ?? []) as ClientPricing[],
     sessions: ((sessionsRes.data ?? []) as unknown as SessionWithEntries[]).map(
       stripDeletedEntries,
@@ -726,20 +773,24 @@ export async function getSessionBlockAreasByBlockIds(
     chunks.map(async (chunk) => {
       let query = supabase
         .from("session_block_areas")
-        .select("*")
+        .select("*", { count: "exact" })
         .in("session_block_id", chunk);
       // Security: explicit studio filter as defence in depth alongside RLS.
       if (studioId) query = query.eq("studio_id", studioId);
-      const { data, error } = await query
+      const { data, count, error } = await query
         .order("display_order", { ascending: true })
         .order("created_at", { ascending: true })
         .limit(SESSION_BLOCK_AREA_ROW_LIMIT);
       if (error) throw new Error(`Failed to load block areas: ${dbErrorCode(error)}`);
-      const rows = (data ?? []) as SessionBlockArea[];
+      if (!Array.isArray(data)) throw new Error("Failed to load block areas: response missing");
+      const rows = data as SessionBlockArea[];
       if (rows.length >= SESSION_BLOCK_AREA_ROW_LIMIT) {
         throw new Error(
           `Failed to load block areas: response reached the ${SESSION_BLOCK_AREA_ROW_LIMIT}-row ceiling for ${chunk.length} blocks, so the area set may be incomplete`,
         );
+      }
+      if (count != null && count !== rows.length) {
+        throw new Error("Failed to load block areas: response may be incomplete");
       }
       return rows;
     }),
@@ -769,79 +820,140 @@ export async function attachStructuredAreas<
   return blocks;
 }
 
+type CountResult = { count: number }[];
+
+type VisitBlock = SessionBlock & {
+  structured_areas: SessionBlockArea[];
+  area_total: CountResult;
+};
+
+type ChartRead = Session & {
+  blocks: VisitBlock[];
+  block_total: CountResult;
+  passes: ElectrolysisEntry[];
+  pass_total: CountResult;
+};
+
+function requireCompleteRows<T>(rows: T[], total: CountResult, part: string): T[] {
+  if (!Array.isArray(rows) || !Array.isArray(total) || total.length !== 1 || total[0]?.count !== rows.length) {
+    throw new Error(`Failed to load ${part}: response may be incomplete`);
+  }
+  return rows;
+}
+
+function registerChartId(seen: Set<string>, id: unknown) {
+  if (typeof id !== "string" || !id.trim() || seen.has(id)) {
+    throw new Error("Failed to load chart: response may be incomplete");
+  }
+  seen.add(id);
+}
+
 export async function getSessionWithBlocks(
   sessionId: string,
 ): Promise<SessionWithBlocks | null> {
   const supabase = await createClient();
 
-  const [sessionRes, blocksRes, entriesRes] = await Promise.all([
-    supabase
-      .from("sessions")
-      .select("*")
-      .eq("id", sessionId)
-      .is("deleted_at", null)
-      .maybeSingle(),
-    supabase
-      .from("session_blocks")
-      .select("*")
-      .eq("session_id", sessionId)
-      .is("deleted_at", null)
-      .order("sort_order", { ascending: true }),
-    supabase
-      .from("electrolysis_entries")
-      .select("*")
-      .eq("session_id", sessionId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: true }),
-  ]);
+  // Constraint: edits can replace areas and passes between reads without changing counts.
+  const { data, error } = await supabase
+    .from("sessions")
+    .select(`
+      *,
+      blocks:session_blocks(*, structured_areas:session_block_areas(*), area_total:session_block_areas(count)),
+      block_total:session_blocks(count),
+      passes:electrolysis_entries(*),
+      pass_total:electrolysis_entries(count)
+    `)
+    .eq("id", sessionId)
+    .is("deleted_at", null)
+    .is("blocks.deleted_at", null)
+    .is("block_total.deleted_at", null)
+    .is("passes.deleted_at", null)
+    .is("pass_total.deleted_at", null)
+    .order("sort_order", { referencedTable: "blocks" })
+    .order("id", { referencedTable: "blocks" })
+    .order("display_order", { referencedTable: "blocks.structured_areas" })
+    .order("created_at", { referencedTable: "blocks.structured_areas" })
+    .order("id", { referencedTable: "blocks.structured_areas" })
+    .order("created_at", { referencedTable: "passes" })
+    .order("id", { referencedTable: "passes" })
+    .maybeSingle();
 
-  if (sessionRes.error)
-    throw new Error(`Failed to load session: ${dbErrorCode(sessionRes.error)}`);
-  if (blocksRes.error)
-    throw new Error(`Failed to load blocks: ${dbErrorCode(blocksRes.error)}`);
-  if (entriesRes.error)
-    throw new Error(`Failed to load entries: ${dbErrorCode(entriesRes.error)}`);
-  if (!sessionRes.data) return null;
+  if (error) throw new Error(`Failed to load session, passes or block areas: ${dbErrorCode(error)}`);
+  if (!data) return null;
 
-  const session = sessionRes.data as Session;
-  const blocks = (blocksRes.data ?? []) as SessionBlock[];
-  const entries = (entriesRes.data ?? []) as ElectrolysisEntry[];
-
-  const blockIds = blocks.map((b) => b.id);
-  const areasByBlock = new Map<string, SessionBlockArea[]>();
-  if (blockIds.length > 0) {
-    const areasRes = await supabase
-      .from("session_block_areas")
-      .select("*")
-      .in("session_block_id", blockIds)
-      .order("display_order", { ascending: true })
-      .order("created_at", { ascending: true });
-    if (areasRes.error)
-      throw new Error(`Failed to load block areas: ${dbErrorCode(areasRes.error)}`);
-    for (const a of (areasRes.data ?? []) as SessionBlockArea[]) {
-      const bucket = areasByBlock.get(a.session_block_id) ?? [];
-      bucket.push(a);
-      areasByBlock.set(a.session_block_id, bucket);
-    }
+  const { blocks: liveBlocks, block_total, passes, pass_total, ...session } = data as ChartRead;
+  if (session.id !== sessionId || !session.studio_id || session.deleted_at !== null) {
+    throw new Error("Failed to load chart: response may be incomplete");
   }
+  const blocks = requireCompleteRows(liveBlocks, block_total, "blocks");
+  const entries = requireCompleteRows(passes, pass_total, "passes");
 
   const byBlock = new Map<string, ElectrolysisEntry[]>();
   const orphan: ElectrolysisEntry[] = [];
+  const passIds = new Set<string>();
   for (const e of entries) {
-    if (e.block_id) {
-      const bucket = byBlock.get(e.block_id) ?? [];
-      bucket.push(e);
-      byBlock.set(e.block_id, bucket);
-    } else {
-      orphan.push(e);
+    registerChartId(passIds, e?.id);
+    if (e.session_id !== sessionId || e.deleted_at !== null) {
+      throw new Error("Failed to load chart: pass list may be incomplete");
     }
+    if (e.block_id === null) {
+      orphan.push(e);
+      continue;
+    }
+    if (typeof e.block_id !== "string" || !e.block_id.trim()) {
+      throw new Error("Failed to load chart: pass list may be incomplete");
+    }
+    const bucket = byBlock.get(e.block_id) ?? [];
+    bucket.push(e);
+    byBlock.set(e.block_id, bucket);
   }
 
-  const blocksWithEntries: SessionBlockWithEntries[] = blocks.map((b) => ({
-    ...b,
-    electrolysis_entries: byBlock.get(b.id) ?? [],
-    structured_areas: areasByBlock.get(b.id) ?? [],
-  }));
+  const visible = new Set<string>();
+  const areaIds = new Set<string>();
+  let chunkAreaCount = 0;
+  const blocksWithEntries: SessionBlockWithEntries[] = blocks.map((row, i) => {
+    registerChartId(visible, row?.id);
+    const { structured_areas, area_total, ...block } = row;
+    if (block.session_id !== sessionId || block.studio_id !== session.studio_id || block.deleted_at !== null) {
+      throw new Error("Failed to load chart: response may be incomplete");
+    }
+    requireCompleteRows(structured_areas, area_total, "block areas");
+    if (i % SESSION_BLOCK_AREA_ID_CHUNK === 0) chunkAreaCount = 0;
+    chunkAreaCount += structured_areas.length;
+    if (chunkAreaCount >= SESSION_BLOCK_AREA_ROW_LIMIT) {
+      throw new Error("Failed to load block areas: response may be incomplete");
+    }
+    for (const area of structured_areas) {
+      registerChartId(areaIds, area?.id);
+      if (area.session_block_id !== block.id || area.studio_id !== session.studio_id) {
+        throw new Error("Failed to load block areas: response may be incomplete");
+      }
+    }
+    return { ...block, structured_areas, electrolysis_entries: byBlock.get(block.id) ?? [] };
+  });
+
+  // Constraint: older area removals could leave passes behind. Only a confirmed removal accounts for a missing block.
+  const missing = [...byBlock.keys()].filter((id) => !visible.has(id));
+  for (let i = 0; i < missing.length; i += SESSION_BLOCK_AREA_ID_CHUNK) {
+    const ids = missing.slice(i, i + SESSION_BLOCK_AREA_ID_CHUNK);
+    const removed = await supabase
+      .from("session_blocks")
+      .select("id, studio_id, session_id, deleted_at", { count: "exact" })
+      .eq("studio_id", session.studio_id)
+      .eq("session_id", sessionId)
+      .in("id", ids)
+      .not("deleted_at", "is", null);
+    if (removed.error || !Array.isArray(removed.data) || removed.count !== ids.length || removed.data.length !== ids.length) {
+      throw new Error("Failed to load chart: pass list may be incomplete");
+    }
+    const unverified = new Set(ids);
+    for (const row of removed.data) {
+      if (row?.studio_id !== session.studio_id || row.session_id !== sessionId ||
+          !row.deleted_at || !unverified.delete(row.id)) {
+        throw new Error("Failed to load chart: pass list may be incomplete");
+      }
+    }
+  }
 
   return { session, blocks: blocksWithEntries, orphan_entries: orphan };
 }
@@ -861,19 +973,20 @@ export async function studioHasLegacyMachineHistory(
   legacyProfileId: string,
 ): Promise<boolean> {
   const supabase = await createClient();
-  const { count, error } = await supabase
-    .from("session_blocks")
-    .select("id", { count: "exact", head: true })
-    .eq("studio_id", studioId)
-    .is("deleted_at", null)
-    .or(`mode.not.is.null,machine_profile_id.eq.${legacyProfileId}`);
-  if (!error) return (count ?? 0) > 0;
-  const legacy = await supabase
-    .from("session_blocks")
-    .select("id", { count: "exact", head: true })
-    .eq("studio_id", studioId)
-    .is("deleted_at", null)
-    .not("mode", "is", null);
-  if (legacy.error) return true;
-  return (legacy.count ?? 0) > 0;
+  const liveBlock = () =>
+    supabase
+      .from("session_blocks")
+      .select("studio_id")
+      .eq("studio_id", studioId)
+      .is("deleted_at", null)
+      .limit(1);
+
+  const current = await liveBlock().or(`mode.not.is.null,machine_profile_id.eq.${legacyProfileId}`);
+  const matched = ({ data, error, status }: typeof current): boolean | null => {
+    // Constraint: a 404 or malformed success without a count must not introduce a machine choice.
+    if (status === 404 || (status === 0 && error?.message?.startsWith("SyntaxError:"))) return false;
+    if (error) return null;
+    return Array.isArray(data) && data.length === 1 && data[0]?.studio_id === studioId;
+  };
+  return matched(current) ?? matched(await liveBlock().not("mode", "is", null)) ?? true;
 }

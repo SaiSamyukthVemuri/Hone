@@ -2,16 +2,17 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
 const T = 30_000;
 test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "webkit-ipad-multiplex", "runs in the webkit-ipad-multiplex project"); });
 async function seed() {
   const s = await seedE2eStudio();
-  const member = await seedE2eMember(s);
+  const member = await seedE2eMember(s, { chartingView: "current" });
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, s.studioId, `Synthetic Client ${s.studioId.slice(0, 4)}`, `c-${s.studioId.slice(0, 8)}@example.test`]);
   for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === "dectro-apilus:xcell-pur")) {
-    await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
+    await publishMachineContractFixture(c);
   }
   return { s, member, clientId };
 }
@@ -36,12 +37,12 @@ test("a brand-new area: MultiPlex shows the structured readings and reopens as s
   await expect(page.getByTestId("reading-displayed_ul"), "no UL on new entry").toHaveCount(0);
   await expect(page.locator("label", { hasText: "Thermolysis intensity" }), "no legacy thermolysis box under MultiPlex").toHaveCount(0);
   await expect(page.getByTestId("multiplex-needs-new-area"), "a new area shows no notice").toHaveCount(0);
-  await inputs(page).nth(0).fill("12");
-  await inputs(page).nth(1).fill("1.85");
-  await inputs(page).nth(2).fill("30");
-  await inputs(page).nth(3).fill("0.033");
-  await inputs(page).nth(4).fill("60");
-  await inputs(page).nth(5).fill("3");
+  await page.getByTestId("reading-displayed_el").fill("12");
+  await page.getByTestId("reading-slow_thermolysis_duration").fill("1.85");
+  await page.getByTestId("reading-slow_thermolysis_intensity").fill("30");
+  await page.getByTestId("reading-snap_duration").fill("0.033");
+  await page.getByTestId("reading-snap_intensity").fill("60");
+  await page.getByTestId("reading-snap_count").fill("3");
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await page.getByTestId("laterality-Chin-left").click();
   await page.getByTestId("save-treatment-area").click({ timeout: T });

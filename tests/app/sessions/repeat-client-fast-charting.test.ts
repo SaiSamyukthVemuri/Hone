@@ -56,7 +56,10 @@ describe("the idle card is HYDRATION-SAFE — it renders no runtime-locale date"
   it("visit dates go through the shared instant renderer", () => {
     expect(PANEL).toMatch(/import \{ FormattedDateTime \} from "@\/components\/formatted-date-time"/);
     expect(PANEL).toMatch(/<FormattedDateTime iso=\{iso \?\? ""\} format="date" \/>/);
-    expect((PANEL.match(/<VisitDate iso=/g) ?? []).length).toBe(2);
+    expect(PANEL.match(/<VisitDate iso=\{\w+\} \/>/g)).toEqual([
+      "<VisitDate iso={knownSourceStartedAt} />",
+      "<VisitDate iso={sourceStartedAt} />",
+    ]);
   });
   it("the prose interpolates no date, so the server pass has no gap in a sentence", () => {
     const idle = PANEL.slice(
@@ -271,7 +274,7 @@ describe("(19) after the copy she lands in TODAY'S editor — no close/refresh/s
   });
   it("the editor she lands in is the one-page form that owns TODAY'S facts", () => {
     expect(VIEW).toMatch(
-      /\{editing \? \(\s*\n\s*<BlockSetupForm[\s\S]{0,400}?block=\{block\}[\s\S]{0,200}?firstEntry=\{entriesSorted\[0\] \?\? null\}/,
+      /\{editing && \(\s*\n\s*<Movable key="edit" to=\{slot\}>\s*\n\s*<BlockSetupForm[\s\S]{0,400}?block=\{block\}[\s\S]{0,200}?firstEntry=\{entriesSorted\[0\] \?\? null\}/,
     );
   });
   it("the landing param is ONE-SHOT: consumed and cleared without a refetch", () => {

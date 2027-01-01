@@ -907,7 +907,22 @@ function walkFrom(
 }
 
 const FIN_ENTRIES = Object.values(FILES);
-const CLOSURE = walkFrom(FIN_ENTRIES);
+
+/**
+ * THE ONE MONEY EDGE. The dashboard's service value, payment counts and owed
+ * amounts moved to this page (owner decision, 2026-12-22). They render through
+ * exactly one component, imported by page.tsx and by nothing else here. That
+ * edge is left out of the walk, so every other Slice 1 module stays under the
+ * rules below, and the edge itself is asserted in "THE ONE MONEY EDGE".
+ */
+const PRACTICE_FIGURES = "app/(app)/financials/practice-figures.tsx";
+const PRACTICE_MONEY = "lib/finance/practice-money.ts";
+const isPracticeFiguresEdge = (importer: string, site: DependencySite): boolean =>
+  importer === path.join(ROOT, FILES.page) && site.file === path.join(ROOT, PRACTICE_FIGURES);
+const sliceSites = (file: string): DependencySite[] =>
+  dependencySites(file).filter((site) => !isPracticeFiguresEdge(file, site));
+
+const CLOSURE = walkFrom(FIN_ENTRIES, sliceSites);
 const CLOSURE_REL = [...CLOSURE.keys()].map((f) => path.relative(ROOT, f)).sort();
 
 /**
@@ -1059,7 +1074,7 @@ describe("NC-reach — the extractor sees every ESM module reference", () => {
     // Recognising a specifier is half the job: the queue must also FOLLOW it.
     const CHAIN: Record<string, string> = {
       [FILES.model]: 'import "@/lib/finance/financial-copy";',
-      "lib/finance/financial-copy.ts": 'import "@/lib/dashboard/practice-metrics";',
+      "lib/finance/financial-copy.ts": 'import "@/lib/finance/practice-money";',
     };
     const reached = walkFrom([FILES.model], (file) =>
       scanDependencies(CHAIN[path.relative(ROOT, file)] ?? "", file),
@@ -1067,22 +1082,22 @@ describe("NC-reach — the extractor sees every ESM module reference", () => {
     expect([...reached.keys()].map((f) => path.relative(ROOT, f))).toEqual([
       FILES.model,
       "lib/finance/financial-copy.ts",
-      "lib/dashboard/practice-metrics.ts",
+      PRACTICE_MONEY,
     ]);
   });
 
   it("THE MONEY MODULE: an ESM edge to it resolves, and it really is a money path", () => {
     const entry = path.join(ROOT, FILES.model);
-    const specs = specifiersOfSource('import "@/lib/dashboard/practice-metrics";', entry);
-    expect(specs).toEqual(["@/lib/dashboard/practice-metrics"]);
+    const specs = specifiersOfSource('import "@/lib/finance/practice-money";', entry);
+    expect(specs).toEqual(["@/lib/finance/practice-money"]);
 
     const resolution = compilerResolver(specs[0], entry);
     expect(resolution.kind).toBe("local");
     expect(
       resolution.kind === "local" ? path.relative(ROOT, resolution.file) : resolution.kind,
-    ).toBe("lib/dashboard/practice-metrics.ts");
+    ).toBe(PRACTICE_MONEY);
 
-    const money = codeOnly(read("lib/dashboard/practice-metrics.ts"));
+    const money = codeOnly(read(PRACTICE_MONEY));
     expect(FORBIDDEN_ON_THE_PATH.filter((id) => money.includes(id))).not.toEqual([]);
   });
 });
@@ -1192,7 +1207,7 @@ describe("NC-reach — no money path is in FIN Slice 1's static ESM closure", ()
   it("CLOSURE IS CLOSED: every local edge of a reached file is itself reached", () => {
     const escaped: string[] = [];
     for (const file of CLOSURE.keys()) {
-      for (const target of localTargets(dependencySites(file))) {
+      for (const target of localTargets(sliceSites(file))) {
         if (!CLOSURE.has(target)) {
           escaped.push(`${path.relative(ROOT, file)} -> ${path.relative(ROOT, target)}`);
         }
@@ -1202,8 +1217,21 @@ describe("NC-reach — no money path is in FIN Slice 1's static ESM closure", ()
   });
 
   it("THE MONEY MODULE is not in the closure", () => {
-    expect(CLOSURE_REL).not.toContain("lib/dashboard/practice-metrics.ts");
+    expect(CLOSURE_REL).not.toContain(PRACTICE_MONEY);
+    expect(CLOSURE_REL).not.toContain(PRACTICE_FIGURES);
     expect(CLOSURE_REL.filter((f) => f.startsWith("lib/dashboard/"))).toEqual([]);
+  });
+
+  it("THE ONE MONEY EDGE: page.tsx imports the practice figures once, statically, and nothing else in the closure does", () => {
+    const edges = [...CLOSURE.keys()].flatMap((file) =>
+      dependencySites(file)
+        .filter((s) => s.file === path.join(ROOT, PRACTICE_FIGURES))
+        .map((s) => `${path.relative(ROOT, file)} ${s.syntax}`),
+    );
+    expect(edges).toEqual([`${FILES.page} import`]);
+    // Without the exclusion the walk reaches the money module, so the edge is real.
+    const whole = [...walkFrom(FIN_ENTRIES).keys()].map((f) => path.relative(ROOT, f));
+    expect(whole).toContain(PRACTICE_MONEY);
   });
 
   it("no module in the closure names a forbidden identifier in VALUE position", () => {
@@ -1238,9 +1266,7 @@ describe("NC-reach — no money path is in FIN Slice 1's static ESM closure", ()
       expect(forbiddenValueOccurrences(realRead, probe), realRead).not.toEqual([]);
     }
     // ...and the real money module trips it, so the rule is aimed at something.
-    expect(
-      forbiddenValueOccurrences(read("lib/dashboard/practice-metrics.ts"), path.join(ROOT, "lib/dashboard/practice-metrics.ts")),
-    ).not.toEqual([]);
+    expect(forbiddenValueOccurrences(read(PRACTICE_MONEY), path.join(ROOT, PRACTICE_MONEY))).not.toEqual([]);
   });
 
   it("HERITAGE: a class `extends` EXPRESSION runs; its type ARGUMENTS do not", () => {

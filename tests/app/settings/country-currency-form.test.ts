@@ -105,7 +105,20 @@ describe("CountryCurrencyForm", () => {
   it("shows why the country is locked instead of a form once money or Stripe exists", () => {
     mount({ saved: { country: "US", currency: "usd" }, hasPrices: true, blocked: "payment_history" });
     expect(host!.querySelector("form")).toBeNull();
-    expect(host!.querySelector("[data-testid=country-currency-locked]")!.textContent).toContain("already has payments recorded");
+    expect(host!.querySelector("[data-testid=country-currency-locked]")!.textContent).toBe("Your studio already has payments or bills, so its country can't be changed here. If it is wrong, email hello@hone.care.");
+  });
+
+  it("links a studio locked by tax collection to Taxes", () => {
+    mount({ saved: { country: "CA", currency: "cad" }, hasPrices: false, blocked: "tax_collection_on" });
+    expect(host!.querySelector("[data-testid=country-currency-locked] a")!.getAttribute("href")).toBe("/settings/payments/taxes");
+  });
+
+  it("a lost answer tells the owner to check before trying again", async () => {
+    h.result = Promise.reject(new Error("network"));
+    mount({ saved: null, hasPrices: false, blocked: null });
+    await choose("CA");
+    await submit();
+    expect(host!.querySelector("[role=alert]")!.textContent).toBe("We couldn't confirm that the country was saved. Refresh the page to check, then try again.");
   });
 
   it("shows a refusal with a link to the step that fixes it", async () => {

@@ -105,7 +105,7 @@ export function CalendarMiniMonth({
               aria-current={isAnchor ? "date" : undefined}
               className={[
                 "mx-auto my-0.5 flex h-7 w-7 items-center justify-center rounded-full tabular-nums",
-                isAnchor ? "bg-sky-600 font-semibold text-white dark:bg-sky-500" : "",
+                isAnchor ? "bg-sky-700 font-semibold text-white dark:bg-sky-500" : "",
                 isToday ? "ring-2 ring-sky-600 ring-offset-1 ring-offset-white dark:ring-sky-400 dark:ring-offset-neutral-950" : "",
                 isToday && !isAnchor ? "font-semibold text-sky-700 dark:text-sky-300" : "",
                 !isAnchor && !isToday

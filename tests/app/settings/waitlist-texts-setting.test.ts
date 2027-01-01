@@ -9,7 +9,7 @@ const st = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: st.role }, studio: { id: st.studioId } }),
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: st.role }, studio: { id: st.studioId, created_at: "2026-05-01T00:00:00Z" } }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({

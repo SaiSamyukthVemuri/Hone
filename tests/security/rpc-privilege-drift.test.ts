@@ -1,28 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_ONLY_RPCS, rpcPrivilegeDrift } from "./rpc-privilege-drift";
+import { expectedRpcPrivileges, rpcPrivilegeDrift } from "./rpc-privilege-drift";
 
-// Both branches of the engine-only rule, and that it never loosens the check for any other command.
-const names = ["has_studio_permission", "some_command", "other_command"];
-const recorded = { has_studio_permission: "-u-D", some_command: "--sD", other_command: "-u-I" };
-const base = { some_command: "--sD", other_command: "-u-I" };
+const names = ["has_studio_permission", "set_client_portrait", "some_command"];
+const recorded = { has_studio_permission: "-u-D", set_client_portrait: "---D", some_command: "--sD" };
+const withEngine = { applied: new Set(["0231", "0287"]), functions: new Set(names) };
+const withoutEngine = { applied: new Set(["0231", "0375"]), functions: new Set(["set_client_portrait", "some_command"]) };
 
 describe("rpcPrivilegeDrift", () => {
-  it("exempts exactly one command: the permission engine function", () => {
-    expect(ENGINE_ONLY_RPCS).toEqual(["has_studio_permission"]);
+  it("expects the engine command and the open portrait command where 0287 is applied and 0375 is not", () => {
+    const expected = expectedRpcPrivileges(recorded, withEngine);
+    expect(expected).toEqual({ has_studio_permission: "-u-D", set_client_portrait: "-u-D", some_command: "--sD" });
+    expect(rpcPrivilegeDrift(names, expected, expected)).toEqual([]);
+    expect(rpcPrivilegeDrift(names, { ...expected, has_studio_permission: "au-D", set_client_portrait: "---D" }, expected)).toEqual([
+      "has_studio_permission: expected -u-D, database au-D",
+      "set_client_portrait: expected -u-D, database ---D",
+    ]);
   });
-  it("engine installed with the recorded grants: no drift", () => {
-    expect(rpcPrivilegeDrift(names, { ...base, has_studio_permission: "-u-D" }, recorded)).toEqual([]);
+  it("expects the engine command to be absent, and the portrait command closed, on the repository history", () => {
+    const expected = expectedRpcPrivileges(recorded, withoutEngine);
+    expect(expected).toEqual({ has_studio_permission: "ABSENT", set_client_portrait: "---D", some_command: "--sD" });
+    expect(rpcPrivilegeDrift(names, { ...expected, has_studio_permission: "-u-D" }, expected)).toEqual(["has_studio_permission: expected ABSENT, database -u-D"]);
   });
-  it("engine installed with wider grants: drift (its grants are still checked when present)", () => {
-    expect(rpcPrivilegeDrift(names, { ...base, has_studio_permission: "au-D" }, recorded)).toEqual(["has_studio_permission: recorded -u-D, database au-D"]);
-  });
-  it("engine absent (a fresh local or CI database): the engine row is not a drift", () => {
-    expect(rpcPrivilegeDrift(names, { ...base, has_studio_permission: "ABSENT" }, recorded)).toEqual([]);
-  });
-  it("engine absent does not excuse any other command", () => {
-    expect(rpcPrivilegeDrift(names, { has_studio_permission: "ABSENT", some_command: "ABSENT", other_command: "au-I" }, recorded)).toEqual([
-      "some_command: recorded --sD, database ABSENT",
-      "other_command: recorded -u-I, database au-I",
+  it("never excuses a missing command whose migration is applied", () => {
+    const expected = expectedRpcPrivileges(recorded, withEngine);
+    expect(rpcPrivilegeDrift(names, { ...expected, some_command: "ABSENT", has_studio_permission: "ABSENT" }, expected)).toEqual([
+      "has_studio_permission: expected -u-D, database ABSENT",
+      "some_command: expected --sD, database ABSENT",
     ]);
   });
 });

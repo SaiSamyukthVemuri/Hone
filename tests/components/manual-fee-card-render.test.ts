@@ -57,7 +57,7 @@ function render(attempts: unknown[], mode: "eligible" | "blocked" = "blocked", i
 }
 const LC = { charge_type: "late_cancel" };
 describe("ready: the owner is told what will be charged, and the button shows amount and type", () => {
-  const html = render([attempt({ ...LC })]);
+  const html = render([attempt({ ...LC, created_at: new Date().toISOString() })]);
   it("the charge button carries the server amount and the fee type", () => {
     expect(html).toContain("Charge late cancellation fee ($50.00 CAD)");
   });
@@ -184,7 +184,7 @@ describe("C1: a fee of the OTHER type that holds the appointment means the card 
     expect(html).toContain(PREPARE);
   });
   for (const [name, over] of [
-    ["ready", { status: "ready" }],
+    ["ready", { status: "ready", created_at: new Date().toISOString() }],
     ["pending (recent)", { status: "pending_stripe", updated_at: new Date().toISOString(), stripe_payment_intent_id: "pi_o" }],
     ["unclear (old pending)", { status: "pending_stripe", updated_at: "2026-11-01T00:00:00.000Z", stripe_payment_intent_id: "pi_o" }],
     ["charged", { status: "succeeded", charged_at: "2026-11-01T10:05:00.000Z", stripe_payment_intent_id: "pi_o", stripe_charge_id: "ch_o" }],

@@ -87,7 +87,7 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
   it("offers no charge path at all", () => {
     const html = render({ reasons: [NO_CARD_ON_FILE_REASON] });
     expect(html).not.toMatch(/name="final_amount_dollars"/);
-    expect(text(html)).not.toMatch(/Run charge|Checkout with Stripe/);
+    expect(text(html)).not.toMatch(/Run charge|Review card charge/);
     expect(text(html)).not.toMatch(/saved card will be charged/);
   });
   it("claims no payment anywhere on the card", () => {
@@ -103,7 +103,7 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     const buttons = html.match(/<button\b[^>]*>/g) ?? [];
     const stripe = buttons.find(button => button.includes('data-testid="settlement-open-stripe"'));
     expect(stripe).toMatch(/\sdisabled(?:=""|\s|>)/);
-    expect(text(html)).toContain("Stripe needs an authorized saved card.");
+    expect(text(html)).toContain("Card payment needs an authorized saved card.");
     for (const method of ["paid_e_transfer", "paid_cash", "paid_other_external", "still_owes", "waived"]) {
       const button = buttons.find(button => button.includes(`data-testid="settlement-open-${method}"`));
       expect(button).toBeDefined();

@@ -254,3 +254,67 @@ test.describe("a platform operator who owns the studio gets the real island", ()
     expect(clients.n).toBe(0);
   });
 });
+
+test("assisted import separates conflicting histories before confirmation and on a second file", async ({ page }) => {
+  const { studioId, runId } = await seedOperatorOwnedStudio();
+  await loginByMagicLink(page, OPERATOR_EMAIL);
+  await page.goto(IMPORT);
+  const input = page.locator("#import-text");
+  const confirm = page.getByRole("button", { name: "Confirm import" });
+  const preview = async (rows: string[]) => {
+    await input.fill(["client_name,email,treatment_area,last_visit_date", ...rows].join("\n"));
+    await page.getByRole("button", { name: "Preview import" }).click();
+  };
+  const shared = `family-${runId}@example.com`;
+  const separate = `second-${runId}@example.com`;
+  const first = `River Demo,${shared},Chin,2025-01-03`;
+  const repeat = `River Demo,${shared},Upper lip,2025-01-06`;
+  const other = `Charlie Demo,${separate},Neck,2025-02-02`;
+  const mixed = [first, other, `Taylor Demo,${shared},Jawline,2025-02-03`];
+  const corrected = [first, other, repeat];
+  const countRows = () => sql(
+    `select (select count(*)::int from public.import_batches where studio_id=$1) as batches,
+            (select count(*)::int from public.clients where studio_id=$1) as clients,
+            (select count(*)::int from public.imported_treatment_memories where studio_id=$1) as memories`,
+    [studioId],
+  );
+  const saved = () => sql(
+    `select c.name, m.treatment_area_text as area, m.source_row_number as row_number
+       from public.imported_treatment_memories m
+       join public.clients c on c.studio_id=m.studio_id and c.id=m.client_id
+       join public.import_batches b on b.studio_id=m.studio_id and b.id=m.import_batch_id
+      where m.studio_id=$1 and b.completed_at is not null
+      order by m.source_row_number`,
+    [studioId],
+  );
+  const rejectMixed = async () => {
+    await preview(mixed);
+    const reason = page.getByRole("alert").filter({ hasText: /Data rows 1, 3/ });
+    await expect(reason).toBeVisible();
+    await expect(reason).not.toContainText(/Demo|@|Chin|Neck|Jawline/);
+    await expect(confirm).toHaveCount(0);
+  };
+
+  await rejectMixed();
+  expect(await countRows()).toEqual([{ batches: 0, clients: 0, memories: 0 }]);
+  await preview(corrected);
+  await expect(confirm).toBeEnabled();
+  expect(await countRows()).toEqual([{ batches: 0, clients: 0, memories: 0 }]);
+  await confirm.click();
+  await expect(page.getByText("Import complete.", { exact: true })).toBeVisible();
+  const expected = [
+    { name: "River Demo", area: "Chin", row_number: 1 },
+    { name: "Charlie Demo", area: "Neck", row_number: 2 },
+    { name: "River Demo", area: "Upper lip", row_number: 3 },
+  ];
+  expect(await countRows()).toEqual([{ batches: 1, clients: 2, memories: 3 }]);
+  expect(await saved()).toEqual(expected);
+
+  await page.reload();
+  await preview(corrected);
+  await expect(page.getByText("Skip (existing)", { exact: true })).toHaveCount(2);
+  await expect(confirm).toBeDisabled();
+  await rejectMixed();
+  expect(await countRows()).toEqual([{ batches: 1, clients: 2, memories: 3 }]);
+  expect(await saved()).toEqual(expected);
+});

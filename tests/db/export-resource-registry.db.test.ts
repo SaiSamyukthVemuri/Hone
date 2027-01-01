@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   auditColumnCoverage,
@@ -13,6 +14,9 @@ import {
 } from "@/lib/export/resource-registry";
 import { adminQuery, closePool } from "@/tests/db/helpers/harness";
 import SCHEMA_SNAPSHOT from "@/supabase/schema-snapshot.json";
+import { inventoryFor, readResourceInventory } from "@/lib/export/resource-inventory";
+import { readDatabaseHistory, type DatabaseHistory } from "@/tests/db/helpers/database-history";
+import { restAs } from "@/tests/db/helpers/rest-as";
 import {
   fkActionEdges,
   type FkConstraintRow,
@@ -31,7 +35,11 @@ function registryCitedFunctions(liveFunctionNames: readonly string[]): string[] 
 let liveTables: string[] = [];
 let liveBuckets: string[] = [];
 let liveColumns: Record<string, string[]> = {};
+let history: DatabaseHistory;
+let registered: readonly string[] = [];
 beforeAll(async () => {
+  history = await readDatabaseHistory();
+  registered = inventoryFor((m) => history.applied.has(m)).resources;
   const tables = await adminQuery(
     `select table_name
        from information_schema.tables
@@ -67,6 +75,28 @@ describe("the customer-resource universe is exactly what the rule says", () => {
   it("the migrated schema really does hold tables in public", () => {
     expect(liveTables.length).toBeGreaterThan(50);
   });
+  it("limits the private card schema to unlogged, RLS-protected desk proofs without direct application access", async () => {
+    const inventory = await adminQuery(
+      `select c.relname, c.relpersistence, c.relrowsecurity
+         from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='booking_card_internal' and c.relkind in ('r','p','v','m','f')`,
+    );
+    expect(inventory.rows).toEqual([{ relname: "desk_proofs", relpersistence: "u", relrowsecurity: true }]);
+    const exposed = await adminQuery(
+      `select role_name from (values ('anon'),('authenticated'),('service_role')) as roles(role_name)
+        where has_schema_privilege(role_name, 'booking_card_internal', 'USAGE')
+           or has_table_privilege(role_name, 'booking_card_internal.desk_proofs', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')`,
+    );
+    expect(exposed.rows).toEqual([]);
+  });
+
+  it("keeps the Books helper schema free of studio records", async () => {
+    const data = await adminQuery(
+      `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+       where n.nspname='books_internal' and c.relkind in ('r','p','v','m','f')`,
+    );
+    expect(data.rows).toEqual([]);
+  });
   it("every schema the rule excludes is either absent or genuinely platform-owned", async () => {
     const present = await adminQuery(
       `select nspname from pg_namespace where nspname not like 'pg\\_%' order by nspname`,
@@ -92,18 +122,22 @@ describe("the customer-resource universe is exactly what the rule says", () => {
 });
 describe("guard 1: every live resource has exactly one disposition", () => {
   it("no live table or bucket is missing from the registry", () => {
-    const audit = auditResourceCoverage([...liveTables, ...liveBuckets]);
+    const audit = auditResourceCoverage([...liveTables, ...liveBuckets], registered);
     expect(
       audit.unregistered,
       "these exist in the database and no one has decided whether a studio gets them",
     ).toEqual([]);
   });
   it("no registry entry describes something the database does not have", () => {
-    const audit = auditResourceCoverage([...liveTables, ...liveBuckets]);
+    const audit = auditResourceCoverage([...liveTables, ...liveBuckets], registered);
     expect(
       audit.stale,
       "these are declared in the registry but were renamed or dropped",
     ).toEqual([]);
+  });
+  it("the Settings page and the archive, asking as a signed-in user, reach the same inventory", async () => {
+    const read = await readResourceInventory(restAs(randomUUID()));
+    expect([...(read?.resources ?? [])].sort()).toEqual([...liveTables, ...liveBuckets].sort());
   });
   it("the private treatment-images bucket is one of the resources", () => {
     expect(liveBuckets).toContain("storage:treatment-images");
@@ -131,7 +165,7 @@ describe("guard 1: every live resource has exactly one disposition", () => {
             where table_schema = 'public' and table_type = 'BASE TABLE'`,
         );
         const names = inTx.rows.map((r: { table_name: string }) => r.table_name);
-        sawUnregistered = auditResourceCoverage([...names, ...liveBuckets]).unregistered;
+        sawUnregistered = auditResourceCoverage([...names, ...liveBuckets], registered).unregistered;
         throw new Rollback();
       }),
     ).rejects.toBeInstanceOf(Rollback);
@@ -144,14 +178,15 @@ describe("guard 1: every live resource has exactly one disposition", () => {
   });
   it("RED for an unregistered resource, GREEN for the real set (fixture control)", () => {
     const real = [...liveTables, ...liveBuckets];
-    expect(auditResourceCoverage(real).ok).toBe(true);
-    const audit = auditResourceCoverage([...real, "zz_fixture_unregistered"]);
+    expect(auditResourceCoverage(real, registered).ok).toBe(true);
+    const audit = auditResourceCoverage([...real, "zz_fixture_unregistered"], registered);
     expect(audit.ok).toBe(false);
     expect(audit.unregistered).toEqual(["zz_fixture_unregistered"]);
   });
   it("RED for a registry entry the database no longer has (fixture control)", () => {
     const audit = auditResourceCoverage(
       [...liveTables, ...liveBuckets].filter((r) => r !== "clients"),
+      registered,
     );
     expect(audit.ok).toBe(false);
     expect(audit.stale).toEqual(["clients"]);
@@ -366,13 +401,13 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(checked, "no registry reason cites a live RPC: the check above is vacuous").toBeGreaterThan(0);
   });
-  it("the committed schema snapshot matches the live catalogue, in BOTH directions", async () => {
+  it("the schema its migrations declare matches the live catalogue, in BOTH directions", async () => {
     const own = await liveOwnFunctionNames();
-    const snapshotFns = new Set(SCHEMA_SNAPSHOT.public.functions);
-    expect([...SCHEMA_SNAPSHOT.public.tables].sort()).toEqual([...liveTables].sort());
-    expect(SCHEMA_SNAPSHOT.public.functions.filter((f) => !own.includes(f)), "snapshot functions the database does not have").toEqual([]);
-    expect(own.filter((f) => !snapshotFns.has(f)), "live functions the snapshot lost").toEqual([]);
-    expect(registryCitedFunctions(own).filter((f) => !snapshotFns.has(f)), "cited RPCs missing from the snapshot").toEqual([]);
+    expect([...history.tables].sort()).toEqual([...liveTables].sort());
+    if (history.kind === "repository") expect({ tables: history.tables, functions: [...history.functions].sort() }).toEqual(SCHEMA_SNAPSHOT.public);
+    expect([...history.functions].filter((f) => !own.includes(f)), "declared functions the database does not have").toEqual([]);
+    expect(own.filter((f) => !history.functions.has(f)), "live functions no applied migration declares").toEqual([]);
+    expect(registryCitedFunctions(own).filter((f) => !history.functions.has(f)), "cited RPCs no applied migration declares").toEqual([]);
   });
   it("the LIVE studios -> pending_booking_payment_sessions cascade is a pg_constraint fact", async () => {
     const graph = await buildLiveGraph();
@@ -608,18 +643,32 @@ describe("what is excluded, and on what grounds", () => {
       .map(([r]) => r);
     expect(dead).toEqual([]);
   });
-  it("DESCOPE CONTROL D — the independent exclusion grounds are unchanged, exactly", () => {
+  it("DESCOPE CONTROL D — the independent exclusion grounds include exactly the approved security resources", () => {
     const counts: Record<string, number> = {};
     for (const d of Object.values(EXPORT_RESOURCE_REGISTRY)) {
       if (d.kind !== "excluded") continue;
       counts[d.category] = (counts[d.category] ?? 0) + 1;
     }
     expect(counts).toEqual({
-      security: 5,
-      platform: 12,
+      security: 7,
+      platform: 22,
       derived: 11,
       deliberate_privacy: 3,
     });
+    const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)
+      .filter(([, d]) => d.kind === "excluded" && d.category === "security")
+      .map(([resource]) => resource)
+      .sort();
+    expect(securityResources).toEqual([
+      "calendar_connection_secrets",
+      "client_portal_magic_links",
+      "client_portal_sessions",
+      "client_portal_signup_links",
+      "first_visit_card_attempts",
+      "google_oauth_states",
+      "payment_recovery_tokens",
+    ]);
+    expect(EXPORT_RESOURCE_REGISTRY.client_portal_signup_links).toMatchObject({ kind: "excluded", category: "security" });
   });
   it("DESCOPE CONTROL E — no application-source reachability analyser has returned", () => {
     expect(

@@ -239,6 +239,33 @@ describe("HON-255 item 3: a chart that holds card money cannot be deleted", () =
     expect(db.rpcCalls).toContain("soft_delete_session");
   });
 
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000).toISOString();
+  const prepared = (createdAt: string, over: Row = {}) =>
+    attempt({ session_id: "chart-1", status: "ready", stripe_payment_intent_id: null, charged_at: null, created_at: createdAt, ...over });
+
+  it("a preparation shown as expired (over 24 hours, never sent) no longer blocks the delete, and the check writes nothing", async () => {
+    const stale = prepared(hoursAgo(25));
+    chart([stale]);
+    const r = await softDeleteSessionAction(form("chart-1"));
+    expect(r).not.toMatchObject({ ok: false });
+    expect(db.rpcCalls).toContain("soft_delete_session");
+    expect(stale.status).toBe("ready");
+  });
+
+  it("a preparation still inside its 24 hours keeps blocking the delete", async () => {
+    chart([prepared(hoursAgo(1))]);
+    const r = await softDeleteSessionAction(form("chart-1"));
+    expect(r).toMatchObject({ ok: false, error: CHART_HOLDS_CARD_MONEY_ERROR });
+    expect(db.rpcCalls).not.toContain("soft_delete_session");
+  });
+
+  it("an old ready row that already reached Stripe keeps blocking the delete", async () => {
+    chart([prepared(hoursAgo(25), { stripe_payment_intent_id: "pi_9" })]);
+    const r = await softDeleteSessionAction(form("chart-1"));
+    expect(r).toMatchObject({ ok: false, error: CHART_HOLDS_CARD_MONEY_ERROR });
+    expect(db.rpcCalls).not.toContain("soft_delete_session");
+  });
+
   it("when the payments cannot be read, nothing is deleted", async () => {
     chart([]);
     db.errors = { payment_charge_attempts: { code: "57014" } };

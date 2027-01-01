@@ -56,7 +56,7 @@ describe("server query: authoritative source + probe-specific + studio isolation
       .join("\n");
     expect(code).toMatch(/\.eq\("studio_id", studioId\)/);
     expect(code).toMatch(/\.in\("id", unique\)/);
-    expect(code).toMatch(/\.select\("id, expiry_date, date_discarded"\)/);
+    expect(code).toMatch(/\.select\("id, expiry_date, date_discarded, used_up_on"\)/);
     expect(code).not.toMatch(/probe_key/);
     expect(code).not.toMatch(/lot_number/);
     expect(code).not.toMatch(/\.limit\(/);

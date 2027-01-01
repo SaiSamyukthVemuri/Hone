@@ -5,6 +5,7 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { STUDIO_MACHINE_MODELS, isStudioMachineModel, readStudioMachineSettings, setStudioMachineDefault, setStudioMachineModel } from "@/lib/machines/studio-machine-settings";
 import { planMachinesSave, type MachinesSaveStep } from "@/lib/machines/studio-machines-draft";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
+import { sandboxXcellProEnabled } from "@/lib/machines/synthetic-profile";
 import type { StudioMachinesResult, StudioMachinesState } from "@/components/machines/studio-machines-form";
 
 const NOT_OWNER = "Only studio owners can change machines.";
@@ -31,13 +32,14 @@ export async function saveStudioMachinesAction(input: unknown): Promise<StudioMa
   const draft = parseDraft(input);
   if (!draft) return { ok: false, error: NOT_SAVED };
   const studioId = who.studio.id;
+  const sandboxPro = sandboxXcellProEnabled(studioId);
   const current = await readStudioMachineSettings(studioId, studioMachineRpc);
   if (!current) return { ok: false, error: NOT_SAVED };
   const steps = planMachinesSave(current, draft);
   for (const [i, step] of steps.entries()) {
     const write = step.kind === "model"
-      ? await setStudioMachineModel(studioId, step.modelId, step.enabled, studioMachineRpc)
-      : await setStudioMachineDefault(studioId, step.modelId, studioMachineRpc);
+      ? await setStudioMachineModel(studioId, step.modelId, step.enabled, studioMachineRpc, sandboxPro)
+      : await setStudioMachineDefault(studioId, step.modelId, studioMachineRpc, sandboxPro);
     if (write.ok) continue;
     if (i === 0) return { ok: false, error: write.error };
     revalidatePath("/settings/machines");

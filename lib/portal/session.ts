@@ -102,6 +102,7 @@ type StoredPortalSession = {
   client_id: string;
   expires_at: string;
   revoked_at: string | null;
+  scope: string;
   client: { id: string; studio_id: string; archived_at: string | null } | null;
 };
 
@@ -116,11 +117,13 @@ async function readCurrentPortalSession(): Promise<PortalSession | null | undefi
   try {
     const { data, error } = await admin
       .from("client_portal_sessions")
-      .select("id, studio_id, client_id, expires_at, revoked_at, client:clients!client_portal_sessions_client_id_fkey(id, studio_id, archived_at)")
+      .select("id, studio_id, client_id, expires_at, revoked_at, scope, client:clients!client_portal_sessions_client_id_fkey(id, studio_id, archived_at)")
       .eq("session_token_hash", tokenHash)
       .maybeSingle<StoredPortalSession>();
     if (error) throw error;
     if (!data || data.revoked_at || !(Date.parse(data.expires_at) > Date.now())) return null;
+    // Security: a booking-scoped first-visit session never opens the full portal.
+    if (data.scope !== "full") return null;
     if (
       !data.client ||
       data.client.archived_at !== null ||

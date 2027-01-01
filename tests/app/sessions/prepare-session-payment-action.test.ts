@@ -145,8 +145,8 @@ describe("SessionPaymentPrepareCard UI invariants", () => {
     expect(CARD).not.toMatch(/paymentIntents/);
   });
   it("the submit button copy is neutral (no test-mode suffix)", () => {
-    expect(CARD).toMatch(/Checkout with Stripe/);
-    expect(CARD).not.toMatch(/Checkout with Stripe \(test mode\)/);
+    expect(CARD).toMatch(/Review card charge/);
+    expect(CARD).not.toMatch(/Review card charge \(test mode\)/);
   });
   it("renders blocking reasons via a list", () => {
     expect(CARD).toMatch(/blockingReasons\.map/);

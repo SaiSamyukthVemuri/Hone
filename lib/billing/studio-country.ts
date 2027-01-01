@@ -30,7 +30,16 @@ export function describeJurisdiction({ country, currency }: StudioPaymentJurisdi
   return `${countryLabel(country)} · ${currencyName(currency)} (${currencyLabel(currency)})`;
 }
 
-export type CountryChangeBlock = "payment_account" | "payment_history" | "unlisted_money_table" | "tax_collection_on";
+const BLOCK_REFUSAL = {
+  payment_account: "refused_payment_account",
+  payment_history: "refused_payment_history",
+  books_history: "refused_books_history",
+  platform_fee_on: "refused_platform_fee_on",
+  tax_collection_on: "refused_tax_collection_on",
+  unlisted_money_table: "refused_needs_review",
+} as const;
+
+export type CountryChangeBlock = keyof typeof BLOCK_REFUSAL;
 
 export type StudioCountryView = {
   saved: StudioPaymentJurisdiction | null;
@@ -38,7 +47,9 @@ export type StudioCountryView = {
   blocked: CountryChangeBlock | null;
 };
 
-const BLOCKS: ReadonlySet<string> = new Set(["payment_account", "payment_history", "unlisted_money_table", "tax_collection_on"]);
+function isBlock(value: unknown): value is CountryChangeBlock {
+  return typeof value === "string" && Object.hasOwn(BLOCK_REFUSAL, value);
+}
 
 export function parseStudioCountryView(row: unknown): StudioCountryView | null {
   if (!row || typeof row !== "object") return null;
@@ -46,8 +57,9 @@ export function parseStudioCountryView(row: unknown): StudioCountryView | null {
   const saved = parseJurisdiction(r);
   if (!saved && (r.payment_country != null || r.payment_currency != null)) return null;
   if (typeof r.has_prices !== "boolean") return null;
-  if (r.change_blocked != null && (typeof r.change_blocked !== "string" || !BLOCKS.has(r.change_blocked))) return null;
-  return { saved, hasPrices: r.has_prices, blocked: (r.change_blocked as CountryChangeBlock | null) ?? null };
+  const blocked = r.change_blocked ?? null;
+  if (blocked !== null && !isBlock(blocked)) return null;
+  return { saved, hasPrices: r.has_prices, blocked };
 }
 
 export const OWNER_COUNTRY_RESULTS = [
@@ -60,7 +72,10 @@ export const OWNER_COUNTRY_RESULTS = [
   "prices_unconfirmed",
   "refused_payment_account",
   "refused_payment_history",
+  "refused_books_history",
+  "refused_platform_fee_on",
   "refused_tax_collection_on",
+  "refused_plan_checkout_open",
   "refused_currency_history",
   "refused_account_mismatch",
   "refused_account_unobserved",
@@ -75,19 +90,29 @@ export function parseOwnerCountryResult(value: unknown): OwnerCountryResult | nu
 
 export type CountryFix = "taxes" | "payment_setup";
 
-type Refusal = { message: (chosen: string) => string; support: boolean; fix?: CountryFix };
+type Refusal = { message: (chosen: PaymentCountry) => string; support: boolean; fix?: CountryFix };
+
+const EMAIL_TO_CHANGE = `If it is wrong, email ${CONTACT_EMAIL}.`;
 
 export const COUNTRY_REFUSALS: Readonly<Record<Exclude<OwnerCountryResult, "initialized" | "changed" | "unchanged">, Refusal>> = {
-  stale: { message: () => "The country was changed in another window. Refresh to see the current setting.", support: false },
+  stale: { message: () => "The country was changed after you opened this page. Refresh to see the current setting.", support: false },
   not_owner: { message: () => "Only the studio owner can set the country and currency.", support: false },
   invalid_input: { message: () => "Choose Canada or the United States.", support: false },
-  prices_unconfirmed: { message: () => "Confirm the currency of your existing prices before saving.", support: false },
+  prices_unconfirmed: { message: () => "Your studio has prices or fees. Refresh the page, then confirm their currency before saving.", support: false },
   refused_payment_account: {
-    message: () => "Your studio is connected to Stripe, so its country can't be changed here.",
+    message: () => `Stripe setup has started for your studio, so its country can't be changed here. ${EMAIL_TO_CHANGE}`,
     support: true,
   },
   refused_payment_history: {
-    message: () => "Your studio already has payments recorded, so its country can't be changed here.",
+    message: () => `Your studio already has payments or bills, so its country can't be changed here. ${EMAIL_TO_CHANGE}`,
+    support: true,
+  },
+  refused_books_history: {
+    message: () => `Your Books already hold amounts, so your studio's country can't be changed here. ${EMAIL_TO_CHANGE}`,
+    support: true,
+  },
+  refused_platform_fee_on: {
+    message: () => `You accepted Hone's platform fee for this country, so it can't be changed here. ${EMAIL_TO_CHANGE}`,
     support: true,
   },
   refused_tax_collection_on: {
@@ -95,12 +120,16 @@ export const COUNTRY_REFUSALS: Readonly<Record<Exclude<OwnerCountryResult, "init
     support: false,
     fix: "taxes",
   },
+  refused_plan_checkout_open: {
+    message: () => "A payment page for your Hone plan is open for the other country. Wait 35 minutes without paying there, then save again.",
+    support: false,
+  },
   refused_currency_history: {
-    message: (chosen) => `Your recorded payments are in another currency, so the studio can't be set to ${chosen} here.`,
+    message: (chosen) => `Some of your recorded payments or bills are not in ${currencyName(jurisdictionFor(chosen).currency)}, so your studio can't be set to ${countryLabel(chosen)}. Choose the country they belong to, or email ${CONTACT_EMAIL}.`,
     support: true,
   },
   refused_account_mismatch: {
-    message: (chosen) => `Your Stripe account is registered in another country, so the studio can't be set to ${chosen} here.`,
+    message: (chosen) => `Your Stripe account is not confirmed for ${countryLabel(chosen)}. Choose the country of your Stripe account, or email ${CONTACT_EMAIL}.`,
     support: true,
   },
   refused_account_unobserved: {
@@ -109,18 +138,14 @@ export const COUNTRY_REFUSALS: Readonly<Record<Exclude<OwnerCountryResult, "init
     fix: "payment_setup",
   },
   refused_needs_review: {
-    message: () => "Hone support needs to review your studio's payment records before the country can be set.",
+    message: () => `Hone needs to check your studio's payment records before the country can be set. Email ${CONTACT_EMAIL}.`,
     support: true,
   },
 };
 
-export const SUPPORT_NOTIFIED = "Hone support has been told and will contact you.";
-export const SUPPORT_CONTACT = `Email ${CONTACT_EMAIL} and Hone support will sort it out.`;
-export const SAVE_FAILED = "We couldn't save the country. Please try again.";
+export const SAVE_FAILED = "We couldn't confirm that the country was saved. Refresh the page to check, then try again.";
 
-export const COUNTRY_BLOCK_MESSAGES: Readonly<Record<CountryChangeBlock, string>> = {
-  payment_account: `Your studio is connected to Stripe, so its country can't be changed here. Email ${CONTACT_EMAIL} to change it.`,
-  payment_history: `Your studio already has payments recorded in this currency, so its country can't be changed here. Email ${CONTACT_EMAIL} to change it.`,
-  unlisted_money_table: `Hone support needs to review your studio's payment records before the country can be changed. Email ${CONTACT_EMAIL}.`,
-  tax_collection_on: "Turn off tax collection in Taxes before you change the country.",
-};
+export function countryBlock(blocked: CountryChangeBlock): { text: string; fix?: CountryFix } {
+  const refusal: Refusal = COUNTRY_REFUSALS[BLOCK_REFUSAL[blocked]];
+  return { text: refusal.message("CA"), fix: refusal.fix };
+}

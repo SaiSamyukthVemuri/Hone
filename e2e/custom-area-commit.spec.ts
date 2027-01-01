@@ -30,7 +30,7 @@ async function noOverflow(page: Page, label: string) {
 test.describe("custom area commits once, not once per keystroke", () => {
   test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
   test("typing adds nothing; Enter adds exactly one row that saves cleanly", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openBlockForm(page, clientId, sessionId);
@@ -82,7 +82,7 @@ test.describe("custom area commits once, not once per keystroke", () => {
     });
   });
   test("blank cannot commit, duplicates dedupe, chips and remove still work", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openBlockForm(page, clientId, sessionId);
@@ -147,7 +147,7 @@ test.describe("iPhone profile", () => {
   test("typing a custom area on a phone adds nothing until Add area is tapped", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openBlockForm(page, clientId, sessionId);

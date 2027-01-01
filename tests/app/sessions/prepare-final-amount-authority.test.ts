@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 
 // F-PAY-002 (Chloe P1: "I can't do a custom price"). THE PREPARE-TIME AMOUNT
 // AUTHORITY BOUNDARY, exercised for real.

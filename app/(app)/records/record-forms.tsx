@@ -3,8 +3,14 @@
 import { Fragment, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
+import { useMountedByClient } from "@/components/motion/mounted-by-client";
+import { useChartingView } from "@/components/charting-view-context";
 import type { RecordActionResult } from "./actions";
 import { PROBE_OPTIONS } from "@/lib/probes";
+import {
+  DISCARD_PREVIOUS_LIMIT, earlierOpenBatches,
+  type OpenDisinfectantBatch,
+} from "@/lib/record-keeping/disinfectant-batch-line";
 
 function ProbeClassificationField({
   defaultValue,
@@ -57,9 +63,17 @@ const INPUT_CLS =
 const LABEL_CLS =
   "text-sm font-medium text-neutral-700 dark:text-neutral-300";
 
-function RecordFields({ title, children }: { title: string; children: React.ReactNode }) {
+function RecordFields({
+  title,
+  children,
+  onChange,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onChange?: React.FormEventHandler<HTMLFieldSetElement>;
+}) {
   return (
-    <fieldset className="min-w-0 rounded-xl border border-neutral-200 px-4 pb-5 pt-3 sm:px-5 dark:border-neutral-800">
+    <fieldset onChange={onChange} className="min-w-0 rounded-xl border border-neutral-200 px-4 pb-5 pt-3 sm:px-5 dark:border-neutral-800">
       <legend className="px-1 text-base font-semibold">{title}</legend>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">{children}</div>
     </fieldset>
@@ -82,6 +96,7 @@ function AddRecordForm({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [resetKey, setResetKey] = useState(0);
 
@@ -93,12 +108,14 @@ function AddRecordForm({
         const fd = new FormData(form);
         setError(null);
         setSaved(false);
+        setWarning(null);
         startTransition(async () => {
           const res = await action(fd);
           if (res.ok) {
             form.reset();
             setResetKey((k) => k + 1);
             setSaved(true);
+            setWarning(res.warning ?? null);
             onAfterSuccess?.();
             router.refresh();
           } else {
@@ -130,6 +147,11 @@ function AddRecordForm({
         {error && (
           <span className="text-sm text-red-600 dark:text-red-400" role="alert">
             {error}
+          </span>
+        )}
+        {warning && (
+          <span className="text-sm text-warning-fg" role="alert">
+            {warning}
           </span>
         )}
       </div>
@@ -523,14 +545,35 @@ export function AddDisinfectantForm({
   action,
   staff,
   currentPractitionerId,
+  openBatches = [],
+  openBatchesUnavailable = false,
 }: {
   action: Action;
   staff: OperatorOption[];
   currentPractitionerId: string;
+  openBatches?: ReadonlyArray<OpenDisinfectantBatch>;
+  openBatchesUnavailable?: boolean;
 }) {
+  const [line, setLine] = useState({ disinfectant_name: "", concentration: "", date_prepared: "" });
+  const earlier = earlierOpenBatches(openBatches, line);
+  const offers = earlier.slice(0, DISCARD_PREVIOUS_LIMIT);
+  const unlisted = earlier.length - offers.length;
   return (
-    <AddRecordForm action={action} submitLabel="Add disinfectant record" backHref="/records?section=disinfectants">
-      <RecordFields title="Batch preparation">
+    <AddRecordForm
+      action={action}
+      submitLabel="Add disinfectant record"
+      backHref="/records?section=disinfectants"
+      onAfterSuccess={() => setLine({ disinfectant_name: "", concentration: "", date_prepared: "" })}
+    >
+      <RecordFields
+        title="Batch preparation"
+        onChange={(e) => {
+          const t = e.target as HTMLInputElement;
+          if (t.name === "disinfectant_name" || t.name === "concentration" || t.name === "date_prepared") {
+            setLine((prev) => ({ ...prev, [t.name]: t.value }));
+          }
+        }}
+      >
         <Field label="Date prepared" name="date_prepared" type="date" required />
         <Field
           label="Disinfectant name"
@@ -544,6 +587,33 @@ export function AddDisinfectantForm({
       <RecordFields title="Replacement and disposal">
         <Field label="Discard / replace by" name="discard_due_date" type="date" />
         <Field label="Actual date discarded" name="date_discarded" type="date" />
+        {offers.length > 0 && (
+          <div data-testid="discard-previous-offer" className="flex flex-col gap-2 rounded-md border border-neutral-200 px-3 py-3 sm:col-span-2 dark:border-neutral-800">
+            <p className={LABEL_CLS}>Earlier batch still in use</p>
+            {offers.map((b) => (
+              <label key={b.id} className="flex min-h-11 items-start gap-3 text-sm">
+                <input type="checkbox" name="discard_previous_id" value={b.id} className="mt-0.5 h-5 w-5 shrink-0" />
+                <span>
+                  Mark the batch prepared {b.date_prepared.slice(0, 10)} as discarded
+                  {b.reference && <span className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">{b.reference}</span>}
+                  <span className="block text-xs text-neutral-500">
+                    It is recorded as discarded on this batch&apos;s date prepared, under your name. Its history is kept.
+                  </span>
+                </span>
+              </label>
+            ))}
+            {unlisted > 0 && (
+              <p className="text-xs text-neutral-500">
+                {unlisted} older open {unlisted === 1 ? "batch is" : "batches are"} not listed here. Mark {unlisted === 1 ? "it" : "them"} discarded from the logbook.
+              </p>
+            )}
+          </div>
+        )}
+        {openBatchesUnavailable && (
+          <p role="status" className="text-sm text-neutral-600 sm:col-span-2 dark:text-neutral-400">
+            Could not check for earlier open batches just now. You can still save this batch, then mark an earlier one discarded from the logbook.
+          </p>
+        )}
         <NotesField />
       </RecordFields>
     </AddRecordForm>
@@ -594,8 +664,9 @@ export function AftercareExplainedToggle({
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const explained = !!explainedAt;
+  const isNewView = useChartingView() === "new";
   return (
-    <span className="inline-flex flex-col items-start gap-1">
+    <span data-aftercare-toggle="" className="inline-flex flex-col items-start gap-1">
     <button
       type="button"
       disabled={pending}
@@ -627,12 +698,33 @@ export function AftercareExplainedToggle({
           : "rounded-md border border-neutral-300 px-3 py-2 text-xs text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
       }
     >
-      {explained
+      {isNewView
+        ? "I explained the procedure risks and provided aftercare information."
+        : explained
         ? "✓ Risks explained and aftercare provided"
         : "Mark: procedure risks explained and aftercare information provided"}
     </button>
     <span role={message?.kind === "error" ? "alert" : "status"} className="text-xs text-neutral-600 empty:hidden dark:text-neutral-400">{message?.text ?? ""}</span>
     </span>
+  );
+}
+
+export function PurchaseEditDetails({
+  summary,
+  children,
+}: {
+  summary: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const mountedByClient = useMountedByClient();
+  const [showForm, setShowForm] = useState(!mountedByClient);
+  const reveal = showForm ? undefined : () => setShowForm(true);
+
+  return (
+    <details onClick={reveal} onToggle={reveal}>
+      {summary}
+      {showForm && children}
+    </details>
   );
 }
 

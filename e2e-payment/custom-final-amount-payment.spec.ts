@@ -1,7 +1,8 @@
 import { test, expect, type Request } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
+import { openCardCheckout } from "./helpers/checkout-flow";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -52,7 +53,7 @@ const stripeNetworkRequests: string[] = [];
 test.beforeAll(async () => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "custom-final",
     bookedService: { name: "Custom Final Electrolysis", priceCents: BOOKED_PRICE_CENTS },
   });
@@ -83,9 +84,7 @@ test("quick checkout: an authored $145 total is prepared, confirmed and charged 
 
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
-  await page.getByTestId("checkout-button").first().click();
-  const modal = page.getByTestId("quick-checkout-modal");
-  await expect(modal).toBeVisible({ timeout: 20_000 });
+  const modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
 
   // The booked price is the REMINDER, and it stays visible the whole time.
   await expect(modal.getByTestId("authoritative-amount")).toHaveText("$120.00");
@@ -102,7 +101,7 @@ test("quick checkout: an authored $145 total is prepared, confirmed and charged 
   // The reference has NOT moved: the reminder is not overwritten by the total.
   await expect(modal.getByTestId("authoritative-amount")).toHaveText("$120.00");
 
-  await modal.getByRole("button", { name: /checkout with stripe/i }).click();
+  await modal.getByRole("button", { name: /review card charge/i }).click();
 
   // Prepared → the Ready panel must quote the AUTHORED amount, not the menu.
   const runCharge = modal.getByRole("button", { name: /^run charge$/i });
@@ -126,7 +125,7 @@ test("quick checkout: an authored $145 total is prepared, confirmed and charged 
 
   // The two-click confirm must also quote the authored amount.
   await runCharge.click();
-  const confirmCharge = modal.getByRole("button", { name: "Confirm Stripe charge · $145.00 CAD", exact: true });
+  const confirmCharge = modal.getByRole("button", { name: "Confirm card charge · $145.00 CAD", exact: true });
   await expect(confirmCharge).toContainText("$145.00");
   await confirmCharge.click();
 

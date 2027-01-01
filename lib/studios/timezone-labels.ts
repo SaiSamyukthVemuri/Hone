@@ -166,10 +166,11 @@ function cityOf(tz: string): string {
 
 function labelOf(tz: string): string {
   if (tz === "UTC") return "Coordinated Universal Time (UTC)";
-  const generic = zoneNamePart(tz, "longGeneric", new Date());
-  const january = zoneNamePart(tz, "short", new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1)));
-  const offset = january ? january.replace(/^GMT/, "UTC") : null;
-  const name = generic && !OFFSET_ONLY.test(generic) ? generic : offset && offset !== "UTC" ? offset : "UTC";
+  let name = zoneNamePart(tz, "longGeneric", new Date());
+  if (!name || OFFSET_ONLY.test(name)) {
+    const january = zoneNamePart(tz, "short", new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1)));
+    name = january ? january.replace(/^GMT/, "UTC") : "UTC";
+  }
   return `${name}, ${cityOf(tz)}`;
 }
 

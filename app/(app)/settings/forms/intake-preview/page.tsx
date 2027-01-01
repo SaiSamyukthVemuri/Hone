@@ -1,4 +1,7 @@
-import { INTAKE_STEPS, type Question } from "@/lib/intake/questions";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import { studioQuestions, withStudioQuestions } from "@/lib/intake/studio-questions";
+import { StudioQuestions } from "./StudioQuestions";
+import { INTAKE_STEPS as standardSteps, type Question } from "@/lib/intake/questions";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { OwnerOnlyNotice, SettingsViewHeading } from "@/components/settings/view-heading";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -6,8 +9,8 @@ import { SectionLabel } from "@/components/ui/section-label";
 export const metadata = { title: "Intake form preview" };
 
 export default async function IntakePreviewPage() {
-  const { practitioner } = await requirePractitionerWithStudio();
-  if (practitioner.role !== "owner") {
+  const { practitioner, studio } = await requirePractitionerWithStudio();
+  if (practitioner.role !== "owner" || !practitioner.active) {
     return (
       <OwnerOnlyNotice>
         Only studio owners can manage the studio&rsquo;s client forms. To review a
@@ -16,12 +19,24 @@ export default async function IntakePreviewPage() {
     );
   }
 
+  const { data, error } = await createAdminClient()
+    .from("studio_intake_questions")
+    .select("revision, questions")
+    .eq("studio_id", studio.id)
+    .maybeSingle();
+  const questions = error ? null : studioQuestions(data ? data.questions : []);
+  const INTAKE_STEPS = withStudioQuestions(standardSteps, questions ?? []);
+
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Intake form preview">
         This is the current health intake form. Inspect each step end to end
         without creating a test client.
       </SettingsViewHeading>
+
+      {questions
+        ? <StudioQuestions initial={questions} version={data?.revision ?? null} />
+        : <p role="alert">Studio questions are unavailable. Only the standard questions are shown.</p>}
 
       <div
         role="status"
@@ -31,8 +46,7 @@ export default async function IntakePreviewPage() {
           Preview mode. No client record will be created.
         </p>
         <p className="text-xs">
-          This view shows exactly what a client sees when they open a booking
-          confirmation or an intake update link. To actually send an intake to a
+          The preview below reflects saved changes for new intakes. To actually send an intake to a
           client, open that client and use &ldquo;Request intake update&rdquo;
           on their profile.
         </p>

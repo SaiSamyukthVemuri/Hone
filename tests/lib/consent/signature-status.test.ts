@@ -42,6 +42,10 @@ describe("consentRowState", () => {
       }),
     ).toBe("outdated");
   });
+  it("requires accepted treatment consent for the exact published version", () => {
+    expect(consentRowState(tmpl(), { template_version: 3, response: "accepted" })).toBe("outdated");
+    expect(consentRowState(tmpl(), { template_version: 2, response: "denied" })).toBe("not_signed");
+  });
   it("card_authorization is NEVER outdated here (its re-sign flow is elsewhere)", () => {
     expect(
       consentRowState(tmpl({ form_type: "card_authorization", version: 5 }), {
@@ -89,6 +93,10 @@ describe("summarizeConsent (pre-treatment)", () => {
     expect(s.needsAttention).toBe(0);
     expect(s.total).toBe(3);
   });
+  it("does not count a treatment form the studio is not requesting", () => {
+    const paused = tmpl({ is_live: false });
+    expect(summarizeConsent([paused], new Map())).toEqual({ total: 0, notSigned: 0, outdated: 0, needsAttention: 0 });
+  });
 });
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
@@ -96,14 +104,15 @@ function read(rel: string): string {
 describe("consent card wiring (source pins — NOT a DOM behavior test)", () => {
   const CARD = read("components/consent-signatures-card.tsx");
   const PAGE = read("app/(app)/clients/[id]/page.tsx");
-  it("card uses consentRowState + summarizeConsent and renders Outdated + a pre-treatment summary", () => {
+  it("card uses the shared status resolver and labels the current treatment version", () => {
     expect(CARD).toMatch(/consentRowState\(t, sig\)/);
     expect(CARD).toMatch(/summarizeConsent\(unavailable \? \[\] : activeTemplates, latestByTemplateId\)/);
-    expect(CARD).toMatch(/label: "Outdated"/);
+    expect(CARD).toMatch(/TREATMENT_CONSENT_STATUS_LABEL\.outdated : "Outdated"/);
     expect(CARD).toMatch(/need attention before treatment/);
     expect(CARD).toMatch(/re-sign needed \(current v\{t\.version\}\)/);
   });
   it("client profile passes the template version into the card (enables outdated)", () => {
     expect(PAGE).toMatch(/version: t\.version/);
+    expect(PAGE).toMatch(/is_live: t\.is_live/);
   });
 });

@@ -1251,6 +1251,16 @@ describe("0192 — recipient identity is released only to a proven recipient", (
     expect(auth.rows[0].ok).toBe(true);
   });
 
+  it("keeps the pre-booking identity lookup identical to the reviewed non-consuming 0192 reader", async () => {
+    const result = await adminQuery(
+      "select prosrc from pg_catalog.pg_proc where oid = $1::regprocedure",
+      ["public.resolve_waitlist_invitation_recipient_identity(text,text)"],
+    );
+    expect(createHash("sha256").update(result.rows[0].prosrc).digest("hex")).toBe(
+      "6022795d683a73a6b8eb392f5d689a13e284dd65c239f8fe6b807a33829e2887",
+    );
+  });
+
   it("the command itself is server-only", async () => {
     const sig = "public.resolve_waitlist_invitation_recipient_identity(text,text)";
     for (const role of ["anon", "authenticated"]) {

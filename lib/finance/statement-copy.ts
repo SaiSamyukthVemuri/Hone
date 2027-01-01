@@ -8,7 +8,7 @@ export const STATEMENT_OUTSIDE_SCOPE =
   "Money that is not linked to a visit in this month (for example a payment taken for a session with no appointment) is not in this statement.";
 
 export const STATEMENT_ADJUSTMENTS_NOTE =
-  "Waived amounts and full refunds are shown as adjustments. A fully refunded charge is already absent from Collected, and a waived amount was never collected, so nothing is subtracted twice.";
+  "Waived amounts and refunds are shown as adjustments. A single card payment refunded in full is left out of Collected. A split payment stays in Collected after a refund, and the refund is its own line. A waived amount was never collected.";
 
 export const STATEMENT_WRITE_OFFS_NOTE = "Write-offs are not recorded separately in Hone, so none are shown.";
 
@@ -55,3 +55,7 @@ export const STATEMENT_NO_TOTAL = "no amount";
 export const STATEMENT_UNNAMED_PRACTITIONER = "Practitioner (name not available)";
 
 export const STATEMENT_MONTH_NOTICE = "That month is not available, so the current month is shown. Choose a month from January 2000 to the current month.";
+
+export const STATEMENT_PLATFORM_FEE_LABEL = "Hone platform fee";
+export const STATEMENT_PLATFORM_FEE_DISPUTE_NOTE = "Money lost in a payment dispute is not taken off here. See it in Stripe.";
+export const STATEMENT_PLATFORM_FEE_NOTE = "Your studio pays this fee, not your clients, and it is not taken off the amounts above. Stripe's own processing fees are separate. See them in Stripe.";

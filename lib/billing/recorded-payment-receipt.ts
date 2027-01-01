@@ -6,6 +6,7 @@ import {
   type ReceiptDocument,
 } from "@/lib/billing/receipt-document";
 import { SETTLEMENT_ACTION_LABEL } from "@/lib/billing/settlement-types";
+import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
 
 export type RecordedPaymentSource = "settlement" | "visit_external_payment";
 export type RecordedPaymentReference = { source: RecordedPaymentSource; id: string };
@@ -90,7 +91,7 @@ export function buildRecordedPaymentReceiptDocument(
     );
     if (payment.tax.registration && taxCents > 0) detailRows.push(row("Tax registration", payment.tax.registration));
     for (const line of lines) {
-      detailRows.push(row("Tax detail", `${line.label}, ${line.rateMilliPct / 1000}% · ${money(line.taxCents)}`));
+      detailRows.push(row("Tax detail", `${displayTaxLabel(line.label)}, ${line.rateMilliPct / 1000}% · ${money(line.taxCents)}`));
     }
   }
 

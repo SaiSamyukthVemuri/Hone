@@ -82,7 +82,7 @@ async function render(attempts: unknown[], eligible: boolean, extra: Record<stri
 }
 
 const buttons = () => [...host.querySelectorAll("button")];
-const ARMING_WAIT_MS = 650;
+const ARMING_WAIT_MS = 750;
 const waitForArming = () => act(async () => { await new Promise((r) => setTimeout(r, ARMING_WAIT_MS)); });
 const byText = (re: RegExp) => buttons().find((b) => re.test(b.textContent ?? ""));
 
@@ -107,7 +107,7 @@ describe("the charge step cannot be confirmed by a double click", () => {
     await act(async () => byText(/^Run charge$/)!.click());
     expect(host.textContent).toContain("Subtotal$80.00 CAD");
     expect(host.textContent).toContain("Tax$10.40 CAD");
-    expect(byText(/^Confirm Stripe charge · \$90\.40 CAD$/)).toBeDefined();
+    expect(byText(/^Confirm card charge · \$90\.40 CAD$/)).toBeDefined();
     expect(executeAction).not.toHaveBeenCalled();
   });
 
@@ -118,7 +118,7 @@ describe("the charge step cannot be confirmed by a double click", () => {
     await act(async () => { run!.click(); });
     await act(async () => { run!.click(); });
     expect(executeAction).not.toHaveBeenCalled();
-    const confirm = byText(/^Confirm Stripe charge · /);
+    const confirm = byText(/^Confirm card charge · /);
     expect(confirm).toBeDefined();
     expect(confirm).not.toBe(run);
     expect(confirm!.parentElement).not.toBe(run!.parentElement);
@@ -129,7 +129,7 @@ describe("the charge step cannot be confirmed by a double click", () => {
   it("the separate Confirm control runs the charge once, with the amount on it", async () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
-    const confirm = byText(/^Confirm Stripe charge · \$90\.00 CAD$/);
+    const confirm = byText(/^Confirm card charge · \$90\.00 CAD$/);
     expect(confirm).toBeDefined();
     await waitForArming();
     await act(async () => { confirm!.click(); });
@@ -142,13 +142,13 @@ describe("the charge step cannot be confirmed by a double click", () => {
   it("Confirm cannot be clicked until its arming delay has passed", async () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
-    const confirm = byText(/^Confirm Stripe charge · /)!;
+    const confirm = byText(/^Confirm card charge · /)!;
     expect(confirm.getAttribute("aria-disabled")).toBe("true");
     expect(confirm.disabled).toBe(false);
     await act(async () => { confirm.click(); });
     expect(executeAction).not.toHaveBeenCalled();
     await waitForArming();
-    expect(byText(/^Confirm Stripe charge · /)!.getAttribute("aria-disabled")).toBe("false");
+    expect(byText(/^Confirm card charge · /)!.getAttribute("aria-disabled")).toBe("false");
   });
 
   it("arming moves focus to Cancel inside a labelled confirmation group", async () => {
@@ -170,7 +170,7 @@ describe("the charge step cannot be confirmed by a double click", () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
     await waitForArming();
-    await act(async () => { byText(/^Confirm Stripe charge · /)!.click(); });
+    await act(async () => { byText(/^Confirm card charge · /)!.click(); });
     expect(executeAction).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("The charge could not be run.");
     expect(host.textContent).toContain("not ready to take charges");
@@ -191,7 +191,7 @@ describe("the charge step cannot be confirmed by a double click", () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
     await waitForArming();
-    const confirm = byText(/^Confirm Stripe charge · /)!;
+    const confirm = byText(/^Confirm card charge · /)!;
     confirm.focus();
     await act(async () => { confirm.click(); });
     expect(host.textContent).toContain("The charge could not be run.");
@@ -202,7 +202,7 @@ describe("the charge step cannot be confirmed by a double click", () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
     await act(async () => { byText(/^Cancel$/)!.click(); });
-    expect(byText(/^Confirm Stripe charge/)).toBeUndefined();
+    expect(byText(/^Confirm card charge/)).toBeUndefined();
     expect(byText(/^Run charge$/)!.disabled).toBe(false);
     expect(executeAction).not.toHaveBeenCalled();
   });
@@ -269,7 +269,7 @@ describe("Change amount on a prepared payment", () => {
     await act(async () => { change.click(); });
     await act(async () => { byText(/^Run charge$/)!.click(); });
     expect(cancelReadyAction).toHaveBeenCalledTimes(1);
-    expect(byText(/^Confirm Stripe charge/)).toBeUndefined();
+    expect(byText(/^Confirm card charge/)).toBeUndefined();
   });
 
   it("never offers an abandoned amount again once a new attempt was prepared", async () => {
@@ -310,7 +310,7 @@ describe("Change amount on a prepared payment", () => {
     await render([attempt({ status: "cancelled" })], true, OWNER);
     await typeInto("final-charge-input", "75.00");
     await typeInto("adjustment-reason-input", "Shorter session");
-    await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+    await act(async () => { byText(/^Review card charge$/)!.click(); });
     expect(prepareAction).toHaveBeenCalledTimes(1);
     const fresh = attempt({ id: "att-new", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z" });
     await render([fresh, attempt({ status: "cancelled" })], false, OWNER);
@@ -333,7 +333,7 @@ describe("Change amount on a prepared payment", () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
     await waitForArming();
-    const confirm = byText(/^Confirm Stripe charge · /)!;
+    const confirm = byText(/^Confirm card charge · /)!;
     confirm.focus();
     await act(async () => { confirm.click(); });
     await render([attempt({ status: "failed", failedAt: "2026-12-07T00:10:00.000Z", failureCode: "card_declined" })], true);
@@ -406,7 +406,7 @@ describe("the prepare amount is derived from one rule, never written back into t
       await changeAmount(extra);
       await typeInto("final-charge-input", "75.00");
       await typeInto("adjustment-reason-input", "Shorter session");
-      await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+      await act(async () => { byText(/^Review card charge$/)!.click(); });
       expect(prepareAction).toHaveBeenCalledTimes(1);
       const fresh = attempt({ id: "att-new", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z" });
       await render([fresh, cancelled], false, extra);
@@ -419,7 +419,7 @@ describe("the prepare amount is derived from one rule, never written back into t
   it("an untouched reopened amount the owner prepares again is kept through a decline, as the owner chose it", async () => {
     await changeAmount(OWNER);
     await typeInto("adjustment-reason-input", "Package price");
-    await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+    await act(async () => { byText(/^Review card charge$/)!.click(); });
     const fresh = attempt({ id: "att-new", amountCents: 9_000, createdAt: "2026-12-07T01:00:00.000Z" });
     await render([fresh, cancelled], false, OWNER);
     await render([{ ...fresh, status: "failed", failedAt: "2026-12-07T01:05:00.000Z", failureCode: "card_declined" }, cancelled], true, OWNER);
@@ -449,7 +449,7 @@ describe("the prepare amount is derived from one rule, never written back into t
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
     await waitForArming();
-    const confirm = byText(/^Confirm Stripe charge · /)!;
+    const confirm = byText(/^Confirm card charge · /)!;
     confirm.focus();
     await act(async () => { confirm.click(); });
     await render([attempt({ status: "pending_stripe", stripePaymentIntentId: "pi_1" })], false);
@@ -472,7 +472,7 @@ describe("any owner edit of a reopened amount is the typed entry, whatever it eq
   }
   const cancelled = attempt({ status: "cancelled" });
   async function submitPrepare() {
-    await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+    await act(async () => { byText(/^Review card charge$/)!.click(); });
     expect(prepareAction).toHaveBeenCalledTimes(1);
     const fd = prepareAction.mock.calls[0][0] as FormData;
     return fd.get("final_amount_dollars");
@@ -494,7 +494,7 @@ describe("any owner edit of a reopened amount is the typed entry, whatever it eq
       await act(async () => { byText(/^Change amount$/)!.click(); });
       await render([cancelled], true, extra);
       await setField("adjustment-reason-input", "Package price");
-      await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+      await act(async () => { byText(/^Review card charge$/)!.click(); });
       const fresh = attempt({ id: "att-new", amountCents: 9_000, createdAt: "2026-12-07T01:00:00.000Z" });
       await render([fresh, cancelled], false, extra);
       await render([{ ...fresh, status: "failed", failedAt: "2026-12-07T01:05:00.000Z", failureCode: "card_declined" }, cancelled], true, extra);

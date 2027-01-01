@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 // 0477 (HON-255): SOURCE contract for the claim change and its down file. Behaviour is proved on a real database by
 // tests/db/hon255-visit-charge-claim.db.test.ts.
@@ -21,6 +22,10 @@ describe("0477 is shaped like a sealed migration", () => {
       expect(f).toMatch(/^commit;$/m);
       expect(f.indexOf("begin;")).toBeLessThan(f.indexOf("set local lock_timeout = '5s'"));
     }
+  });
+  it("keeps the unique release identity for 0477", () => {
+    expect(countVersion("0477")).toBe(1);
+    expect(fileForVersion("0477")).toBe("0477_visit_charge_claim_once.sql");
   });
 });
 

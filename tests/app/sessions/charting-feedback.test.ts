@@ -7,9 +7,8 @@ function read(rel: string): string {
 const FORM = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
-const ACTIONS = read(
-  "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
-);
+const ACTIONS =
+  read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts") + read("lib/sessions/area-normalize.ts");
 const RK = read("lib/record-keeping/queries.ts");
 describe("item 1: numbing persistence", () => {
   it("the action validates + writes numbing_status", () => {

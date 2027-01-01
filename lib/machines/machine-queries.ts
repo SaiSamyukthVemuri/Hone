@@ -1,5 +1,6 @@
 import { isDefinitiveDatabaseAnswer, isMissingCommand } from "./save-attempt";
 import { dbErrorCode, dbFailureCode } from "@/lib/logging/error-class";
+import { shownUnitName } from "./display-name";
 import type { ReadingValue } from "./profile-contract";
 import type { StudioDevice } from "./selection";
 
@@ -83,7 +84,6 @@ export type MachineOutcome<T> =
   | {
       ok: false;
       error: string;
-      dbCode?: string;
       unresolved?: boolean;
       refused?: "access" | "unavailable";
     };
@@ -151,7 +151,7 @@ export async function machinesByIds(
   if (ids.length === 0) return { ok: true, value: [] };
   const { data, error } = await db
     .from("studio_machines")
-    .select("id, display_name, retired_at")
+    .select("id, machine_profile_id, display_name, retired_at")
     .eq("studio_id", studioId)
     .in("id", [...new Set(ids)])
     .limit(200);
@@ -160,6 +160,7 @@ export async function machinesByIds(
   }
   const rows = (data ?? []) as Array<{
     id: string;
+    machine_profile_id: string;
     display_name: string;
     retired_at: string | null;
   }>;
@@ -167,7 +168,7 @@ export async function machinesByIds(
     ok: true,
     value: rows.map((r) => ({
       deviceId: r.id,
-      displayName: r.display_name,
+      displayName: shownUnitName(r.display_name, r.machine_profile_id),
       retiredAt: r.retired_at,
     })),
   };
@@ -196,34 +197,11 @@ export async function listStudioMachines(
       studioId: r.studio_id,
       profileId: r.machine_profile_id,
       profileVersion: r.machine_profile_version,
-      displayName: r.display_name,
+      displayName: shownUnitName(r.display_name, r.machine_profile_id),
       installedOptions: r.installed_options ?? [],
       retiredAt: r.retired_at,
     })),
   };
-}
-
-export async function registerStudioMachine(
-  db: MachineDb,
-  input: {
-    studioId: string;
-    profileId: string;
-    profileVersion: number;
-    displayName: string;
-    installedOptions?: string[];
-  },
-): Promise<MachineOutcome<string>> {
-  const { data, error } = await db.rpc("register_studio_machine", {
-    p_studio_id: input.studioId,
-    p_machine_profile_id: input.profileId,
-    p_machine_profile_version: input.profileVersion,
-    p_display_name: input.displayName,
-    p_installed_options: input.installedOptions ?? [],
-  });
-  if (error) {
-    return { ok: false, error: fail(error, "Could not register the machine."), ...(error.code ? { dbCode: String(error.code) } : {}) };
-  }
-  return { ok: true, value: String(data) };
 }
 
 export async function retireStudioMachine(

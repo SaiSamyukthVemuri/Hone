@@ -108,6 +108,29 @@ describe("the Health & Forms tab matches the reference layout", () => {
     expect(section(html(), "consent-forms-panel")).toContain("No active consent forms configured for this studio.");
   });
 
+  it("distinguishes current, updated, unsigned and paused treatment consent for staff", () => {
+    const template = { id: "t1", title: "Treatment consent", form_type: "treatment_consent", version: 2, is_live: true };
+    const signature: Props["latestSignatures"][number] = {
+      id: "s1", template_id: "t1", template_title_snapshot: "Treatment consent",
+      template_body_snapshot: "Signed version one", template_version: 1,
+      signature_name: "Alma Test", signed_at: "2026-11-09T15:00:00Z",
+      created_at: "2026-11-09T15:00:00Z", response: "accepted",
+      response_label_snapshot: null, template_hash: "synthetic-hash",
+    };
+    const renderConsent = (consentTemplates: Props["consentTemplates"], latestSignatures: Props["latestSignatures"] = []) =>
+      section(html({ consentTemplates, latestSignatures }), "consent-forms-panel");
+    const outdated = renderConsent([template], [signature]);
+    expect(outdated).toContain("Updated consent required");
+    expect(outdated).toContain("re-sign needed (current v2)");
+    expect(outdated).toContain("Alma Test");
+    expect(renderConsent([template], [{ ...signature, template_version: 2 }])).toContain("Signed current version");
+    expect(renderConsent([template])).toContain("Awaiting signature");
+    const paused = renderConsent([{ ...template, is_live: false }], [signature]);
+    expect(paused).toContain("Not requested in the portal");
+    expect(paused).toContain("Alma Test");
+    expect(paused).not.toMatch(/Updated consent required|re-sign needed|need attention/);
+  });
+
   it("shows clinical cautions in a red box, or says absence is not clearance", () => {
     expect(section(html({ cautions: "Synthetic caution text" }), "health-clinical-cautions")).toMatch(/bg-rose-50[^>]*>Synthetic caution text</);
     expect(section(html(), "health-clinical-cautions")).toContain("Absence of a note is not clinical clearance.");

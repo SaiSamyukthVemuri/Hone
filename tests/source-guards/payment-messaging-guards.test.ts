@@ -111,8 +111,9 @@ describe("payment status copy comes from the shared presenter layer", () => {
   });
 
   it("dashboard payment counts stay mode-scoped; admin status comes from the admin helper", () => {
-    const metrics = readFileSync(path.join(ROOT, "lib/dashboard/practice-metrics.ts"), "utf8");
-    expect(metrics).toMatch(/\.eq\("stripe_livemode", inferStripeLivemode\(\)\)/);
+    const metrics = readFileSync(path.join(ROOT, "lib/finance/practice-money.ts"), "utf8");
+    expect(metrics).toMatch(/const livemode = inferStripeLivemode\(\);/);
+    expect(metrics).toMatch(/\.eq\("stripe_livemode", livemode\)/);
     // The batched checkout-cell loader reads the SAME ledger and
     // must be scoped the same way. 0105 lets a TEST and a LIVE attempt coexist
     // for one session, and deriveAppointmentPaymentState never looks at mode, so
@@ -127,8 +128,8 @@ describe("payment status copy comes from the shared presenter layer", () => {
     expect(apptState).toMatch(
       /from "@\/lib\/stripe\/server"/,
     );
-    const adminHome = readFileSync(path.join(ROOT, "app/admin/page.tsx"), "utf8");
-    expect(adminHome).toMatch(/loadPlatformPaymentSummary/);
+    const operations = readFileSync(path.join(ROOT, "app/admin/ops-alerts/page.tsx"), "utf8");
+    expect(operations).toMatch(/loadPlatformPaymentSummary/);
     const detail = readFileSync(path.join(ROOT, "app/admin/studios/[id]/page.tsx"), "utf8");
     expect(detail).toMatch(/loadStudioPaymentStatus/);
   });

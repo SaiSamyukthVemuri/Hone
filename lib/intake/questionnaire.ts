@@ -1,3 +1,4 @@
+import { studioQuestions, QUESTION_VERSION, withStudioQuestions } from "./studio-questions";
 import issued from "./questionnaire-v1.json";
 import { INTAKE_STEPS, CLIENT_OWNED_RESPONSE_KEYS, NONE_VALUE, type Step } from "./questions";
 
@@ -42,6 +43,19 @@ export type Questionnaire = {
 };
 export function questionnaireForRow(value: unknown): Questionnaire {
   if (value === null) return { kind: "legacy", steps: INTAKE_STEPS, clientOwnedKeys: CLIENT_OWNED_RESPONSE_KEYS, noneValue: NONE_VALUE };
+  // Constraint: v2 pins a known immutable base by digest and a studio-specific revision.
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const row = value as Record<string, unknown>;
+    if (row.schema_version === 2 && row.base_version === ISSUED_QUESTIONNAIRE.catalogue_version &&
+        typeof row.catalogue_version === "string" && QUESTION_VERSION.test(row.catalogue_version) &&
+        Object.keys(row).length === 4) {
+      const questions = studioQuestions(row.studio_questions);
+      if (questions?.length) {
+        const base = questionnaireForRow(ISSUED_QUESTIONNAIRE);
+        return { ...base, steps: freeze(withStudioQuestions(base.steps, questions)) };
+      }
+    }
+  }
   if (!approved(value)) return { kind: "invalid", steps: [], clientOwnedKeys: new Set(), noneValue: NONE_VALUE };
   return { kind: "known", steps: ISSUED_QUESTIONNAIRE.catalogue.steps as ReadonlyArray<Step>,
     clientOwnedKeys: new Set([...ISSUED_QUESTIONNAIRE.catalogue.client_owned_keys, ...CLIENT_OWNED_RESPONSE_KEYS]), noneValue: ISSUED_QUESTIONNAIRE.catalogue.none_value };

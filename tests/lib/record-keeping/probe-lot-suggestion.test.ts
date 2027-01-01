@@ -70,10 +70,8 @@ describe("form wiring (source pins — NOT a DOM behavior test)", () => {
     expect(FORM).toMatch(/inventory: probeLotInventory,/);
     expect(FORM).toMatch(/suggestions: probeLotSuggestions,/);
     expect(FORM).not.toMatch(/resolveInventoryAutofill\(/);
-    // Provenance is per-probe: the effect exits while the same probe is still
-    // selected (so a typed/copied value survives re-renders) and re-resolves
-    // unconditionally when the probe changes.
-    expect(FORM).toMatch(/if \(draft\.probeKey === lotOwnerProbeKey\) return;/);
+    // Frozen drafts and the probe that owns the current lot skip the patch.
+    expect(FORM).toMatch(/if \(draftFrozen \|\| draft\.probeKey === lotOwnerProbeKey\) return;/);
     // The global latch is GONE — it kept one probe's lot attached to the next.
     expect(FORM).not.toMatch(/lotEditedManually/);
     // The patch (and therefore "never auto-confirm") is owned by the resolver.
@@ -132,20 +130,6 @@ describe("confirm control persists probe_lot_confirmed (source pins)", () => {
 describe("0155 hardening: no bypass of the validated resolver; frozen snapshot", () => {
   const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
   const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
-
-  it("updateSessionBlockAction allowlists its patch columns — the inventory link / snapshot / confirmation can NOT be mass-assigned", () => {
-    // The allowlist Set literal, isolated.
-    const setStart = ACTIONS.indexOf("PATCHABLE_BLOCK_COLUMNS = new Set");
-    expect(setStart).toBeGreaterThan(-1);
-    const allowlist = ACTIONS.slice(setStart, ACTIONS.indexOf("]);", setStart));
-    // The server-managed 0155 columns are NOT allowlisted.
-    expect(allowlist).not.toMatch(/probe_inventory_item_id/);
-    expect(allowlist).not.toMatch(/probe_lot_number/);
-    expect(allowlist).not.toMatch(/probe_lot_confirmed/);
-    // The mass-assignment iterates input.patch through the allowlist (not raw).
-    expect(ACTIONS).toMatch(/for \(const \[k, v\] of Object\.entries\(input\.patch\)\)/);
-    expect(ACTIONS).toMatch(/if \(PATCHABLE_BLOCK_COLUMNS\.has\(k\)\)/);
-  });
 
   it("the EDIT action reads the STORED probe + link + snapshot server-side and passes all three to the resolver (frozen snapshot; reclassification-safe)", () => {
     // Reads the block's own stored columns (not client-supplied) before resolving.

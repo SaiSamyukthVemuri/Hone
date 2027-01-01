@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { gitOutput as git } from "./lib/git-output.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -10,15 +11,6 @@ const RESET = "[0m";
 
 const failures = [];
 const notes = [];
-
-function git(args, { allowFail = false } = {}) {
-  try {
-    return execFileSync("git", args, { encoding: "utf8" });
-  } catch (err) {
-    if (allowFail) return err.stdout ?? "";
-    throw err;
-  }
-}
 
 function check(name, fn) {
   try {
@@ -72,8 +64,8 @@ check("git diff HEAD is empty (commit matches the tree you tested)", () => {
 });
 
 check("git diff --check (whitespace / conflict markers)", () => {
-  const out = git(["diff", "--check"], { allowFail: true }).trim();
-  const staged = git(["diff", "--cached", "--check"], { allowFail: true }).trim();
+  const out = git(["diff", "--check"]).trim();
+  const staged = git(["diff", "--cached", "--check"]).trim();
   const both = [out, staged].filter(Boolean).join("\n");
   return both || null;
 });
@@ -111,7 +103,7 @@ check("recently edited source files are present in the committed tree", () => {
 
 check("migration state is derivable and consistent", () => {
   try {
-    execFileSync("node", ["scripts/migration-state.mjs"], { encoding: "utf8", stdio: "pipe" });
+    execFileSync("node", ["scripts/migration-state.mjs"], { encoding: "utf8", stdio: "inherit" });
     return null;
   } catch (err) {
     return `scripts/migration-state.mjs failed:\n${(err.stderr || err.message).toString().trim()}`;
@@ -120,7 +112,7 @@ check("migration state is derivable and consistent", () => {
 
 check("schema snapshot matches supabase/migrations", () => {
   try {
-    execFileSync("node", ["scripts/schema-snapshot.mjs"], { encoding: "utf8", stdio: "pipe" });
+    execFileSync("node", ["scripts/schema-snapshot.mjs"], { encoding: "utf8", stdio: "inherit" });
     return null;
   } catch (err) {
     return `${(err.stderr || err.message).toString().trim()}\n(on a merge conflict in supabase/schema-snapshot.json, re-run the command; never hand-merge it)`;
@@ -129,7 +121,7 @@ check("schema snapshot matches supabase/migrations", () => {
 
 check("ledger derived rows are current", () => {
   try {
-    execFileSync("node", ["scripts/ledger-sync.mjs", "--check"], { encoding: "utf8", stdio: "pipe" });
+    execFileSync("node", ["scripts/ledger-sync.mjs", "--check"], { encoding: "utf8", stdio: "inherit" });
     return null;
   } catch (err) {
     return `${(err.stderr || err.stdout || err.message).toString().trim()}\n(run \`npm run ledger:sync\`; on a merge conflict in the derived rows, re-run it, never hand-merge)`;

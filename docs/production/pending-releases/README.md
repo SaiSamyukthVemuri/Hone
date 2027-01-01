@@ -96,7 +96,8 @@ follows. The wording below is quoted from it, not paraphrased.
 
 - **Two-parent merge.** "a two-parent merge whose subject is GitHub's
   "Merge pull request #N from ..."". The subject is matched by
-  `/^Merge pull request #(\d+) from /`.
+  `/^Merge pull request #(\d+) from /`. A merge commit GitHub made under a custom
+  title is covered too, when the title ends "(#N)" and is not a revert.
 - **Receipt-backed squash** (covered since #1482). "a one-parent squash merge made by
   GitHub (committer `GitHub <noreply@github.com>`) whose subject ends "(#N)"
   and is not a revert (the receipt is then bound the same way, and runtime and

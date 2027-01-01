@@ -1,0 +1,13 @@
+Name,Date,Amount,Type,Category,Vendor,Payment Method,Receipt,HST,Notes
+Probes order,"January 8, 2025",$215.70,Expense,Supplies & Equipment,Ballet Probes Canada,Visa,ballet-jan.pdf,24.82,
+January rent,2025-01-01,"$2,090.50",Expense,Rent and Deposits,Ossington Holdings,E-transfer,,240.50,
+Rent deposit,2025-01-01,"$3,700.00",Expense,Refundable deposit,Ossington Holdings,Cheque,,0,Last month's rent
+Insurance,2025-01-02,$85.00,Expense,Insurance,Beauty Pro Insurance,Visa,,0,
+Coffee for clients,"January 14, 2025",$31.64,Expense,Client Refreshments,Pilot Coffee,Debit,coffee.jpg,3.64,
+Business cards,2025-01-20,$96.05,Expense,Marketing & Ads,Vistaprint,Visa,vistaprint.pdf,11.05,
+Probes order,"January 8, 2025",$215.70,Expense,Supplies & Equipment,Ballet Probes Canada,Visa,ballet-jan.pdf,24.82,Entered twice by mistake
+January treatments,2025-01-31,"$8,120.00",Income,Electrolysis,,,,934.16,Before Hone
+Aftercare sales,2025-02-15,$140.00,Income,Retail,,,,16.11,
+March treatments,2025-03-31,"$9,400.00",Income,Electrolysis,,,,1081.42,Already in Hone
+Uniform,2025-03-05,$64.99,Expense,Uniforms,Medline Canada,Visa,,7.48,
+Mystery row,someday,$10.00,Expense,Administration,,,,,Bad date

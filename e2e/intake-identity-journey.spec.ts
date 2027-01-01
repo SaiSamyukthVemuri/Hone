@@ -10,24 +10,10 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-import { INTAKE_STEPS, TOTAL_STEPS } from "@/lib/intake/questions";
+import { TOTAL_STEPS } from "@/lib/intake/questions";
+import { answeredQuestionnaire } from "./helpers/intake-answers";
 const MOBILE = { width: 390, height: 844 };
 const TREATMENT_BODY = "IDENTITY JOURNEY TREATMENT CONSENT. Synthetic wording for a local browser test.";
-function answeredQuestionnaire(): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const step of INTAKE_STEPS) {
-    for (const q of step.questions) {
-      if (!q.required || q.conditional) continue;
-      if (q.type === "multi_select") out[q.key] = [q.options?.[0]?.value ?? "x"];
-      else if (q.type === "checkbox") out[q.key] = true;
-      else if (q.type === "single_select") out[q.key] = q.options?.[0]?.value ?? "x";
-      else if (q.type === "yes_no") out[q.key] = "no";
-      else if (q.type === "date") out[q.key] = "1990-01-01";
-      else out[q.key] = "provided";
-    }
-  }
-  return out;
-}
 type Ident = { studio_id: string; client_id: string; deleted_at: string | null; status: string; revision: number };
 async function ident(intakeId: string): Promise<Ident> {
   const rows = await sql<Ident>(

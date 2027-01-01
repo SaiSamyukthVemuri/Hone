@@ -10,6 +10,7 @@ const row = {
   client_id: "7f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
   expires_at: "2099-01-01T00:00:00.000Z",
   revoked_at: null,
+  scope: "full",
   client: { id: "7f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5", studio_id: "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5", archived_at: null },
 };
 const secretText = `session ${row.id} client ${row.client_id} patient@example.test raw-cookie-secret token-hash-secret`;
@@ -51,6 +52,7 @@ describe("portal last-seen failures disclose only operational markers", () => {
     ["different client", { ...row, client: { ...row.client, id: "other" } }],
     ["revoked", { ...row, revoked_at: "2026-01-02T12:00:00Z" }],
     ["expired", { ...row, expires_at: "2020-01-02T12:00:00Z" }],
+    ["booking-scoped first-visit", { ...row, scope: "booking" }],
   ] as const)("refuses %s sessions for both login and portal actions before touching last_seen", async (_reason, sessionRow) => {
     const db = fixture("ok", sessionRow);
     expect(await getCurrentPortalSessionState()).toEqual({ kind: "none" });

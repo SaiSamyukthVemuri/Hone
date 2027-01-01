@@ -80,7 +80,7 @@ function FieldSection({
         <span
           id={errorId}
           data-testid={`composer-error-${id}`}
-          className="text-xs leading-snug text-danger"
+          className="text-xs leading-snug text-danger-fg"
         >
           {error}
         </span>
@@ -601,7 +601,7 @@ export function InviteComposerView({
             data-tone={inlineAnswer.notice.tone}
             className={
               inlineAnswer.notice.tone === "error"
-                ? "text-sm leading-snug text-danger"
+                ? "text-sm leading-snug text-danger-fg"
                 : "text-sm leading-snug text-fg"
             }
           >

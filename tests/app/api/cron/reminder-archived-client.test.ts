@@ -5,6 +5,7 @@ const h = vi.hoisted(() => {
   type ClientRow = {
     name: string;
     email: string | null;
+    pending_email?: string | null;
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
@@ -380,5 +381,20 @@ describe("HON-48 reminders: a client reminder never names the practitioner by em
     (h.APPT as { practitioner: unknown }).practitioner = { display_name: "Ana", email: PRACTITIONER_EMAIL };
     await run();
     expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
+  });
+});
+describe("HON-142: a first-visit client kept under pending_email is still reminded", () => {
+  it("the email reminder goes to the address typed at booking", async () => {
+    h.state.client.email = null;
+    h.state.client.pending_email = "booker@example.test";
+    const body = await run();
+    expect(h.state.emailSends).toEqual(["booker@example.test"]);
+    expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
+  });
+  it("control: with no address at all, no email reminder is sent", async () => {
+    h.state.client.email = null;
+    h.state.client.pending_email = null;
+    await run();
+    expect(h.state.emailSends).toEqual([]);
   });
 });

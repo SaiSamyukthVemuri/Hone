@@ -5,6 +5,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   bookingCardCollection,
   bookingCardCopy,
+  bookingCardPolicyCopy,
   connectBannerCopy,
   currentRuntimeMode,
   deriveConnectCapability,
@@ -12,6 +13,9 @@ import {
   portalCardCopy,
 } from "@/lib/payments/payment-status-presenter";
 import { PaymentsSettings, type StripeStatusView } from "./PaymentsSettings";
+import { PlatformFeeCard } from "./PlatformFeeCard";
+import { readPlatformFeeStatus } from "@/lib/billing/platform-fee-acceptance";
+import { formatLocalDateLabel, localDateString } from "@/lib/booking/tz";
 import { CancellationFeeRulesCard } from "./CancellationFeeRulesCard";
 import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
 import { cancellationFeeState, isCancellationFeeRules } from "@/lib/billing/cancellation-fee-rules";
@@ -31,6 +35,7 @@ export type PaymentsViewKind = "setup" | "card-on-file" | "fees";
 
 export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
+  const bookingCardMessage = bookingCardPolicyCopy(studio) ?? bookingCardCopy(bookingCardCollection());
   if (practitioner.role !== "owner") {
     return (
       <OwnerOnlyNotice>Only the studio owner can manage payments.</OwnerOnlyNotice>
@@ -181,13 +186,14 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   const banner = connectBannerCopy(runtimeMode, connect);
   const setupJurisdiction = view === "setup" ? await getStudioPaymentJurisdiction(studio.id) : null;
   const countryMissing = setupJurisdiction?.ok === false && setupJurisdiction.reason === "missing";
+  const platformFee = view === "setup" ? await readPlatformFeeStatus(studio.id) : { kind: "hidden" as const };
 
   return (
     <section className="flex flex-col gap-8">
       {view === "setup" ? (
         <SettingsViewHeading title="Payment setup" scope={STUDIO_WIDE_SCOPE}>
           Connect this studio to Stripe to accept payments.{" "}
-          {bookingCardCopy(bookingCardCollection())}
+          {bookingCardMessage}
         </SettingsViewHeading>
       ) : (
         <SettingsViewHeading
@@ -198,13 +204,21 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
       {countryMissing && (
         <CountryCurrencyPrompt>Set your studio&apos;s country and currency before you connect Stripe.</CountryCurrencyPrompt>
       )}
+      {platformFee.kind === "hidden" ? null : (
+        <PlatformFeeCard
+          state={platformFee.kind === "accepted"
+            ? { kind: "accepted", currency: platformFee.currency, required: platformFee.required, enabled: platformFee.enabled, acceptedOn: formatLocalDateLabel(localDateString(new Date(platformFee.acceptedAt), studio.timezone)) }
+            : platformFee}
+        />
+      )}
       <PaymentsSettings
+        bookingCollection={studio.booking_all_card_mode != null || (studio.booking_steps_v6_enabled === true && (studio.booking_card_policy === "required" || studio.booking_card_policy === "optional"))}
         view={view}
         status={status}
         runtimeMode={runtimeMode}
         banner={banner}
         portalCardMessage={portalCardCopy(portalCard)}
-        bookingCardMessage={bookingCardCopy(bookingCardCollection())}
+        bookingCardMessage={bookingCardMessage}
         paidServiceCount={paidServiceCount}
         hasCancellationPolicy={hasCancellationPolicy}
         hasNoShowPolicy={hasNoShowPolicy}

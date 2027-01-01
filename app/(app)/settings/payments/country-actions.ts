@@ -8,13 +8,10 @@ import type { StudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdicti
 import {
   COUNTRY_CURRENCY_PATH,
   COUNTRY_REFUSALS,
-  countryLabel,
   jurisdictionFor,
   parseCountry,
   parseOwnerCountryResult,
   SAVE_FAILED,
-  SUPPORT_CONTACT,
-  SUPPORT_NOTIFIED,
   type CountryFix,
 } from "@/lib/billing/studio-country";
 
@@ -22,15 +19,15 @@ export type CountryActionResult =
   | { ok: true; saved: StudioPaymentJurisdiction }
   | { ok: false; error: string; fix?: CountryFix };
 
-// Security: the studio comes from the session, never the form; 0500 checks the owner again before any write.
+// Security: the studio comes from the session, never the form; 0746 checks the owner again before any write.
 export async function saveStudioCountryAction(formData: FormData): Promise<CountryActionResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  if (practitioner.role !== "owner") return { ok: false, error: COUNTRY_REFUSALS.not_owner.message("") };
+  if (practitioner.role !== "owner") return { ok: false, error: COUNTRY_REFUSALS.not_owner.message("CA") };
 
   const country = parseCountry(formData.get("country"));
   const shown = formData.get("expected_country");
   const expected = shown === "" ? null : parseCountry(shown);
-  if (!country || (shown !== "" && !expected)) return { ok: false, error: COUNTRY_REFUSALS.invalid_input.message("") };
+  if (!country || (shown !== "" && !expected)) return { ok: false, error: COUNTRY_REFUSALS.invalid_input.message("CA") };
 
   let result;
   try {
@@ -56,9 +53,8 @@ export async function saveStudioCountryAction(formData: FormData): Promise<Count
   }
 
   const refusal = COUNTRY_REFUSALS[result];
-  let error = refusal.message(countryLabel(country));
   if (refusal.support) {
-    const flagged = await recordOpsAlertDurably({
+    await recordOpsAlertDurably({
       severity: "warning",
       event: "studio_country_needs_support",
       message: "An owner's country and currency choice was refused and needs Hone support.",
@@ -66,7 +62,7 @@ export async function saveStudioCountryAction(formData: FormData): Promise<Count
       route: COUNTRY_CURRENCY_PATH,
       safeDetails: { result, chosen_country: country },
     });
-    error = `${error} ${flagged ? SUPPORT_NOTIFIED : SUPPORT_CONTACT}`;
   }
+  const error = refusal.message(country);
   return refusal.fix ? { ok: false, error, fix: refusal.fix } : { ok: false, error };
 }

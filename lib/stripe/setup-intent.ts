@@ -33,6 +33,7 @@ export function customerCreateIdempotencyKey(attemptKey: string): string {
 
 export async function getOrCreateStripeCustomerForCardOnFile(params: {
   admin: SupabaseClient;
+  bookingSessionId?: string;
   studioId: string;
   clientId: string;
   stripeAccountId: string;
@@ -40,15 +41,17 @@ export async function getOrCreateStripeCustomerForCardOnFile(params: {
 }): Promise<StripeCustomerResolution> {
   const { admin, studioId, clientId, stripeAccountId, stripeLivemode } = params;
 
-  const { data: claimRows, error: claimErr } = await admin.rpc(
-    "create_or_claim_stripe_customer_provisioning",
-    {
-      p_client_id: clientId,
-      p_studio_id: studioId,
-      p_stripe_account_id: stripeAccountId,
-      p_stripe_livemode: stripeLivemode,
-    },
-  );
+  const customerScope = {
+    p_client_id: clientId,
+    p_studio_id: studioId,
+    p_stripe_account_id: stripeAccountId,
+    p_stripe_livemode: stripeLivemode,
+  };
+  const { data: claimRows, error: claimErr } = params.bookingSessionId
+    ? await admin.rpc("claim_first_visit_stripe_customer", {
+        ...customerScope, p_session_id: params.bookingSessionId,
+      })
+    : await admin.rpc("create_or_claim_stripe_customer_provisioning", customerScope);
   if (claimErr) {
     if (claimErr.code === "P0002") {
       return { ok: false, error: "missing_email", detail: dbErrorCode(claimErr) };
@@ -143,6 +146,7 @@ export async function createCardOnFileSetupIntent(params: {
   stripeAccountId: string;
   stripeCustomerId: string;
   cardAuthorizationSignatureId: string;
+  bookingHoldId?: string;
 }): Promise<SetupIntentResult> {
   const stripe = await requireStripeForStudio(params.studioId, "existing_account");
   const livemode = inferStripeLivemode();
@@ -155,6 +159,7 @@ export async function createCardOnFileSetupIntent(params: {
         metadata: {
           hone_studio_id: params.studioId,
           hone_client_id: params.clientId,
+          ...(params.bookingHoldId ? { hone_booking_hold_id: params.bookingHoldId } : {}),
           hone_card_authorization_signature_id:
             params.cardAuthorizationSignatureId,
           hone_source: "portal_card_on_file",
@@ -162,8 +167,9 @@ export async function createCardOnFileSetupIntent(params: {
       },
       {
         stripeAccount: params.stripeAccountId,
-        idempotencyKey:
-          `card_on_file:${params.studioId}:${params.clientId}:${params.cardAuthorizationSignatureId}:${Math.floor(Date.now() / 60_000)}`,
+        idempotencyKey: params.bookingHoldId
+          ? `first_visit_card:${params.bookingHoldId}:${params.cardAuthorizationSignatureId}`
+          : `card_on_file:${params.studioId}:${params.clientId}:${params.cardAuthorizationSignatureId}:${Math.floor(Date.now() / 60_000)}`,
       },
     );
     const clientSecret = setupIntent.client_secret;

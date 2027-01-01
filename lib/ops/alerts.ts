@@ -1,4 +1,6 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
 import { safeLog } from "@/lib/logging/safe-log";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { routeOperatorOnly } from "@/lib/ops/operator-only";
@@ -23,6 +25,7 @@ export type OpsAlertInput = {
   manualFeeAttemptId?: string | null;
   route?: string | null;
   safeDetails?: Record<string, unknown>;
+  dedupeKey?: string;
 };
 
 const MAX_MESSAGE_LEN = 2000;
@@ -32,6 +35,11 @@ export const redactSafeDetails = redactOpsAlertDetails;
 function truncate(str: string, max: number): string {
   if (str.length <= max) return str;
   return str.slice(0, max - 14) + "...[truncated]";
+}
+
+function dedupedAlertId(event: string, key: string): string {
+  const h = createHash("sha256").update(`hone-ops-alert:${event}:${key}`, "utf8").digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 function structuredConsoleLog(payload: Record<string, unknown>): void {
@@ -52,12 +60,34 @@ export async function recordOpsAlert(
   await recordOpsAlertDurably(input, opts);
 }
 
+type AlertOptions = { signal?: AbortSignal | null };
+export function recordOpsAlertDurably(input: OpsAlertInput, opts: AlertOptions & { dedupeKey: string }): Promise<boolean | "duplicate">;
+export function recordOpsAlertDurably(input: OpsAlertInput, opts?: AlertOptions): Promise<boolean>;
 export async function recordOpsAlertDurably(
   input: OpsAlertInput,
-  opts: { signal?: AbortSignal | null } = {},
-): Promise<boolean> {
-  const signal = opts.signal ?? null;
+  opts: AlertOptions & { dedupeKey?: string } = {},
+): Promise<boolean | "duplicate"> {
+  if (input.dedupeKey && opts.dedupeKey) return false;
+  const result = await persistAndNotify(input, { ...opts, signal: opts.signal ?? null, once: false });
+  if (opts.dedupeKey && result === "duplicate") return "duplicate";
+  return result === "persisted";
+}
+
+export type OpsAlertClaim = "claimed" | "already_claimed" | "unrecorded";
+
+// Constraint: for an event with a unique claim index, only the insert that wins it sends the critical email.
+export async function claimOpsAlertOnce(input: OpsAlertInput): Promise<OpsAlertClaim> {
+  const outcome = await persistAndNotify(input, { signal: null, once: true });
+  return outcome === "persisted" ? "claimed" : outcome === "duplicate" ? "already_claimed" : "unrecorded";
+}
+
+async function persistAndNotify(
+  input: OpsAlertInput,
+  opts: { signal: AbortSignal | null; once: boolean; dedupeKey?: string },
+): Promise<"persisted" | "duplicate" | "failed"> {
+  const signal = opts.signal;
   let persisted = false;
+  let duplicate = false;
   const redacted = redactSafeDetails(input.safeDetails);
   const message = truncate(
     redactOpsAlertMessage(input.message),
@@ -83,7 +113,10 @@ export async function recordOpsAlertDurably(
   try {
     const admin = createAdminClient();
     const routed = routeOperatorOnly({ ...input, safeDetails: redacted });
+    const id = opts.dedupeKey ? stableUuidV8("ops-alert", input.event, opts.dedupeKey) : undefined;
     const insert = admin.from("ops_alerts").insert({
+      ...(input.dedupeKey ? { id: dedupedAlertId(input.event, input.dedupeKey) } : {}),
+      ...(id ? { id } : {}),
       severity: input.severity,
       event: input.event,
       message,
@@ -97,7 +130,10 @@ export async function recordOpsAlertDurably(
       safe_details: routed.safeDetails,
     });
     const { error } = await (signal ? insert.abortSignal(signal) : insert);
+    if (input.dedupeKey && error?.code === "23505") return opts.once ? "duplicate" : "persisted";
+    if (id && error?.code === "23505") return "duplicate";
     persisted = !error;
+    duplicate = error?.code === "23505";
     if (error) {
       structuredConsoleLog({
         event: "ops_alert_insert_failed",
@@ -114,6 +150,7 @@ export async function recordOpsAlertDurably(
     });
   }
 
+  if (opts.once && !persisted) return duplicate ? "duplicate" : "failed";
   if (input.severity === "critical") {
     try {
       await notifyCriticalOpsAlert({
@@ -135,5 +172,5 @@ export async function recordOpsAlertDurably(
       });
     }
   }
-  return persisted;
+  return persisted ? "persisted" : duplicate ? "duplicate" : "failed";
 }

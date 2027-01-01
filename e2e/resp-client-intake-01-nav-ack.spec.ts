@@ -94,8 +94,8 @@ async function holdNavigation(
 /** The mark PendingLink paints on the control the finger is on. */
 const ack = (control: Locator): Locator => control.locator("[data-link-pending]");
 
-async function seedFixture() {
-  const seed = await seedE2eStudio();
+async function seedFixture(options: { chartingView?: "current" } = {}) {
+  const seed = await seedE2eStudio(undefined, options);
   const { clientId, previousSessionId } =
     await seedE2eClientWithPreviousAreas(seed);
   // TWO intakes, so the history list has more than one row: the no-op probe
@@ -191,7 +191,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/sessions/new`,
       holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "New session" }),
+      destinationHeading: page.getByRole("heading", { name: "Walk-in session", exact: true }),
       expectUrl: `/clients/${clientId}/sessions/new`,
       survivesFor: 600,
     });
@@ -203,7 +203,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
   test("Client Profile → previous session acknowledges before the chart exists", async ({
     page,
   }) => {
-    const { seed, clientId, previousSessionId } = await seedFixture();
+    const { seed, clientId, previousSessionId } = await seedFixture({ chartingView: "current" });
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}?tab=sessions`);
 
@@ -544,38 +544,48 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const { seed, clientId } = await seedFixture();
     await loginAsOwner(page, seed);
-    await page.goto(`/clients/${clientId}`);
-
-    const control = page.getByRole("link", { name: "+ Log session" });
-    await expect(control).toBeVisible();
-
     const gate = await holdNavigation(
       page,
       (url) => url.pathname === `/clients/${clientId}/sessions/new`,
       { holdPrefetch: true },
     );
-    await control.click();
-
+    const control = page.getByRole("link", { name: "+ Log session" });
     const mark = ack(control);
-    await expect(mark).toBeVisible({ timeout: 10_000 });
-    expect(gate.held(), "the gate never held a request").toBeGreaterThan(0);
+    const destination = page.getByRole("heading", {
+      name: "Walk-in session",
+      exact: true,
+    });
+    try {
+      await page.goto(`/clients/${clientId}`);
+      await expect(control).toBeVisible();
+      await control.click();
+      await expect(mark).toBeVisible({ timeout: 10_000 });
 
-    // The ring itself is still drawn...
-    const cls = (await mark.getAttribute("class")) ?? "";
-    expect(cls).toContain("rounded-full");
-    expect(cls).toContain("motion-reduce:animate-none");
+      await expect
+        .poll(gate.held, {
+          message: "the gate never held a request",
+          timeout: 5_000,
+        })
+        .toBeGreaterThan(0);
+      expect(gate.documentRequests()).toBe(0);
+      await expect(mark).toBeVisible();
+      await expect(destination).toHaveCount(0);
 
-    // ...and the browser is genuinely honouring reduced motion.
-    expect(
-      await page.evaluate(
-        () => matchMedia("(prefers-reduced-motion: reduce)").matches,
-      ),
-    ).toBe(true);
+      const cls = (await mark.getAttribute("class")) ?? "";
+      expect(cls).toContain("rounded-full");
+      expect(cls).toContain("motion-reduce:animate-none");
+      expect(
+        await page.evaluate(
+          () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+        ),
+      ).toBe(true);
+    } finally {
+      gate.release();
+    }
 
-    gate.release();
-    await expect(
-      page.getByRole("heading", { name: "New session" }),
-    ).toBeVisible({ timeout: 20_000 });
+    await expect(destination).toBeVisible({ timeout: 20_000 });
+    expect(gate.documentRequests()).toBe(0);
+    await expect(mark).toHaveCount(0);
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 });

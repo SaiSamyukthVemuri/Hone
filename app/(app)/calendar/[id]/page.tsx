@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
@@ -10,7 +11,7 @@ import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
 import { practitionerIntakeReviewHref } from "@/lib/dashboard/today-intake";
-import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
+import { getTreatmentPlansWithCountsForClient, type TreatmentPlanWithCount } from "@/lib/treatment-plans/queries";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { referralSourceLabel } from "@/lib/booking/referral-source";
 import { resolveTimeFormat } from "@/lib/booking/tz";
@@ -40,12 +41,20 @@ import type {
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import { getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "@/lib/billing/appointment-payment-state";
-import { calendarReturnHref } from "../calendar-return";
+import { appointmentReturn } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
+import { BookingHistory } from "@/components/appointment/booking-attribution";
+import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { ManualFeeChargeCard } from "./ManualFeeChargeCard";
+import { BookingPolicyAcceptanceCard } from "@/components/appointment/booking-policy-acceptance-card";
+import {
+  BOOKING_POLICY_ACCEPTANCE_COLUMNS,
+  bookingPolicyAcceptanceView,
+  type BookingPolicyAcceptanceRow,
+} from "@/lib/booking/policy-acceptance-view";
 import { projectFeeEligibility } from "@/lib/billing/manual-fee-card-view";
 import { CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { getManualFeeChargeEligibility } from "@/lib/billing/manual-fee-eligibility";
@@ -61,7 +70,6 @@ import type {
   Practitioner,
   Service,
   Session,
-  TreatmentPlan,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
@@ -76,6 +84,8 @@ type ClientBriefing = Pick<
   | "fitzpatrick_type"
   | "skin_notes"
 >;
+
+type IntakeStatusRow = Pick<ClientIntakeForm, "status">;
 
 type Joined = Appointment & {
   client: ClientBriefing | null;
@@ -102,11 +112,13 @@ export default async function AppointmentDetailPage({
     day?: string | string[];
     week?: string | string[];
     month?: string | string[];
+    from?: string | string[];
+    ahead?: string | string[];
     cancelled?: string | string[];
   }>;
 }) {
   const { id } = await params;
-  const backHref = calendarReturnHref(await searchParams);
+  const back = appointmentReturn(await searchParams);
   const justCancelled = (await searchParams).cancelled === "1";
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const isOwner = practitioner.role === "owner";
@@ -130,38 +142,45 @@ export default async function AppointmentDetailPage({
     data.client = { ...rest, name: clientDisplayName({ name: rest.name, preferred_name: preferredName }) };
   }
 
+  const isCancelled = data.status === "cancelled";
   const clientWave = data.client
     ? (() => {
         const clientId = data.client.id;
         const wave = Promise.all([
           getPinnedNotesForClient(studio.id, clientId),
           getClientTags(studio.id, clientId),
-          getLatestIntakeForClient(studio.id, clientId),
-          getTreatmentPlansForClient(studio.id, clientId),
+          getLatestIntakeForClient(studio.id, clientId, "status"),
+          getTreatmentPlansWithCountsForClient(studio.id, clientId),
           loadLastChartedTreatmentForClient({
             studioId: studio.id,
             clientId,
             before: data.starts_at,
             excludeAppointmentId: id,
           }),
-          supabase
-            .from("sessions")
-            .select("id, started_at, modality")
-            .eq("studio_id", studio.id)
-            .eq("client_id", clientId)
-            .eq("appointment_id", id)
-            .is("deleted_at", null)
-            .order("started_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          getClinicalNotesSummary(clientId),
+          isCancelled
+            ? { data: null, error: null }
+            : supabase
+                .from("sessions")
+                .select("id, started_at, modality")
+                .eq("studio_id", studio.id)
+                .eq("client_id", clientId)
+                .eq("appointment_id", id)
+                .is("deleted_at", null)
+                .order("started_at", { ascending: false })
+                .limit(1)
+                .maybeSingle(),
+          isCancelled ? null : getClinicalNotesSummary(clientId),
         ]);
         wave.catch(() => undefined);
         return wave;
       })()
     : null;
 
-  const isCancelled = data.status === "cancelled";
+  const bookingAttributionTask = loadBookingAttribution(supabase, {
+    studioId: studio.id,
+    appointmentIds: [id],
+    viewer: { practitionerId: practitioner.id, role: practitioner.role },
+  }).then((map) => map?.get(id) ?? null);
 
   type CancellationAuditDetails = {
     source?: string;
@@ -219,7 +238,7 @@ export default async function AppointmentDetailPage({
     | "no_show";
 
   const checkoutStates =
-    isOwner && typedStatus === "completed"
+    isOwner && (typedStatus === "completed" || typedStatus === "confirmed")
       ? await getAppointmentPaymentStates(studio.id, [id], studio.timezone, isOwner)
       : null;
   const checkoutPaymentState = checkoutStates ? (checkoutStates.get(id) ?? "unavailable") : "no_session";
@@ -243,12 +262,18 @@ export default async function AppointmentDetailPage({
       ? await loadAppointmentRepairStateAction(id)
       : null;
 
+  const policyAcceptance = isOwner
+    ? await supabase
+        .from("booking_policy_acceptances")
+        .select(BOOKING_POLICY_ACCEPTANCE_COLUMNS)
+        .eq("studio_id", studio.id)
+        .eq("appointment_id", id)
+        .maybeSingle<BookingPolicyAcceptanceRow>()
+    : null;
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
-  let intake: ClientIntakeForm | null = null;
-  let treatmentPlans: Awaited<
-    ReturnType<typeof getTreatmentPlansForClient>
-  > = [];
+  let intake: IntakeStatusRow | null = null;
+  let treatmentPlans: TreatmentPlanWithCount[] = [];
   let prepMemory: AppointmentPrepMemory | null = null;
   let prepUnavailable = false;
   let prepNarrative: AppointmentPrepLoad["narrative"] = {
@@ -297,16 +322,20 @@ export default async function AppointmentDetailPage({
     }
   }
 
+  const bookingAttribution = await bookingAttributionTask;
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
+  const visitAftercare = data.client?.email?.trim()
+    ? await loadVisitAftercareView(supabase, id, studio)
+    : null;
   return (
     <div className="flex flex-col gap-6">
       <Link
-        href={backHref}
+        href={back.href}
         className={cx(CONTROL_MIN_TOUCH, "self-start text-sm text-neutral-500", TEXT_LINK_FEEDBACK)}
       >
-        ← Calendar
+        ← {back.label}
       </Link>
 
       {isCancelled && justCancelled ? (
@@ -397,6 +426,16 @@ export default async function AppointmentDetailPage({
         clientId={data.client?.id ?? null}
       />
 
+      {bookingAttribution && (
+        <div className="rounded-lg border border-line p-5">
+          <BookingHistory
+            attribution={bookingAttribution}
+            timeZone={studio.timezone}
+            timeFormat={resolveTimeFormat(studio)}
+          />
+        </div>
+      )}
+
       {typedStatus === "confirmed" && (
         <section className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -412,6 +451,7 @@ export default async function AppointmentDetailPage({
             status={typedStatus}
             startsAt={data.starts_at}
             endsAt={data.ends_at}
+            completeHere={!isOwner}
           />
         </section>
       )}
@@ -428,8 +468,14 @@ export default async function AppointmentDetailPage({
 
       {
 }
-      {isOwner && typedStatus === "completed" && (
-        <section className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+      {policyAcceptance?.error ? (
+        <p role="status" className="text-sm text-neutral-500">The booking policy record for this appointment could not be loaded. Reload to try again.</p>
+      ) : policyAcceptance?.data ? (
+        <BookingPolicyAcceptanceCard acceptance={bookingPolicyAcceptanceView(policyAcceptance.data)} />
+      ) : null}
+
+      {isOwner && (typedStatus === "completed" || typedStatus === "confirmed") && (
+        <section data-testid="calendar-checkout" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
             Payment
           </h2>
@@ -440,6 +486,7 @@ export default async function AppointmentDetailPage({
           <AppointmentCheckoutCell
             appointmentId={id}
             status={typedStatus}
+            dashboardStartsAt={data.starts_at}
             paymentState={checkoutPaymentState}
             billed={checkoutBilled}
             refundReviewedNote={checkoutReviewedNote}
@@ -460,7 +507,8 @@ export default async function AppointmentDetailPage({
             null
           }
           studioTimezone={studio.timezone}
-          aftercareText={studio.postcare_aftercare_text}
+          aftercareText={visitAftercare?.aftercareText ?? null}
+          visit={visitAftercare}
           warningSignsText={studio.postcare_warning_signs_text}
           productRecommendationsText={
             studio.postcare_product_recommendations_text
@@ -712,7 +760,7 @@ function StatusPill({ status }: { status: AppointmentDisplayStatus }) {
   const v = variant[status];
   return (
     <span
-      className={`inline-flex w-fit items-center rounded-full px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider ${v.classes}`}
+      className={`inline-flex w-fit items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${v.classes}`}
     >
       {v.label}
     </span>
@@ -755,7 +803,7 @@ function ClientBriefingCard({
 }: {
   client: ClientBriefing | null;
   tags: ClientTag[];
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   fitzpatrick: string | null;
   appointmentId: string;
 }) {
@@ -871,7 +919,7 @@ function IntakeStatusLine({
   intake,
   clientId,
 }: {
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   clientId: string;
 }) {
   if (!intake) {
@@ -968,7 +1016,7 @@ function LastTreatmentSection({
     return (
       <section
         data-testid="appointment-prep-empty"
-        className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 dark:border-neutral-700"
+        className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 text-sm text-neutral-500 dark:border-neutral-700"
       >
         <div>
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -1094,7 +1142,7 @@ function ChartSessionCard({
     );
   }
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-300 p-5 text-sm dark:border-neutral-700">
+    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-700">
       <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
         Session for this appointment
       </h2>
@@ -1186,12 +1234,12 @@ function TreatmentPlanCard({
   plans,
   clientId,
 }: {
-  plans: ReadonlyArray<TreatmentPlan & { attached_count: number }>;
+  plans: ReadonlyArray<TreatmentPlanWithCount>;
   clientId: string | null;
 }) {
   if (plans.length === 0) {
     return (
-      <section className="rounded-lg border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 dark:border-neutral-700">
+      <section className="rounded-lg border border-neutral-200 p-5 text-sm text-neutral-500 dark:border-neutral-700">
         <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
           Treatment plan
         </h2>

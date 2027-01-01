@@ -65,6 +65,7 @@ export function ProbeLotSelect({
           id={inputId}
           type="text"
           role="combobox"
+          aria-label="Probe lot/batch number"
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -117,6 +118,11 @@ export function ProbeLotSelect({
                       {o.isExpired && (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
                           Expired
+                        </span>
+                      )}
+                      {o.isUsedUp && !o.isDiscarded && (
+                        <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                          Used up
                         </span>
                       )}
                       {o.isDiscarded && (

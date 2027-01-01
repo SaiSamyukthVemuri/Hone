@@ -114,7 +114,7 @@ async function chartPicoBlendPrimary(page: Page): Promise<void> {
 // The full primary-form round-trip: seed → login → chart → DB read-back →
 // reload → re-display. Shared by the desktop and 390px mobile variants.
 async function runPrimaryFormRoundTrip(page: Page): Promise<void> {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -199,7 +199,7 @@ test.describe("PicoBlend precision — add another pass (390px mobile)", () => {
   test("a second pass through the SimplifiedEntryForm round-trips the exact PicoBlend values (390px)", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);

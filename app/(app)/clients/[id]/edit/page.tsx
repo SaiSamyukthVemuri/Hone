@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  getClientById,
+  getClientRowById,
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
 import { ClientForm, type ClientFormValues } from "@/components/client-form";
 import { baselineFromRow } from "@/lib/clients/profile-baseline";
-import { clientDisplayName, type WithPreferredName } from "@/lib/clients/identity";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { LegalIdentityForm } from "@/components/legal-identity-form";
+import { RevealOnOpen } from "@/components/reveal-on-open";
+import { clientDetailInputId, focusedClientDetail } from "@/lib/record-keeping/detail-gaps";
 import { createClient } from "@/lib/supabase/server";
 import { updateClientAction, unarchiveClientAction } from "../actions";
 import { ArchiveClientControl } from "./ArchiveClientControl";
@@ -16,16 +18,18 @@ import { UnarchiveClientForm } from "../../UnarchiveClientForm";
 
 export default async function EditClientPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const focusField = focusedClientDetail((await searchParams)?.focus);
   const { studio } = await requirePractitionerWithStudio();
-  const data = await getClientById(studio.id, id);
-  if (!data) notFound();
+  const c = await getClientRowById(studio.id, id);
+  if (!c) notFound();
 
-  const c = data.client;
-  const preferredName = (c as WithPreferredName).preferred_name ?? "";
+  const preferredName = c.preferred_name ?? "";
   const initial: ClientFormValues = {
     name: c.name ?? "",
     preferred_name: preferredName,
@@ -64,10 +68,11 @@ export default async function EditClientPage({
         pendingLabel="Saving…"
         cancelHref={`/clients/${id}`}
         hiddenFields={{ client_id: id }}
-        baseline={baselineFromRow(c as unknown as Record<string, unknown>)}
+        baseline={baselineFromRow(c)}
         saveAnywayLabel="Save changes anyway"
         softSave
       />
+      {focusField && <RevealOnOpen targetId={clientDetailInputId(focusField)} />}
 
       {legal.ok ? (
         <LegalIdentityForm

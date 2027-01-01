@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 const T = 20_000;
-const PREVIOUS_AT = "2026-01-01T10:00:00Z";
+const PREVIOUS_AT = "2026-01-01T11:30:00Z";
 const NEWER_EMPTY_AT = "2026-05-01T10:00:00Z";
 const CURRENT_AT = "2026-06-01T10:00:00Z";
 type Fixture = {
@@ -74,15 +74,15 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
         thermolysis_intensity_percent, thermolysis_duration_seconds,
         galvanic_ma, galvanic_duration_seconds, units_of_lye, pulse_count, created_at)
      values ($1,$2,$3,'Cheek',array['Cheek']::text[],'blend',14,30,'13.56 MHz',40,
-             40, 0.733, 1.2, 8, 30, 1, '2026-01-01T10:05:00Z'),
+             40, 0.733, 1.2, 8, 30, 1, '2026-01-01T11:35:00Z'),
             ($4,$2,$3,'Cheek',array['Cheek']::text[],'blend',14,30,'13.56 MHz',25,
-             45, 0.9, 1.2, 8, 30, 1, '2026-01-01T10:20:00Z')`,
+             45, 0.9, 1.2, 8, 30, 1, '2026-01-01T11:50:00Z')`,
     [randomUUID(), previousSessionId, blockId, randomUUID()],
   );
   await sql(
     `update public.electrolysis_entries
         set observation_chips = $2::jsonb
-      where session_id = $1 and created_at = '2026-01-01T10:05:00Z'`,
+      where session_id = $1 and created_at = '2026-01-01T11:35:00Z'`,
     [previousSessionId, JSON.stringify(["Sensitive skin", "Coarse hair"])],
   );
   await sql(
@@ -136,7 +136,7 @@ test.describe("point-of-care treatment memory", () => {
   test("the Last treatment card is on the charting screen and shows the real previous treatment", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await test.step("open the CURRENT charting session", async () => {
@@ -200,7 +200,8 @@ test.describe("point-of-care treatment memory", () => {
       await expect(card.getByText(/Mild redness/)).toBeVisible();
       await expect(card.getByText(/3\/5 - Moderate discomfort/)).toBeVisible();
       await expect(card.getByText(/Settled within the hour/)).toBeVisible();
-      await expect(card.getByText(/Watch the sideburn/)).toBeVisible();
+      await expect(page.getByTestId("previous-treatment-cautions")).toContainText("Watch the sideburn");
+      await expect(card.getByText(/Watch the sideburn/)).toHaveCount(0);
     });
     await test.step("consultation and skin/hair context, as excerpts with a link out", async () => {
       await expect(card.getByText(/Goal is full clearance/)).toBeVisible();
@@ -241,7 +242,7 @@ test.describe("point-of-care treatment memory", () => {
   test("with NO newer empty session, the card does not claim one exists", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await sql(`delete from public.sessions where id = $1`, [
       fx.newerEmptySessionId,
@@ -263,7 +264,7 @@ test.describe("point-of-care treatment memory", () => {
   test("a LASER prior visit says what it is instead of claiming nothing was recorded", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const prac = (
       await sql<{ id: string }>(
@@ -298,11 +299,11 @@ test.describe("point-of-care treatment memory", () => {
   test("the new-session context also uses the charted session, not the newest row", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
-    await expect(page.getByText("Previous session context")).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Last charted treatment", exact: true })).toBeVisible({
       timeout: T,
     });
     await expect(
@@ -322,7 +323,7 @@ test.describe("point-of-care treatment memory", () => {
   test("/sessions/new: a LASER-only newest charted visit gets a truthful fallback", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const prac = (
       await sql<{ id: string }>(
@@ -349,7 +350,7 @@ test.describe("point-of-care treatment memory", () => {
     );
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
-    await expect(page.getByText("Previous session context")).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Last charted treatment", exact: true })).toBeVisible({
       timeout: T,
     });
     await expect(
@@ -365,7 +366,7 @@ test.describe("point-of-care treatment memory", () => {
   test("/sessions/new: a LEGACY entry-only electrolysis visit gets its own fallback", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const prac = (
       await sql<{ id: string }>(
         `select id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`,
@@ -404,7 +405,7 @@ test.describe("point-of-care treatment memory", () => {
     );
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/sessions/new`);
-    await expect(page.getByText("Previous session context")).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Last charted treatment", exact: true })).toBeVisible({
       timeout: T,
     });
     await expect(
@@ -420,7 +421,7 @@ test.describe("point-of-care treatment memory", () => {
   test("/sessions/new: a visit WITH blocks still renders the ordinary area summary", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
@@ -432,7 +433,7 @@ test.describe("point-of-care treatment memory", () => {
   test("multi-area treatment time is credited to the combined area exactly once", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}?tab=sessions`);
@@ -462,7 +463,7 @@ test.describe("narrow mobile — 390px", () => {
   test("the headline is readable, nothing scrolls sideways, and Save stays usable", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
@@ -473,7 +474,8 @@ test.describe("narrow mobile — 390px", () => {
         "Left Cheek · Right Sideburn",
       );
       await expect(card.getByText(/Mild redness/)).toBeVisible();
-      await expect(card.getByText(/Watch the sideburn/)).toBeVisible();
+      await expect(page.getByTestId("previous-treatment-cautions")).toContainText("Watch the sideburn");
+      await expect(card.getByText(/Watch the sideburn/)).toHaveCount(0);
     });
     await test.step("no horizontal overflow at 390px", async () => {
       await assertNoHorizontalOverflow(page);
@@ -506,7 +508,7 @@ test.describe("iPad — 820px, Chloe's device", () => {
   test("the card is default-expanded and does not crowd the charting form", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
@@ -564,7 +566,7 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
   test("the note date is stable, correct and hydration-clean at fr-CA / Toronto", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const prac = (
       await sql<{ id: string }>(
@@ -618,7 +620,7 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
   test("the memory card's note date is deterministic while the session time stays an instant", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const { errors, hydration } = captureConsole(page);
     await loginAsOwner(page, seed);

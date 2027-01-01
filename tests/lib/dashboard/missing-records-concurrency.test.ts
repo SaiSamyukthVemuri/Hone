@@ -7,7 +7,7 @@ let failLabel: string | null = null;
 
 function labelOf(table: string, columns: string): string {
   if (table === "sessions") return columns.includes("session_blocks!inner") ? "charted" : "session-scan";
-  if (table === "appointments") return columns.includes("sessions!inner") ? "unfinished" : "completed";
+  if (table === "appointments") return columns.includes("sessions(") ? "unfinished" : "completed";
   if (table === "session_blocks") return "blocks";
   if (table === "client_intake_forms") return "intakes";
   return table;

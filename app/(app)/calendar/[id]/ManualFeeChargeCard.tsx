@@ -5,6 +5,7 @@ import { ONE_FEE_PER_APPOINTMENT_MESSAGE } from "@/lib/billing/manual-fee-one-pe
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { GuardedButton } from "@/components/guarded-button";
 import {
   MANUAL_FEE_INTERNAL_NOTE_MAX_LENGTH,
   type ManualFeeChargeType,
@@ -235,7 +236,7 @@ function PreparePanel({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form id="fee-prepare" onSubmit={submit} className="flex flex-col gap-4">
       <dl className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-4 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
         <PreviewRow label="Charge type">
           {chargeTypeLabel(chargeType)}
@@ -375,6 +376,8 @@ function AttemptStatusPanel({
       return <NeedsActionPanel />;
     case "cancelled":
       return <CancelledPanel attempt={attempt} />;
+    case "expired":
+      return <ExpiredPanel attempt={attempt} />;
     default:
       return <UnclearPanel attempt={attempt} />;
   }
@@ -462,16 +465,14 @@ function ReadyPanel({
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
+        <GuardedButton
           onClick={runCharge}
-          disabled={chargePending || cancelPending}
+          disabled={cancelPending}
+          busy={chargePending}
+          busyWords="Running…"
+          words={`Charge ${chargeTypeLabel(attempt.charge_type).toLowerCase()} (${formatCents(attempt.amount_cents, attempt.currency)})`}
           className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-        >
-          {chargePending
-            ? "Running…"
-            : `Charge ${chargeTypeLabel(attempt.charge_type).toLowerCase()} (${formatCents(attempt.amount_cents, attempt.currency)})`}
-        </button>
+        />
         <button
           type="button"
           onClick={() => setCancelOpen((v) => !v)}
@@ -712,14 +713,12 @@ function FeeReceiptRefundControls({
           {refund.line && (
             <span data-testid="fee-refund-line" className="text-xs">{refund.line}</span>
           )}
-          <button
-            type="button"
-            disabled={pending}
+          <GuardedButton
+            words="Refund charge"
+            busy={pending}
             onClick={() => run(refundFeeAttemptAction)}
             className="rounded-md border border-emerald-400 px-3 py-1.5 text-xs font-medium hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-700 dark:hover:bg-emerald-900"
-          >
-            Refund charge
-          </button>
+          />
         </>
       ) : (
         refund.line && (
@@ -750,6 +749,20 @@ function FailedPanel({
           <FormattedDateTime iso={attempt.failed_at} />
         </p>
       )}
+    </div>
+  );
+}
+
+function ExpiredPanel({ attempt }: { attempt: FeeCardAttempt }) {
+  return (
+    <div data-testid="fee-expired-panel" className="flex flex-col gap-2 rounded-md border border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+      <h4 className="font-medium">Expired</h4>
+      <p className="text-xs">
+        This fee was prepared <FormattedDateTime iso={attempt.created_at} /> and never charged, so it expired after 24 hours. Nothing was taken.
+      </p>
+      <a href="#fee-prepare" className="self-start text-xs font-medium underline underline-offset-2">
+        Prepare a new charge
+      </a>
     </div>
   );
 }

@@ -3,6 +3,7 @@ export type ConsentTemplateLite = {
   title: string;
   form_type: string;
   version: number;
+  is_live?: boolean;
 };
 
 export type ConsentSigLite = {
@@ -18,10 +19,29 @@ export type ConsentRowState =
   | "denied"
   | "not_answered";
 
+export const TREATMENT_CONSENT_STATUS_LABEL = {
+  signed: "Signed current version",
+  outdated: "Updated consent required",
+  not_signed: "Awaiting signature",
+} as const;
+
+export type TreatmentConsentState = keyof typeof TREATMENT_CONSENT_STATUS_LABEL;
+
+export function treatmentConsentState(
+  template: Pick<ConsentTemplateLite, "version">,
+  sig: ConsentSigLite | undefined,
+): TreatmentConsentState {
+  if (!sig || sig.response === "denied") return "not_signed";
+  return sig.template_version === template.version ? "signed" : "outdated";
+}
+
 export function consentRowState(
   template: Pick<ConsentTemplateLite, "form_type" | "version">,
   sig: ConsentSigLite | undefined,
 ): ConsentRowState {
+  if (template.form_type === "treatment_consent") {
+    return treatmentConsentState(template, sig);
+  }
   const isPhoto = template.form_type === "photo_consent";
   if (!sig) return isPhoto ? "not_answered" : "not_signed";
   if (
@@ -56,6 +76,7 @@ export function summarizeConsent(
   let outdated = 0;
   for (const t of templates) {
     if (t.form_type === "card_authorization") continue;
+    if (t.form_type === "treatment_consent" && t.is_live === false) continue;
     total += 1;
     const state = consentRowState(t, sigByTemplateId.get(t.id));
     if (state === "not_signed" || state === "not_answered") notSigned += 1;

@@ -1,4 +1,4 @@
-export type CardConfirmState = "saved" | "rejected" | "pending";
+export type CardConfirmState = "not_required" | "saved" | "rejected" | "pending";
 
 export type CardConfirmResult =
   | { ok: true; state: "saved"; last4: string; brand: string }
@@ -13,7 +13,7 @@ export const CONFIRM_DEADLINE_MS = 20_000;
 
 export type PollOptions = {
   setupIntentId: string;
-  confirm: (setupIntentId: string) => Promise<CardConfirmResult>;
+  confirm: (setupIntentId: string) => Promise<CardConfirmResult | { ok: true; state: CardConfirmState }>;
   attempts?: number;
   intervalMs?: number;
   attemptTimeoutMs?: number;
@@ -82,6 +82,9 @@ export async function pollForCardPersistence(opts: PollOptions): Promise<PollOut
     const res = await withTimeout(confirm(setupIntentId), budget, setTimer);
     if (isCancelled()) return { outcome: "pending", attemptsMade, deadlineReached: false };
 
+    if (res !== "timeout" && res.ok && res.state === "not_required") {
+      return { outcome: "not_required", attemptsMade, deadlineReached: false };
+    }
     if (res !== "timeout" && res.ok && res.state === "saved") {
       return { outcome: "saved", attemptsMade, deadlineReached: false };
     }

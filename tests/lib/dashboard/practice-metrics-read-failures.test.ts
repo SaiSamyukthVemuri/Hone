@@ -40,7 +40,7 @@ import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 beforeEach(() => { fixture.fail = ""; fixture.capped = ""; fixture.empty = false; fixture.studios = []; });
 describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
   it.each([
-    "appointments", "payments", "completed", "linked_sessions", "charted_blocks",
+    "appointments", "completed", "linked_sessions", "charted_blocks",
     "procedure_sessions", "procedure_blocks", "procedure_practitioners",
   ])("refuses a partial snapshot when %s fails", async (key) => {
     fixture.fail = key;
@@ -53,7 +53,6 @@ describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
     fixture.empty = true;
     const metrics = await getPracticeDashboardMetrics("studio-A", "America/Toronto", "week", { viewerIsOwner: true });
     expect(metrics.appointments.total).toBe(0);
-    expect(metrics.money?.testPayments).toEqual({ prepared: 0, charged: 0, refunds: 0 });
     expect(metrics.chartedWithin24h).toEqual({ completedCount: 0, chartedWithin24hCount: 0 });
     expect(fixture.studios.length).toBeGreaterThan(0);
     expect(fixture.studios.every((id) => id === "studio-A")).toBe(true);

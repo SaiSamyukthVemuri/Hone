@@ -107,15 +107,17 @@ export function listBatch(g, recorded, tip) {
     if (parents[0] !== previous) throw new Blocked(`${at} does not follow the recorded first-parent chain`);
     previous = sha;
     const isMerge = parents.length === 2;
-    const pr = Number(subject.match(isMerge ? MERGE_SUBJECT : SQUASH_SUBJECT)?.[1]);
-    if (!Number.isInteger(pr) || (!isMerge && (parents.length !== 1 || committer !== GITHUB_COMMITTER))) {
+    const defaultTitle = isMerge && MERGE_SUBJECT.test(subject);
+    const byGitHub = committer === GITHUB_COMMITTER;
+    const pr = Number(subject.match(defaultTitle || (isMerge && !byGitHub) ? MERGE_SUBJECT : SQUASH_SUBJECT)?.[1]);
+    if (!Number.isInteger(pr) || (!isMerge && (parents.length !== 1 || !byGitHub))) {
       throw new Blocked(`${at} is not a GitHub pull-request merge or squash merge; main's own guard is red on it`);
     }
     const diff = g("diff", "--name-only", "--no-renames", parents[0], sha);
     if (diff === null) throw new Blocked(`${at} has no readable first-parent diff`);
     const files = diff.split("\n").filter(Boolean);
     const recordOnly = files.length > 0 && files.every((f) => RECORD_ONLY.test(f));
-    const label = isMerge ? (g("log", "-1", "--format=%b", sha) ?? "").split("\n").find((line) => line.trim()) ?? subject : subject;
+    const label = defaultTitle ? (g("log", "-1", "--format=%b", sha) ?? "").split("\n").find((line) => line.trim()) ?? subject : subject;
     const entry = { sha, short: at, pr, subject, title: titleOf(label), time, isMerge, recordOnly, files, covered: false, runtime: false, migrations: [], receipt: null };
     if (recordOnly) {
       batch.push(entry);

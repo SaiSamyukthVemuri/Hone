@@ -3,10 +3,13 @@ import {
   CLINICAL_NOTES_CSV_HEADERS,
 } from "@/lib/export/clinical-notes";
 
+
 export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
 export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
+  booking_card_internal: "Ephemeral desk authorization digests and request bindings. Never export security capabilities.",
+  books_internal: "Books integrity functions only. Studio records belong in the public schema and private receipt bucket.",
   auth: "Supabase Auth. Platform-owned identity tables; a studio owns no row here.",
   storage:
     "Supabase Storage internals. The BUCKETS are enumerated as resources; the object bookkeeping tables are platform-owned.",
@@ -24,6 +27,7 @@ export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
   pgsodium: "pgsodium key management. Secret material.",
   information_schema: "SQL standard catalog.",
 };
+
 
 export type SourceCountCheck =
   | { readonly kind: "studio_scoped" }
@@ -97,6 +101,7 @@ export type ResourceDisposition =
   | ExcludedDisposition
   | PendingDisposition;
 
+
 export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDisposition>> = {
   clients: {
     kind: "exported",
@@ -156,6 +161,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "preferred_name", reason: "pending_review", note: "0258: the name the client goes by. Studio-owned client data that belongs in this file; adding a CSV column changes the export contract (0242 file map), so it is decided with the legal identity work, not as a side effect of the migration." },
       { column: "name_revision", reason: "internal_state", note: "0281: a counter that rises when the client's name changes, used only to detect a stale save; it is not a customer fact." },
       { column: "preferred_name_revision", reason: "internal_state", note: "0281: the same stale-save counter for the preferred name; not a customer fact." },
+      { column: "awaiting_first_booking", reason: "internal_state", note: "0470: controls the first-booking workflow for a client who verified an email link; the confirmed visit clears it." },
+      { column: "first_visit_isolated_at", reason: "internal_state", note: "0471: marks a client created by the inline first-visit booking so its booking session can only reach that client; a workflow marker, not a customer fact." },
+      { column: "first_visit_match_client_id", reason: "internal_state", note: "0495: points an isolated first-visit client at the existing client whose email it typed, so a verified sign-in can link them; a workflow pointer, not a customer fact." },
+      { column: "first_visit_linked_client_id", reason: "internal_state", note: "0495: the existing client an isolated first visit was linked to after a verified sign-in; link provenance for staff, not a customer fact." },
+      { column: "first_visit_linked_at", reason: "internal_state", note: "0495: when that verified-sign-in link happened; link provenance, not a customer fact." },
+      { column: "pending_email", reason: "pending_review", note: "0471: the address a first-visit client typed when it already belonged to another client of the studio. The studio does not get it in clients.csv; adding a CSV column changes the export contract (0242 file map), so it is decided with the duplicate-client review." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     rowScope: "Every client row this studio holds is exported, archived clients included — the read does not filter on archived_at — and archived_at IS emitted, so archived state stays distinguishable from active.",
@@ -210,6 +221,9 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "deleted_by", reason: "internal_state", note: "See deleted_at." },
       { column: "delete_reason", reason: "internal_state", note: "See deleted_at." },
       { column: "aftercare_and_risks_explained_by", reason: "pending_review", note: "Aftercare/risk disclosure attribution." },
+      { column: "chart_completed_at", reason: "pending_review", note: "Chart completion state (migration 0558). Not exported until its field review." },
+      { column: "chart_completed_by", reason: "pending_review", note: "Chart completion attribution (migration 0558)." },
+      { column: "chart_completion_tracked", reason: "internal_state", note: "False for sessions that existed before chart completion was tracked; workflow bookkeeping only." },
       { column: "record_status", reason: "retired_capability", note: "Signed/finalized clinical records were retired by migration 0159." },
       { column: "finalized_at", reason: "retired_capability", note: "Retired by 0159." },
       { column: "finalized_by", reason: "retired_capability", note: "Retired by 0159." },
@@ -528,6 +542,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "outside_availability_authorized_at", reason: "pending_review", note: "Override authorization (migration 0174)." },
       { column: "created_by_receptionist_id", reason: "pending_review", note: "Front-desk booking attribution (migration 0220)." },
       { column: "cancelled_by_receptionist_id", reason: "pending_review", note: "Front-desk cancellation attribution (migration 0220)." },
+      { column: "postcare_override_text", reason: "pending_review", note: "Aftercare wording written for this one visit (migration 0511); the export does not yet carry it, so the studio does not get a visit's custom aftercare text." },
+      { column: "postcare_skipped_at", reason: "pending_review", note: "When the practitioner chose to send no aftercare for this visit (migration 0511); the export does not yet carry it, so the studio does not get which visits skipped aftercare." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     derivedHeaders: {
@@ -655,6 +671,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     includedColumns: [
       "id",
@@ -670,6 +688,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
@@ -677,7 +697,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database. Adding the check is later work; declaring the gap here is what stops the manifest reading as though every file were verified." },
     rowScope: "Every sterile-supply row this studio holds, discarded stock included.",
     description:
-      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded.",
+      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded. A used_up_on value (0518) means a practitioner (used_up_by_practitioner_id) marked the lot used up that day: it is likewise no longer current inventory, and its history is kept.",
   },
 
   record_keeping_disinfectants: {
@@ -855,6 +875,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "The client's CURRENT budget context as recorded by the practitioner: a broad budget level (no_stated_limit / somewhat_limited / severely_limited, or empty when none was recorded) and free-text budget notes, with who last updated it and when. One row per client, and only for clients where something was recorded. This is practitioner-authored planning context, not a financial assessment of the client: it holds no income, no affordability score and no payment data, and it never affected pricing or charges. Historical plan-scoped budget notes written before this record existed remain in treatment_plans.csv and were deliberately not copied here.",
   },
 
+
   dashboard_attention_events: {
     kind: "excluded",
     category: "derived",
@@ -892,6 +913,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "security",
     reason:
       "Client-portal login credentials (token hashes and their expiry). Exporting them would export a way to sign in as a client.",
+  },
+  client_portal_signup_links: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Single-use client sign-up links (0470): token hashes plus the name, email and phone typed before the email was verified. It is a credential for creating a client record, not client data; a verified link becomes a clients row. Expired links carry no lasting meaning; no job removes them yet.",
   },
   client_portal_sessions: {
     kind: "excluded",
@@ -941,6 +968,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "Hone operator pilot list (which studios a platform feature is piloted for). Hone's own release configuration, keyed by studio id only; it holds no studio-authored content.",
+  },
+  studio_front_desk_seats: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone operator grants of Front Desk receptionist seats (capacity, a short operator reason, expiry, revocation). Hone's own release and entitlement configuration, keyed by studio id; it holds no studio-authored content and no client data.",
   },
   admin_action_events: {
     kind: "excluded",
@@ -1056,6 +1089,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Pinned private notes, same deliberate withholding and same open departure question as client_personal_notes.",
   },
 
+
   session_blocks: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1083,6 +1117,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
+      { column: "postcare_aftercare_text", reason: "pending_review", note: "Aftercare wording written for this service (migration 0511); the export does not yet carry it, so the studio does not get its per-service aftercare text." },
+      { column: "postcare_auto_send", reason: "pending_review", note: "Whether aftercare sends automatically for this service (migration 0511); the export does not yet carry it, so the studio does not get that per-service choice." },
     ],
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database - the same posture as the other unverified files. Declaring the gap is what stops the manifest reading as though every file were checked." },
     rowScope: "Every service this studio has defined, active or not.",
@@ -1194,6 +1230,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Treatment photo METADATA (client, session, block, note, capture time). Deferred with the photo files it describes, so metadata and files ship together rather than as a catalogue of things the studio did not receive.",
   },
+  treatment_photo_gallery_details: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    reason: "Internal gallery annotations of archived treatment photos. They travel with the original photo files and photo metadata.",
+  },
   photos: {
     kind: "pending",
     ticket: "TRUTH-01C",
@@ -1247,6 +1289,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Migration 0244 routine clinical reading correction diffs and actor snapshots. PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
   },
+  session_chart_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Migration 0558 chart completion history: completions, reopenings with the practitioner's reason, and edits after completion. PENDING field review, NOT EXPORTED: reopen reasons are free text written about a client's chart; this registry entry grants no new export authority or retention policy.",
+  },
   imported_treatment_memories: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1260,6 +1310,97 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Provenance for imported_treatment_memories: what was imported, when, and from what.",
+  },
+  practice_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recorded purchases and refunds, including free text and original currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_recurring_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recurring expense templates, vendor details and receipt associations. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt metadata and storage references. Never disclose storage paths. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Immutable expense history including previous values and actor identity. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_categories: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Studio category names, ordering and accounting classifications. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_import_batches: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Import provenance and undo history for owner financial records. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_external_income: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner-entered income outside Statements, including counterparty details. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_budgets: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Monthly budget amounts per studio category. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_finance_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner financial targets and budget currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_stripe_records: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Stripe's own fee and payout records of the studio's account. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_stripe_reads: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "How far Stripe's records were read for Books. Excluded from the general CSV pending owner-only field review.",
+  },
+  practice_finance_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private financial history, including original and corrected values. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  "storage:practice-receipts": {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt uploads. General CSV exports must never include original files or object keys. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
   },
   visit_bills: {
     kind: "pending",
@@ -1424,6 +1565,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Client acknowledgement of the studio's booking policy. Consent-adjacent evidence.",
+  },
+  booking_policy_acceptances: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "Introduced by migration 0508. Append-only record of the booking policy a client accepted when they booked: the exact wording, the fee terms in effect, the typed name, and the hashed IP and user agent. Consent-adjacent evidence; the hashes are anti-repudiation material and need the same field review as client_consent_signatures before any export carries them.",
   },
   booking_tracking_consents: {
     kind: "pending",
@@ -1853,6 +2001,40 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The platform's versioned consent wording. The text a client agreed to is identified by version and hash on the consent rows.",
   },
+  first_visit_card_attempts: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "0472 setup bindings tie one held booking to the current card authorization and connected account. They contain internal verification identifiers, not charges or payment records.",
+  },
+  public_booking_holds: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Short-lived booking holds (0470): the slot a client held for 20 minutes while finishing booking steps, and whether it became an appointment. Client data with no lasting meaning once closed; deleted with the client by ON DELETE CASCADE and has no separate removal job.",
+  },
+  client_reminder_preferences: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "A client's own reminder opt-outs (0466): which of the 24h and 2h email and text reminders they turned off. Client personal data, so a client export must carry it once emitted; deleted with the client by ON DELETE CASCADE. It only restricts delivery and is never SMS consent, which stays on clients.",
+  },
+  client_profile_changes: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Append-only audit of a client's own portal profile edits (0469): which fields changed, when, and the portal session. Field names only, never values. Deleted with the client by ON DELETE CASCADE.",
+  },
+  studio_intake_questions: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 2,
+    reason:
+      "The studio's own added intake questions (0468). Studio-authored configuration with no client data; each issued intake keeps its own copy in client_intake_forms.questionnaire_snapshot, which travels with the intake export. Deleted with the studio.",
+  },
   client_id_photo_pending_object_deletions: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1880,6 +2062,90 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "One row recording Hone's last email delivery-event recovery sweep, live since migration 0215 (DELIVERY-VISIBILITY-01). Platform scheduler health, holding no studio data.",
   },
+  hone_billing_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migration 0387 (paid studio signup). One text id per Stripe billing event Hone has already handled, kept only so a replayed webhook is applied once. It holds no studio, client or owner data and no provider payload, and no API role can read it.",
+  },
+  hone_renewal_invoices: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own record of each subscription renewal invoice for a studio's paid plan: the provider invoice id, the failure and settlement instants, whether it was paid, and the former subscription id after a plan change. It holds no client data. Whether the owner receives their own Hone invoice history in the export (rather than through the billing portal), and in what form, is decided with the other operational records. It is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_checkout_consents: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migration 0602 (subscription tax and consent). What the owner agreed to before each Checkout that starts a monthly charge with Hone: the versions of the Terms, the privacy policy and the charge authorization, and for the charge the plan, the amount, the currency, the words and the time. The record stays when the purchase or the account is deleted; only its link becomes empty, and the provider's own checkout and subscription ids stay, so the record can still be matched to the payment it allowed. It holds no client data, no name and no address, and the provider ids must not be dumped raw. Whether and how the owner gets this record in the export is decided with their signup and subscription record; it is not exported yet.",
+  },
+  hone_signup_attempts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 to 0389 (paid studio signup). The owner's own signup and subscription record with Hone: the chosen plan, the owner and studio names and the owner's email, the provider customer, subscription and checkout ids, the paid, canceled and pending-change state and the seat revision. It holds no client data. Whether and how the owner gets this record in the export is decided with the other operational records; it is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_access_endings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0599. The last day of a studio's complimentary access, the notice it was sent with, and who started or withdrew it. It holds no client data. Whether the owner gets it in the export is decided with the studio's agreement; it is not exported yet, and the operator's reason and address must not be dumped raw.",
+  },
+  hone_terms_notice_choices: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0607. Hone's own note of which owner an operator leaves out of the email about new Terms, and who decided it. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_studio_accounts: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0599. Hone's own sales record of a new studio: the owner's name and phone, business region, expected start, referral source and Hone's internal notes. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_studio_agreements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0599. What Hone and the studio agreed: plan, seats, free access, the exact text and who accepted it when. It holds no client data. Whether the owner gets it in the export is decided with the other subscription records; it is not exported yet, and the operator's reason must not be dumped raw.",
+  },
+  hone_studio_drafts: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0599. The operator's unfinished Create Studio forms, before a studio exists. No API role except the server can read it.",
+  },
+  hone_studio_messages: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migrations 0599 and 0607. Hone's outbox of emails to a studio's owner (invitation, end of free access, new Terms), with the delivery state. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_support_sessions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0606. Each time Hone asked to look at the studio: who, why, which parts, how long, the owner's answer and how it ended. It holds no client data. The owner reads all of it in Settings, Support access; it is not in the export yet.",
+  },
+  hone_support_views: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0606. Each part of the studio that Hone support opened, and when. It holds no client data. The owner reads all of it in Settings, Support access; it is not in the export yet.",
+  },
+  hone_subscription_notices: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own queue state for the subscription receipt, warning and pause emails: the invoice id, the kind, retry and lease instants, the send time and a payload hash. It holds no message body, no client data and no address, and no API role can read it.",
+  },
   machine_profile_field_contract: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1899,6 +2165,24 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "Hone's own operator-alert state for its sales leads, live since migration 0213 (LEAD-ALERT-01): one row per demo_requests or waitlist lead, holding only the alert's status, attempt count, lease and provider message id. The leads it points at are platform records excluded above, and the table carries no studio_id, so it is no studio's content.",
+  },
+  studio_signup_alerts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator-alert state for new studios (migration 0413): one row per studio saying whether Hone's internal signup email was sent, with its attempt count, timestamps and a random provider idempotency key. It is about the studio, not by or for it: it holds no client, clinical or studio-authored data, and no API role can read it, so it is no studio's content.",
+  },
+  studio_welcome_emails: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own delivery state for the one \"Welcome to Hone\" email it sends a new studio's owner (migration 0430): one row per studio with the plan, whether the studio was paid for or made by Hone's operator, the send status, attempt count, timestamps and a random provider idempotency key. No message, address or client content, and no API role can read it. It is Hone's record of its own email, not data the studio created.",
+  },
+  studio_booking_page_reviews: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator review state for a self-serve studio's public booking page (migration 0437): one row per paid self-serve studio, with when Hone's operator reviewed the page and which operator did. While it is unreviewed the page is marked noindex. It holds no client, clinical or studio-authored data, only the service role can read it, and the reviewer is Hone staff, so it is Hone's record about the studio, not data the studio created.",
   },
   studio_machines: {
     kind: "pending",
@@ -1931,6 +2215,46 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     reason:
       "The studio's own record of changes to its manual late-cancellation and no-show fee settings (0351): which setting, the old and new value, who changed it and when. Studio-owned settings history, so PENDING rather than EXCLUDED; the same class as studio_payment_jurisdiction_changes. It holds no client data and no free text (the field is a fixed list), only a staff user id, so it needs no field review, but whether an owner's export includes it is decided with the other settings histories.",
+  },
+  studio_platform_fee_acceptances: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: false,
+    reason:
+      "0597: the studio owner's own acceptance of Hone's platform fee: rate, wording version, who and when. No client data and no free text. Decided together with the studio's other settings histories.",
+  },
+  studio_platform_fee_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: operator record of switching a studio's platform fee on or off, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_stops: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0666: operator record of stopping a studio's platform fee, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_exemptions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: operator record of a studio's exemption from Hone's platform fee, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: whether a studio pays Hone's platform fee and at which rate, with an operator reference. The fee on each payment is what the studio's payment export shows.",
   },
   studio_payment_jurisdiction_changes: {
     kind: "pending",
@@ -2044,6 +2368,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
   },
 };
 
+
 export type RegistryEntry<T extends ResourceDisposition = ResourceDisposition> = {
   readonly resource: string;
   readonly disposition: T;
@@ -2102,6 +2427,7 @@ export function pendingColumns(): ReadonlyArray<{ resource: string; column: stri
   );
 }
 
+
 export type CoverageAudit = {
   readonly ok: boolean;
   readonly unregistered: readonly string[];
@@ -2110,13 +2436,15 @@ export type CoverageAudit = {
 
 export function auditResourceCoverage(
   liveResources: readonly string[],
+  registeredResources: readonly string[] = Object.keys(EXPORT_RESOURCE_REGISTRY),
 ): CoverageAudit {
   const live = new Set(liveResources);
-  const registered = new Set(Object.keys(EXPORT_RESOURCE_REGISTRY));
+  const registered = new Set(registeredResources);
   const unregistered = [...live].filter((r) => !registered.has(r)).sort();
   const stale = [...registered].filter((r) => !live.has(r)).sort();
   return { ok: unregistered.length === 0 && stale.length === 0, unregistered, stale };
 }
+
 
 export type ColumnAudit = {
   readonly ok: boolean;
@@ -2200,6 +2528,7 @@ export function auditColumnCoverage(
   }
   return { ok: problems.length === 0, problems };
 }
+
 
 export type EmissionContractAudit = {
   readonly ok: boolean;
@@ -2424,6 +2753,7 @@ export function duplicateFilenameError(audit: FilenameAudit): string {
   );
 }
 
+
 export type EmissionParity = {
   readonly ok: boolean;
   readonly missing: readonly string[];
@@ -2458,6 +2788,7 @@ export function emissionParityError(parity: EmissionParity): string {
   }
   return `Export aborted: ${parts.join("; ")}. No partial export was produced.`;
 }
+
 
 export type CountCoverageAudit = {
   readonly ok: boolean;

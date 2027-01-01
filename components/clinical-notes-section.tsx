@@ -5,12 +5,15 @@ import { buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
+import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import { draftSavedElsewhere } from "@/lib/note-drafts/saved-elsewhere";
 import { formatClinicalDate } from "@/lib/clinical-notes/clinical-date";
 import { authorLabel } from "@/lib/attribution";
@@ -505,20 +508,14 @@ function NoteForm({
     start?.fields.areas ? start.fields.areas.join(", ") : revising ? revising.areas.join(", ") : "",
   );
   const [body, setBody] = useState(start?.fields.body ?? (mode === "revise" && revising ? revising.body : ""));
-  const [bodyInit, setBodyInit] = useState(body);
-  const [bodyKey, setBodyKey] = useState(0);
-  function resetBody(next: string) {
-    setBody(next);
-    setBodyInit(next);
-    setBodyKey((k) => k + 1);
-  }
-  const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? todayISODate());
+  const [startDate] = useState(todayISODate);
+  const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? startDate);
   const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
-    resetBody(mode === "revise" && revising ? revising.body : "");
+    setBody(mode === "revise" && revising ? revising.body : "");
     setAreasText(revising ? revising.areas.join(", ") : "");
-    setOccurredAt(todayISODate());
+    setOccurredAt(startDate);
   }
   const locked = busy || draft.opBusy;
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
@@ -526,7 +523,7 @@ function NoteForm({
   const savedElsewhere = restoredAt && start ? draftSavedElsewhere({ fields: start.fields, savedAt: restoredAt }, sectionNotes, areaEnabled) : null;
   function applyTheirs(t: NoteDraftFields) {
     setYourVersion({ body, areas: areasText, occurredAt });
-    if (t.body !== undefined) resetBody(t.body);
+    if (t.body !== undefined) setBody(t.body);
     if (t.areas !== undefined) setAreasText(t.areas.join(", "));
     if (t.occurred_at !== undefined) setOccurredAt(t.occurred_at);
   }
@@ -544,6 +541,14 @@ function NoteForm({
     setRestoredAt(null);
     draft.change(fields);
   }
+  const formRef = useRef<HTMLFormElement>(null);
+  const startBody = mode === "revise" && revising ? revising.body : "";
+  const startAreas = revising ? revising.areas.join(", ") : "";
+  const typed = body !== startBody || areasText !== startAreas || occurredAt !== startDate;
+  useRegisterVisitSaver(`clinical-note-${draftKey.kind}-${draftKey.target}`, "Consultation and skin/hair notes", formRef, () => {
+    if (!typed && !locked) return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    return Promise.resolve<SaveOutcome>({ status: "held", message: "This note is not saved yet. Save it or cancel it first." });
+  });
   const [state, formAction] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => {
       try {
@@ -554,6 +559,9 @@ function NoteForm({
           return { status: "idle" };
         }
         return { status: "error", code: result.code, message: result.error };
+      } catch (error) {
+        unstable_rethrow(error);
+        return { status: "error", code: "unknown", message: actionFailureMessage(error, "The note did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
       } finally {
         draft.endOp();
         onBusy(false);
@@ -564,6 +572,7 @@ function NoteForm({
 
   return (
     <form
+      ref={formRef}
       action={formAction}
       onSubmit={() => {
         draft.beginOp();
@@ -571,6 +580,7 @@ function NoteForm({
       }}
       className="flex flex-col gap-3 rounded-md border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950"
     >
+      <ChartLeaveGuard dirty={typed && !draftActions} />
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="kind" value={kind} />
       {mode === "revise" && revising && (
@@ -592,9 +602,8 @@ function NoteForm({
         <textarea
           id={bodyId}
           name="body"
-          key={bodyKey}
           readOnly={locked || revised}
-          defaultValue={bodyInit}
+          value={body}
           onChange={(e) => {
             setBody(e.target.value);
             touch({ body: e.target.value });

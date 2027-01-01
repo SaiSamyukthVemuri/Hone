@@ -54,14 +54,13 @@ describe("HON-44 practice metrics money is owner-only at the read", () => {
     expect(fixture.reads.some((r) => /price_cents|services\(/.test(r.columns))).toBe(false);
     expect(JSON.stringify(actions)).not.toMatch(/ValueCents|testPayments|12000/);
   });
-  it("the owner still reads and receives service value and payment counts", async () => {
+  it("the owner's dashboard reads and receives no price, service value or payment count", async () => {
     const metrics = await getPracticeDashboardMetrics(
       "studio-A", "America/Toronto", "week", { viewerIsOwner: true },
     );
-    expect(fixture.reads.some((r) => r.table === "payment_charge_attempts")).toBe(true);
-    expect(metrics.money).not.toBeNull();
-    expect(metrics.money?.bookedValueCents).toBe(12000);
-    expect(metrics.money?.completedValueCents).toBe(12000);
-    expect(metrics.money?.testPayments.charged).toBe(1);
+    expect(metrics.appointments.completed).toBe(1);
+    expect(fixture.reads.some((r) => r.table === "payment_charge_attempts")).toBe(false);
+    expect(fixture.reads.some((r) => /price_cents|services\(/.test(r.columns))).toBe(false);
+    expect(JSON.stringify(metrics)).not.toMatch(/cents|payment|refund|12000/i);
   });
 });

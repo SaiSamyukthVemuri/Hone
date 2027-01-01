@@ -77,7 +77,7 @@ const CONVERTED: readonly string[] = [
   "app/(app)/settings/booking/BookingLinkCard.tsx",
   "app/(app)/settings/consent/ConsentTemplatesEditor.tsx",
   "app/(app)/settings/forms/intake-preview/page.tsx",
-  "app/(app)/settings/services/page.tsx",
+  "app/(app)/settings/services/ServiceFields.tsx",
   "app/(app)/settings/tracking/TrackingProviderSelector.tsx",
   // Slice 3 — session charting, which completes that directory.
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
@@ -371,7 +371,7 @@ const LEGACY_BASELINE: ReadonlyArray<readonly [string, number]> = [
   ["app/(app)/calendar/[id]/page.tsx", 14],
   ["app/(app)/clients/[id]/BookAppointment.tsx", 6],
   ["app/(app)/clients/[id]/intake/page.tsx", 1],
-  ["app/(app)/dashboard/practice-snapshot.tsx", 2],
+  ["app/(app)/dashboard/practice-snapshot.tsx", 0],
   ["app/(app)/records/page.tsx", 0],
   ["components/appointment/postcare-section.tsx", 1],
   ["components/clinical-notes-section.tsx", 3],
@@ -467,25 +467,21 @@ describe("UX-02: SectionLabel adoption at the converted Settings and session-cha
     }
   });
 
-  it("2b. the conversion is complete — 41 sites across the fourteen converted files", () => {
+  it("2b. the conversion is complete — 42 sites across the fourteen converted files", () => {
     // The slice's own claim, asserted rather than described: counting the
     // primitive's usages is what makes the conversion total checkable.
-    // 21 from slice 1 (#746) + 7 from slice 2 + 13 from slice 3 = 41.
+    // 21 from slice 1 (#746) + 7 from slice 2 + 13 from slice 3 = 41, plus the
+    // service editor's "Aftercare email" legend = 42.
     const total = ADOPTED.reduce(
       (sum, file) =>
         sum +
         (readFileSync(path.join(REPO_ROOT, file), "utf8").match(/<SectionLabel[\s>]/g) ?? []).length,
       0,
     );
-    expect(total, "the converted site count moved").toBe(41);
+    expect(total, "the converted site count moved").toBe(42);
   });
 
   it("5. the detector's blind spot is REAL, and is stated here rather than hidden", () => {
-    // THE REGRESSION CONTROL FOR THE RETIRED CLAIM.
-    //
-    // This exact shape is in Settings today (services/page.tsx). It spells the
-    // primitive's typography by hand and the detector does not see it, which is
-    // precisely how the directory-wide "complete" assertion managed to pass.
     expect(
       hasPrimitiveTypography(LAYOUT_DECORATED_LABEL),
       "the control shape must really spell the primitive's typography, or it proves nothing",

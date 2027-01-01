@@ -16,21 +16,41 @@ import type {
 } from "@/lib/types/database";
 import { dbErrorCode, dbFailureCode } from "@/lib/logging/error-class";
 
-export async function getActiveServices(
+const activeServiceFields = {
+  calendar: ["id", "name", "modality", "sort_order", "default_duration_minutes", "price_cents"],
+  readiness: ["active", "name", "modality", "default_duration_minutes"],
+} as const satisfies Record<string, readonly (keyof Service)[]>;
+
+type ServiceProjection = keyof typeof activeServiceFields;
+type ProjectedService<K extends ServiceProjection> = K extends ServiceProjection
+  ? Pick<Service, (typeof activeServiceFields)[K][number]>
+  : never;
+export type ReadinessService = ProjectedService<"readiness">;
+type ServiceRead = ProfileReadOptions | ServiceProjection;
+
+function activeServiceSelect(read: ServiceRead) {
+  return typeof read === "string" ? activeServiceFields[read].join(", ") : serviceSelect(read);
+}
+
+export function getActiveServices<K extends ServiceProjection>(
   studioId: string,
-  o: ProfileReadOptions = {},
-): Promise<Service[]> {
+  projection: K,
+): Promise<ProjectedService<K>[]>;
+export function getActiveServices(studioId: string, options?: ProfileReadOptions): Promise<Service[]>;
+export async function getActiveServices(studioId: string, read: ServiceRead = {}) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("services")
-    .select(serviceSelect(o))
+    .select<string, Service | ProjectedService<ServiceProjection>>(activeServiceSelect(read))
     .eq("studio_id", studioId)
     .eq("active", true)
     .order("sort_order", { ascending: true })
     .order("name");
   if (error) throw new Error(`Failed to load services: ${dbErrorCode(error)}`);
-  const rows = (data ?? []) as unknown as Service[];
-  return o.includePrices === false ? rows.map((r) => ({ ...r, price_cents: null })) : rows;
+  const rows = data ?? [];
+  return typeof read !== "string" && read.includePrices === false
+    ? rows.map((r) => ({ ...r, price_cents: null }))
+    : rows;
 }
 
 export async function servicesHaveCalendarColor(studioId: string): Promise<boolean> {
@@ -63,6 +83,7 @@ export async function getAllServices(studioId: string): Promise<Service[]> {
 
 export async function getAvailabilityDefaults(
   studioId: string,
+  requireComplete = false,
 ): Promise<StudioAvailabilityDefault[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -72,6 +93,7 @@ export async function getAvailabilityDefaults(
     .order("day_of_week");
   if (error)
     throw new Error(`Failed to load weekly defaults: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioAvailabilityDefault[];
 }
 
@@ -79,6 +101,7 @@ export async function getOverridesForRange(
   studioId: string,
   startDate: string,
   endDate: string,
+  requireComplete = false,
 ): Promise<StudioAvailabilityOverride[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -89,10 +112,11 @@ export async function getOverridesForRange(
     .lte("effective_date", endDate)
     .order("effective_date");
   if (error) throw new Error(`Failed to load overrides: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioAvailabilityOverride[];
 }
 
-export async function getBlockouts(studioId: string): Promise<StudioBlockout[]> {
+export async function getBlockouts(studioId: string, requireComplete = false): Promise<StudioBlockout[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("studio_blockouts")
@@ -100,6 +124,7 @@ export async function getBlockouts(studioId: string): Promise<StudioBlockout[]> 
     .eq("studio_id", studioId)
     .order("starts_on");
   if (error) throw new Error(`Failed to load blockouts: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioBlockout[];
 }
 
@@ -167,7 +192,12 @@ export async function getRecurringBreakOccurrencesForRange(
   }));
 }
 
-export type AppointmentWithPractitionerColor = Appointment & {
+const RANGE_APPOINTMENT_COLUMNS = [
+  "id", "starts_at", "ends_at", "duration_minutes", "status", "practitioner_id", "updated_at",
+] as const;
+type RangeAppointment = Pick<Appointment, (typeof RANGE_APPOINTMENT_COLUMNS)[number]>;
+
+export type AppointmentWithPractitionerColor = RangeAppointment & {
   practitioner: { id: string; color: string; display_name?: string | null } | null;
   client: { id: string; name: string } | null;
   service: {
@@ -178,14 +208,17 @@ export type AppointmentWithPractitionerColor = Appointment & {
   } | null;
 };
 
+type AppointmentRangeOptions = { endsAfterIso?: string };
+
 export async function getAppointmentsForRange(
   studioId: string,
   startIso: string,
   endIso: string,
+  options?: AppointmentRangeOptions,
 ): Promise<AppointmentWithPractitionerColor[]> {
   const supabase = await createClient();
   const baseFor = (withPreferred: boolean) =>
-    `*, practitioner:practitioners!appointments_practitioner_same_studio_fk(id, color, display_name), client:clients(id, ${preferredNameColumn(withPreferred)}name), `;
+    `${RANGE_APPOINTMENT_COLUMNS.join(", ")}, practitioner:practitioners!appointments_practitioner_same_studio_fk(id, color, display_name), client:clients(id, ${preferredNameColumn(withPreferred)}name), `;
   let includePreferred = true;
   const runSelect = (serviceEmbed: string, afterId: string | null) => {
     let query = supabase
@@ -194,6 +227,7 @@ export async function getAppointmentsForRange(
       .eq("studio_id", studioId)
       .gte("starts_at", startIso)
       .lt("starts_at", endIso);
+    if (options?.endsAfterIso !== undefined) query = query.gt("ends_at", options.endsAfterIso);
     if (afterId !== null) query = query.gt("id", afterId);
     return query.order("id").range(0, 999);
   };
@@ -228,7 +262,7 @@ export async function getAppointmentsForRange(
     if (firstPage && expected !== null && rows.length >= expected) break;
   }
 
-  type Raw = Appointment & {
+  type Raw = RangeAppointment & {
     practitioner:
       | { id: string; color: string; display_name?: string | null }
       | { id: string; color: string; display_name?: string | null }[]

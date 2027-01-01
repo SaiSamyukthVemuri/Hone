@@ -6,17 +6,25 @@ const COLLECTED: readonly StatementKind[] = ["collected_card_session", "collecte
 
 export type MethodShare = { kind: StatementKind; label: string; cents: number };
 
-export function methodBreakdown(doc: Pick<StatementDocument, "visits" | "feeItems" | "totals">): MethodShare[] | null {
+function collectionMethod(kind: StatementKind, basis: "paid" | "gross"): StatementKind {
+  if (basis === "gross" && kind === "refunded_card_session") return "collected_card_session";
+  if (basis === "gross" && kind === "refunded_card_fee") return "collected_card_fee";
+  return kind;
+}
+
+export function methodBreakdown(doc: Pick<StatementDocument, "visits" | "feeItems" | "totals">, basis: "paid" | "gross" = "paid"): MethodShare[] | null {
   const byKind = new Map<StatementKind, number>();
   for (const row of [...doc.visits, ...doc.feeItems]) {
     for (const l of row.lines) {
-      if (!COLLECTED.includes(l.kind) || l.cents === null) continue;
-      byKind.set(l.kind, (byKind.get(l.kind) ?? 0) + l.cents);
+      const kind = collectionMethod(l.kind, basis);
+      if (!COLLECTED.includes(kind) || l.cents === null) continue;
+      byKind.set(kind, (byKind.get(kind) ?? 0) + l.cents);
     }
   }
   const shares = COLLECTED.filter((k) => (byKind.get(k) ?? 0) > 0).map((k) => ({ kind: k, label: STATEMENT_METHOD_LABELS[k as keyof typeof STATEMENT_METHOD_LABELS], cents: byKind.get(k) as number }));
   const sum = shares.reduce((n, s) => n + s.cents, 0);
-  return shares.length > 0 && sum === doc.totals.paidCents ? shares : null;
+  const total = basis === "gross" ? doc.totals.originalPaidCents : doc.totals.paidCents;
+  return shares.length > 0 && sum === total ? shares : null;
 }
 
 export function bucketMethodBreakdown(bucket: Pick<StatementBucket, "kinds" | "collectedCents">): MethodShare[] | null {

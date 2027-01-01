@@ -75,7 +75,7 @@ describe("sibling helpers unaffected", () => {
 });
 describe("PR #185 boundaries", () => {
   it("localTimeString routes through the normalization helper in source", () => {
-    expect(TZ_SOURCE).toMatch(/return normalizeHour24\(f\.format\(d\)\);/);
+    expect(TZ_SOURCE).toMatch(/return normalizeHour24\(timeFormatterFor\(zone\)\.format\(at\)\);/);
   });
   it("utcInstantFromLocal is untouched (still the PR #184 two-pass shape)", () => {
     expect(TZ_SOURCE).toMatch(

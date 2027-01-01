@@ -212,7 +212,7 @@ describe("the adjustment reason appears only once the total differs", () => {
     expect(inputTag(html, "adjustment_reason")).toBeNull();
     expect(html).not.toMatch(/Reason for adjustment/);
     // ...and the Prepare button is still there to press.
-    expect(html).toMatch(/Checkout with Stripe/);
+    expect(html).toMatch(/Review card charge/);
   });
 
   it("is absent for a zero reference-equal prefill of any size", () => {
@@ -241,7 +241,7 @@ describe("a non-owner is offered the ordinary checkout", () => {
 
 describe("Stripe checkout on the session form", () => {
   it("names Stripe on the payment button", () => {
-    expect(render()).toMatch(/Checkout with Stripe/);
+    expect(render()).toMatch(/Review card charge/);
   });
 
 });
@@ -360,6 +360,6 @@ describe("the charge step shows what is booked and what will be charged", () => 
   });
 
   it("does not render the confirm control before Run charge is pressed", () => {
-    expect(renderReady()).not.toMatch(/Confirm Stripe charge/);
+    expect(renderReady()).not.toMatch(/Confirm card charge/);
   });
 });

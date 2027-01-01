@@ -112,10 +112,11 @@ export function fakeResendLedgerPath(
 ): string | null {
   const raw = env.HONE_E2E_FAKE_RESEND_LEDGER;
   if (!raw || !isE2eFakeResendEnabled(env)) return null;
+  // Security: Reject traversal before resolve normalizes it, even when the checkout lives under TMPDIR.
+  if (!path.isAbsolute(raw) || raw.split(path.sep).includes("..")) return null;
   const resolved = path.resolve(raw);
   const roots = [os.tmpdir(), "/tmp", "/var/tmp"].map((r) => path.resolve(r) + path.sep);
   if (!roots.some((root) => resolved.startsWith(root)) || !resolved.endsWith(".jsonl")) return null;
-  if (resolved.split(path.sep).includes("..")) return null;
   return resolved;
 }
 
@@ -142,7 +143,7 @@ export type MinimalEmailTransport = {
       text: string;
       replyTo?: string;
       attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
-    }) => Promise<{
+    }, options?: { idempotencyKey: string }) => Promise<{
       data?: { id?: string } | null;
       error: { message: string; name?: string; statusCode?: number } | null;
     }>;
@@ -182,7 +183,14 @@ export function createFakeResendTransport(): MinimalEmailTransport {
           ? { hrefs: extractLedgerHrefs(html, text).filter((link) =>
               /^http:\/\/localhost:\d+\/portal\/verify\/[A-Za-z0-9_-]{43}$/.test(link)) }
           : {};
-        recordFakeResendSend({ t: new Date().toISOString(), pid: process.pid, mode, to: ledgerRecipients(to), subject, ...recoveryMail, ...bodies });
+        const signupMail = mode === "success" && typeof to === "string" && isHarnessRecipient(to)
+          && to === process.env.HONE_E2E_PORTAL_SIGNUP_MAILBOX && fakeResendLedgerPath()
+          ? { hrefs: extractLedgerHrefs(html, text).filter((link) =>
+              /^http:\/\/localhost:\d+\/portal\/signup\/[A-Za-z0-9_-]{43}$/.test(link)) }
+          : {};
+        recordFakeResendSend({
+          t: new Date().toISOString(), pid: process.pid, mode, to: ledgerRecipients(to), subject, ...recoveryMail, ...signupMail, ...bodies,
+        });
         if (mode === "hold") {
           await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
           return { data: { id: FAKE_MESSAGE_ID }, error: null };

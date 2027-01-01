@@ -1,9 +1,11 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
-import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders,  } from "./lib/security/headers";
+import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders } from "./lib/security/headers";
+import { botCheckSiteKey } from "./lib/auth/bot-check";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
 import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
+import { withActionQueuePatch } from "./lib/next/action-queue-patch.cjs";
 
 // PR #142. Token route privacy header prefixes. Listed once here
 // because two header blocks in next.config.ts reference the same
@@ -42,11 +44,24 @@ const SECURITY_ENV =
 const GLOBAL_SECURITY_HEADERS = buildGlobalSecurityHeaders({
   env: SECURITY_ENV,
   supabaseUrl: SUPABASE_URL,
+  botCheck: botCheckSiteKey(process.env) !== null,
 });
 
 const TOKEN_ROUTE_PRIVACY_HEADERS = buildTokenRoutePrivacyHeaders();
 
+// Constraint: Both sites deploy to Vercel's production target. Only the fixed label goes into browser code.
+function sentryEnvironment() {
+  if (process.env.VERCEL_ENV !== "production") return "";
+  if (process.env.VERCEL_PROJECT_ID === "prj_9hobrfstLFazRbAr1sGHsfiJLlZl") return "kappa";
+  if (process.env.VERCEL_PROJECT_ID === "prj_pJUjs6ImP01FBPqrZyiJRpbpJ2mk") return "vercel-production";
+  return "";
+}
+
 const nextConfig: NextConfig = {
+  env: { HONE_SENTRY_ENVIRONMENT: sentryEnvironment() },
+  // Constraint: the build type-checks only what the app is built from; the whole tree, tests
+  // included, is type-checked by `npm run typecheck` (tests/ci/build-typecheck-scope.test.ts).
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // PAY-RECEIPT-PDF: the receipt PDF is drawn with four bundled, licensed
   // DejaVu faces read from disk at render time (lib/billing/receipt-fonts.ts).
   // Next.js traces server dependencies statically and CANNOT see a
@@ -77,6 +92,9 @@ const nextConfig: NextConfig = {
   // methods and headers. A rewrite to an external origin proxies every browser
   // header, including the page URL as Referer and the Supabase auth Cookie.
   skipTrailingSlashRedirect: true,
+  // Next 15.5 can drop a button press made while a page change is loading.
+  // This applies Next 16's fix to the browser build. See lib/next.
+  webpack: withActionQueuePatch,
   async headers() {
     return [
       // Global block. Order: this MUST come first so the token-route

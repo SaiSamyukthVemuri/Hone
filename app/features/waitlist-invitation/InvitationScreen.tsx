@@ -13,6 +13,7 @@ import type {
   UnprovenProofStage,
 } from "@/lib/waitlist/invitation-offer";
 import { CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { DECLINE_CONFIRMATION, WITHDRAWAL_CONFIRMATION } from "@/lib/waitlist/decline-copy";
 import type { NoTimesWorkAnswers } from "@/lib/waitlist/decline-responses";
 import { NoTimesWorkForm } from "./NoTimesWorkForm";
@@ -120,6 +121,7 @@ const PROOF_NOTICE_COPY: Record<ProofNotice, string> = {
 };
 
 const BOOKING_REFUSAL_COPY: Record<BookingRefusal, string> = {
+  card_required: "Your invitation hasn’t been used. Save or replace your card in the client portal, then try again. If you don’t have portal access, contact the studio.",
   slot_taken: "That time was just taken. Please pick another time.",
   not_permitted: "Your invitation doesn't cover that time. Please choose one of the times shown.",
   unavailable: "We couldn't complete that booking. Please try again in a moment.",
@@ -345,6 +347,8 @@ function OfferView({
   pending: boolean;
 }) {
   const [note, setNote] = useState("");
+  const earlyNote = useEarlyAnswer<HTMLTextAreaElement>((box) => setNote(box.value));
+  const earlyPhone = useEarlyAnswer<HTMLInputElement>((box) => onTypedPhoneChange?.(box.value));
   const empty = days.length === 0;
   return (
     <div className="flex flex-col gap-6">
@@ -447,6 +451,7 @@ function OfferView({
             The studio needs a number to confirm this appointment.
           </p>
           <input
+            ref={earlyPhone}
             id="invitation-phone"
             name="phone"
             type="tel"
@@ -495,6 +500,7 @@ function OfferView({
               or personal details. You keep your original join date.
             </p>
             <textarea
+              ref={earlyNote}
               id="times-dont-work-note"
               name="note"
               maxLength={500}

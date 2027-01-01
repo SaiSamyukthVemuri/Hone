@@ -156,4 +156,18 @@ describe("middleware session check", () => {
 
     expect(new URL(res.location!).pathname).toBe("/login");
   });
+
+  it.each(["consent", "intake", "receipt"])("lets the %s document handler enforce the separate Portal session", async (kind) => {
+    const res = await go(`/portal/documents/${kind}/00000000-0000-4000-8000-000000000001`, "");
+    expect(res.status).toBe(200);
+    expect(res.location).toBeNull();
+    expect(requested).not.toContain("/rest/v1/practitioners");
+  });
+
+  it("keeps other nested routes in the staff authentication realm", async () => {
+    for (const path of ["/portal/documents/manage", "/portal/documents/consent/internal/export"]) {
+      const res = await go(path, "");
+      expect(new URL(res.location!).pathname).toBe("/login");
+    }
+  });
 });

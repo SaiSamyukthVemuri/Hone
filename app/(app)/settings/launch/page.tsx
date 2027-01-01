@@ -15,7 +15,10 @@ import {
   StatusPill,
   type StatusTone,
 } from "@/components/ui/status-pill";
+import { buttonClasses } from "@/components/ui/button";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
+import { bookingCardCollection, bookingCardCopy, bookingCardPolicyCopy } from "@/lib/payments/payment-status-presenter";
 
 type Status =
   | "ready"
@@ -68,6 +71,7 @@ export default async function LaunchChecklistPage() {
     return status === "needs_setup" ? "manual" : status;
   };
 
+  const bookingCardMessage = bookingCardPolicyCopy(studio) ?? bookingCardCopy(bookingCardCollection());
   const hasAftercare = studioHasAftercare(studio);
   const hasBothPolicies = studioHasBothPolicies(studio);
   const hasFeedToken = nonEmpty(practitioner.calendar_feed_token_hash);
@@ -217,8 +221,7 @@ export default async function LaunchChecklistPage() {
     {
       title: "Card-on-file",
       status: "manual",
-      detail:
-        "Clients save a card in the client portal after signing the card authorization; readiness and live/test status are shown on the Payments page. Booking-time card collection is off: clients can still book without entering a card.",
+      detail: `Clients can save a card in the client portal after signing the card authorization. The Payments page shows whether this is ready. ${bookingCardMessage}`,
       cta: { label: "Open Payments", href: "/settings/payments" },
     },
     {
@@ -242,14 +245,14 @@ export default async function LaunchChecklistPage() {
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
           Walk this once before sending your first real client through
           Hone. Each item is a single plain-English requirement with a
-          direct link. Booking still works regardless of these statuses.
+          direct link.
         </p>
-        <p className="text-xs text-neutral-500">
-          <span className="font-medium text-emerald-700 dark:text-emerald-300">
+        <p className="text-lg font-medium tracking-tight tabular-nums">
+          <span className="font-medium text-success-fg">
             {readyCount} ready
           </span>
           {" · "}
-          <span className="font-medium text-amber-800 dark:text-amber-200">
+          <span className="font-medium text-warning-fg">
             {needsSetupCount} still to do
           </span>
         </p>
@@ -257,8 +260,8 @@ export default async function LaunchChecklistPage() {
 
       <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950/30">
         <p className="font-medium text-amber-900 dark:text-amber-100">
-          Payment status is shown on the Payments page. Booking-time card
-          collection is off; nothing on this checklist charges anyone.
+          Payment status is shown on the Payments page. {bookingCardMessage}{" "}
+          Nothing on this checklist charges anyone.
         </p>
         <p className="mt-1 text-amber-900/80 dark:text-amber-100/80">
           Some items below are manual reminders. Use this as an onboarding
@@ -281,7 +284,7 @@ function isExternalHref(href: string): boolean {
 
 function ChecklistRow({ row }: { row: Row }) {
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+    <li className="flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <StatusBox status={row.status} />
         <div className="flex flex-col gap-1 min-w-0">
@@ -303,7 +306,7 @@ function ChecklistRow({ row }: { row: Row }) {
               href={row.cta.href}
               target={isExternalHref(row.cta.href) ? "_blank" : undefined}
               rel={isExternalHref(row.cta.href) ? "noreferrer" : undefined}
-              className="whitespace-nowrap rounded-md border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 dark:border-white dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+              className={buttonClasses({ variant: row.status === "needs_setup" ? "primary" : "secondary", className: "whitespace-nowrap" })}
             >
               {row.cta.label}
               {isExternalHref(row.cta.href) ? " ↗" : ""}
@@ -322,7 +325,7 @@ function ChecklistRow({ row }: { row: Row }) {
                   ? "noreferrer"
                   : undefined
               }
-              className="whitespace-nowrap rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className={buttonClasses({ className: "whitespace-nowrap" })}
             >
               {row.secondaryCta.label}
             </Link>
@@ -347,7 +350,7 @@ function StatusBox({ status }: { status: Status }) {
             : "border-neutral-300 bg-white text-neutral-400 dark:border-neutral-700 dark:bg-neutral-950"
       }`}
     >
-      {isDone ? "✓" : ""}
+      {isDone ? <SuccessCheck size="sm" still /> : null}
     </span>
   );
 }

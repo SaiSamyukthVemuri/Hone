@@ -21,7 +21,7 @@ export function isCurrentSection(
   return path.startsWith(`${target}/`);
 }
 
-const NAV_LINK_BASE = "rounded-md px-3 py-2";
+const NAV_LINK_BASE = "inline-flex min-h-11 items-center pointer-fine:min-h-0 rounded-md px-3 py-2";
 
 export const NAV_LINK_CURRENT = `bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100 ${NAV_ROW_FOCUS}`;
 const NAV_LINK_IDLE = NAV_ROW_FEEDBACK;

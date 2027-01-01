@@ -4,8 +4,15 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isValidProbeOptionKey } from "@/lib/probes";
+import {
+  DISCARD_PREVIOUS_LIMIT,
+  previousBatchOffers,
+  type OpenDisinfectantBatch,
+} from "@/lib/record-keeping/disinfectant-batch-line";
 
-export type RecordActionResult = { ok: true } | { ok: false; error: string };
+export type RecordActionResult =
+  | { ok: true; warning?: string }
+  | { ok: false; error: string };
 
 const GENERIC_ERROR = "Couldn't save this record. Please try again.";
 
@@ -145,8 +152,58 @@ export async function addDisinfectantRecordAction(
       created_by_practitioner_id: practitionerId,
     });
   if (error) return { ok: false, error: GENERIC_ERROR };
+  const discardIds = Array.from(
+    new Set(formData.getAll("discard_previous_id").map((v) => str(v, 60)).filter(Boolean)),
+  ).slice(0, DISCARD_PREVIOUS_LIMIT);
+  const warning =
+    discardIds.length > 0
+      ? await discardPreviousDisinfectantBatches(supabase, studioId, discardIds, {
+          disinfectant_name: name,
+          concentration: str(formData.get("concentration"), 100),
+          date_prepared: datePrepared,
+        })
+      : undefined;
   revalidatePath("/records");
-  return { ok: true };
+  return warning ? { ok: true, warning } : { ok: true };
+}
+
+const DISCARD_PREVIOUS_WARNING =
+  "The new batch was saved, but the earlier batch was not marked discarded. Open it from the logbook to mark it.";
+const DISCARD_PREVIOUS_PARTIAL_WARNING =
+  "The new batch was saved, but only some of the earlier batches were marked discarded. Check the others in the logbook.";
+
+// Constraint: session client only, so the 0086 audit trigger records the signed-in member as who discarded it.
+async function discardPreviousDisinfectantBatches(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  studioId: string,
+  ids: string[],
+  next: { disinfectant_name: string; concentration: string; date_prepared: string },
+): Promise<string | undefined> {
+  const { data: candidates, error: lookupError } = await supabase
+    .from("record_keeping_disinfectants")
+    .select("id, disinfectant_name, concentration, date_prepared, date_discarded")
+    .eq("studio_id", studioId)
+    .in("id", ids)
+    .is("date_discarded", null);
+  if (lookupError) return DISCARD_PREVIOUS_WARNING;
+  const eligible = previousBatchOffers((candidates ?? []) as OpenDisinfectantBatch[], next);
+  if (eligible.length !== ids.length) return DISCARD_PREVIOUS_WARNING;
+  let marked = 0;
+  for (const batch of eligible) {
+    let write = supabase
+      .from("record_keeping_disinfectants")
+      .update({ date_discarded: next.date_prepared })
+      .eq("studio_id", studioId)
+      .eq("id", batch.id)
+      .is("date_discarded", null)
+      .eq("disinfectant_name", batch.disinfectant_name)
+      .eq("date_prepared", batch.date_prepared);
+    write = batch.concentration == null ? write.is("concentration", null) : write.eq("concentration", batch.concentration);
+    const { data: updated, error } = await write.select("id");
+    if (!error && updated?.length === 1) marked += 1;
+  }
+  if (marked === eligible.length) return undefined;
+  return marked === 0 ? DISCARD_PREVIOUS_WARNING : DISCARD_PREVIOUS_PARTIAL_WARNING;
 }
 
 export async function addExposureIncidentRecordAction(
@@ -348,6 +405,41 @@ export async function updateExposureIncidentRecordAction(
     .eq("id", recordId)
     .eq("studio_id", studioId);
   if (error) return { ok: false, error: GENERIC_ERROR };
+  revalidatePath("/records");
+  return { ok: true };
+}
+
+const ITEM_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function setSterileItemUsedUpAction(
+  itemId: string,
+  usedUp: boolean,
+): Promise<RecordActionResult> {
+  if (typeof itemId !== "string" || !ITEM_ID_RE.test(itemId) || typeof usedUp !== "boolean") {
+    return { ok: false, error: GENERIC_ERROR };
+  }
+  let studioId: string;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (practitioner.active === false) return { ok: false, error: GENERIC_ERROR };
+    studioId = studio.id;
+  } catch {
+    return { ok: false, error: GENERIC_ERROR };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_sterile_item_used_up", {
+    p_studio_id: studioId,
+    p_item_id: itemId,
+    p_used_up: usedUp,
+  });
+  if (error) return { ok: false, error: GENERIC_ERROR };
+  const result = (Array.isArray(data) ? data[0] : data)?.result as string | undefined;
+  if (result === "not_found" || result === "not_member") {
+    return { ok: false, error: "That record isn't in your studio's records." };
+  }
+  if (result !== "marked" && result !== "undone" && result !== "unchanged") {
+    return { ok: false, error: GENERIC_ERROR };
+  }
   revalidatePath("/records");
   return { ok: true };
 }

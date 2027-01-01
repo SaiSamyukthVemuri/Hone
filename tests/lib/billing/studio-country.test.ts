@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  COUNTRY_BLOCK_MESSAGES,
   COUNTRY_OPTIONS,
   COUNTRY_REFUSALS,
   OWNER_COUNTRY_RESULTS,
+  countryBlock,
   describeJurisdiction,
   jurisdictionFor,
   parseCountry,
@@ -12,7 +12,7 @@ import {
   parseStudioCountryView,
 } from "@/lib/billing/studio-country";
 
-const migration = readFileSync("supabase/migrations/0500_owner_studio_country_currency.sql", "utf8");
+const migration = readFileSync("supabase/migrations/0746_owner_studio_country_currency.sql", "utf8");
 
 describe("studio country and currency", () => {
   it("offers exactly Canada in CAD and the United States in USD, and the currency always follows the country", () => {
@@ -59,20 +59,34 @@ describe("studio country and currency", () => {
     const support = Object.entries(COUNTRY_REFUSALS).filter(([, r]) => r.support).map(([k]) => k).sort();
     expect(support).toEqual([
       "refused_account_mismatch",
+      "refused_books_history",
       "refused_currency_history",
       "refused_needs_review",
       "refused_payment_account",
       "refused_payment_history",
+      "refused_platform_fee_on",
     ]);
     expect(COUNTRY_REFUSALS.refused_tax_collection_on.fix).toBe("taxes");
     expect(COUNTRY_REFUSALS.refused_account_unobserved.fix).toBe("payment_setup");
-    expect(COUNTRY_REFUSALS.refused_currency_history.message("Canada")).toContain("can't be set to Canada");
+    expect(COUNTRY_REFUSALS.refused_currency_history.message("CA")).toContain("not in Canadian dollars, so your studio can't be set to Canada")
+    expect(COUNTRY_REFUSALS.refused_currency_history.message("US")).toContain("not in US dollars, so your studio can't be set to United States");
+  });
+
+  it("the locked page and the refused save say the same thing, for every block the database can return", () => {
+    const body = migration.slice(migration.indexOf("create function public.studio_payment_trace("), migration.indexOf("create function public.get_studio_payment_country_display("));
+    const blocks = new Set([...body.matchAll(/(?:return|then|select) '([a-z_]+)'/g)].map((m) => m[1]!));
+    expect([...blocks].sort()).toEqual(["books_history", "payment_account", "payment_history", "platform_fee_on", "tax_collection_on", "unlisted_money_table"]);
+    for (const b of blocks) {
+      const view = parseStudioCountryView({ payment_country: "CA", payment_currency: "cad", has_prices: false, change_blocked: b });
+      const text = countryBlock(view!.blocked!).text;
+      expect(Object.values(COUNTRY_REFUSALS).map((r) => r.message("CA"))).toContain(text);
+    }
+    expect(countryBlock("tax_collection_on").fix).toBe("taxes");
   });
 
   it("writes UI copy without em dashes, ids or internal result names", () => {
     const copy = [
-      ...Object.values(COUNTRY_REFUSALS).map((r) => r.message("Canada")),
-      ...Object.values(COUNTRY_BLOCK_MESSAGES),
+      ...Object.values(COUNTRY_REFUSALS).map((r) => r.message("CA")),
     ];
     for (const text of copy) {
       expect(text).not.toMatch(/[—–]/);

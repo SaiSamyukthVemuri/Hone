@@ -20,8 +20,19 @@ describe("Needs Attention panel interaction contract", () => {
     expect(SRC).not.toMatch(/href=\{`#/);
   });
 
-  it("expanding never scrolls or moves focus programmatically", () => {
-    expect(SRC).not.toMatch(/scrollIntoView|scrollTo\(|\.focus\(|window\.location|router\.(push|replace|back|prefetch)/);
+  it("expanding never scrolls or moves focus programmatically; collapsing keeps the pressed button in view", () => {
+    expect(SRC).not.toMatch(/scrollTo\(|\.focus\(|window\.location|router\.(push|replace|back|prefetch)/);
+    // The button stands under a long list on a phone. Without this, "Show less" would leave the reader far below the list.
+    expect(SRC.match(/scrollIntoView/g)).toHaveLength(1);
+    expect(SRC).toMatch(/if \(expanded\) requestAnimationFrame\(\(\) => toggle\.scrollIntoView\(\{ block: "center" \}\)\);/);
+  });
+  it("one press shows the rest at every size, and what could not be checked stands outside it", () => {
+    expect(SRC).not.toMatch(/lg:hidden/);
+    expect(SRC.match(/data-testid="needs-attention-toggle"/g)).toHaveLength(1);
+    const body = SRC.slice(SRC.lastIndexOf("  return (\n"));
+    const always = body.slice(0, body.indexOf('data-testid="needs-attention-toggle"'));
+    for (const note of ["{unavailableNote}", "{errorNote}", "{dismissalsNote}", "<StudioCard"]) expect(always, note).toContain(note);
+    expect(body.slice(body.indexOf("{expanded && hasNotes && ("))).toMatch(/\{windowNote\}\s*\{unpaidNote\}\s*\{dismissedView\}/);
   });
 
   it("opening an item is navigation only; the only writes are the owner's Dismiss and Restore of a reminder", () => {
@@ -31,6 +42,6 @@ describe("Needs Attention panel interaction contract", () => {
   });
 
   it("starts compact", () => {
-    expect(NEEDS_ATTENTION_COMPACT_COUNT).toBe(6);
+    expect(NEEDS_ATTENTION_COMPACT_COUNT).toBe(4);
   });
 });

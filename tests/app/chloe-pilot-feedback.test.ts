@@ -97,7 +97,7 @@ describe("3. charting: obvious finish, no new write path", () => {
     ]) {
       expect(SESSION_PAGE).toContain(step);
     }
-    expect(SESSION_PAGE).toMatch(/Done, back to client/);
+    expect(SESSION_PAGE).toMatch(/<FinishChartButton finish=\{chartFinish\} view="classic" \/>/);
   });
 
   it("finish actions navigate to existing routes; no new session write/submit path", () => {
@@ -110,9 +110,8 @@ describe("3. charting: obvious finish, no new write path", () => {
     );
     // Charting PR 1: "Done charting" is now the non-blocking aftercare guard,
     // which navigates to the sessions tab (doneHref) — still no session write.
-    expect(finish).toMatch(/<DoneChartingButton/);
-    expect(finish).toMatch(/doneHref=\{`\/clients\/\$\{id\}\?tab=sessions`\}/);
-    expect(finish).toMatch(/label="Done, back to client"/);
+    expect(finish).toMatch(/<FinishChartButton/);
+    expect(SESSION_PAGE).toMatch(/doneHref: `\/clients\/\$\{id\}\?tab=sessions`/);
     // The "Review appointment & billing" hop is GONE: the completion and
     // postcare controls it pointed at are now in this very section.
     expect(finish).not.toMatch(/Review appointment/);
@@ -161,28 +160,25 @@ describe("5. dashboard: worklist first", () => {
     // Part 2B: the four To-do sub-sections became one list.
     const attention = DASH.indexOf("<NeedsAttentionSection");
     const booking = DASH.indexOf("<BookingSetupCard");
-    const birthdays = DASH.indexOf("<BirthdaysThisMonth");
+    // Owner, 24 Dec 2026: birthdays stand in one row between the greeting and Today.
+    const birthdays = DASH.indexOf("<BirthdaysPlace");
     expect(today).toBeGreaterThan(-1);
-    for (const later of [snapshot, attention, booking, birthdays]) {
+    for (const later of [snapshot, attention, booking]) {
       expect(later).toBeGreaterThan(today);
     }
+    expect(birthdays).toBeGreaterThan(DASH.indexOf("<DashboardGreeting"));
+    expect(birthdays).toBeLessThan(today);
   });
 
   it("completed setup renders NOTHING; incomplete keeps the card", () => {
-    // SUPERSEDED INTENTIONALLY (Chloe D3, this PR). PR #238 collapsed completed
-    // setup into a quiet "Setup complete. Getting started checklist →" footer.
-    // Chloe's newer report is that the Dashboard tells her setup is complete
-    // AND still offers her the checklist — the footer IS that contradiction, so
-    // the completed state now renders nothing at all. The derivation itself is
-    // unchanged; only what a completed studio SEES changed.
-    expect(DASH).toMatch(/const setupComplete = isGettingStartedComplete\(gettingStarted\);/);
+    expect(DASH).toContain("const steps = signals?.nextStepSignalsAvailable ? buildGettingStarted(signals) : null;");
+    expect(DASH).toContain("const stepsLeft = steps && !isGettingStartedComplete(steps);");
+    expect(DASH).toMatch(/if \(!bookingNeedsWords && !stepsLeft\) return null;/);
     expect(readFileSync(join(process.cwd(), "lib/onboarding/getting-started.ts"), "utf8")).toMatch(
       /return checklist\.autoTotal > 0 && checklist\.autoDone === checklist\.autoTotal;/,
     );
-    // Onboarding v2 (migration 0140) supersedes this when its per-studio flag
-    // is on, so the legacy card stays gated behind !onboardingV2On. On the
-    // default OFF path an INCOMPLETE studio still gets its card, unchanged.
-    expect(DASH).toMatch(/\{isOwner && !onboardingV2On && !setupComplete && \(/);
+    expect(DASH).toMatch(/\{stepsLeft && \(/);
+    expect(DASH).toMatch(/\{isOwner && \(\s*<Suspense fallback=\{null\}>\s*<SetupReminders/);
     // ...and a COMPLETE one gets no footer, no card, no congratulation.
     // Comment-stripped: the page explains WHY the footer went away, and that
     // explanation quotes the retired copy. A whole-file grep would be satisfied
@@ -191,7 +187,7 @@ describe("5. dashboard: worklist first", () => {
       .filter((l) => !/^\s*\/\//.test(l))
       .join("\n")
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-    expect(code).not.toMatch(/\{!onboardingV2On && setupComplete && \(/);
+    expect(code).not.toMatch(/\{!stepsLeft && \(/);
     expect(code).not.toMatch(/Setup complete\./);
     // Exactly one route link survives — the incomplete card's. The route stays
     // reachable regardless: AccountMenu and MobileMenu both link it (pinned in
@@ -205,7 +201,7 @@ describe("5. dashboard: worklist first", () => {
   it("the legacy incomplete card sits below Today; the onboarding-v2 surface sits above it", () => {
     const today = DASH.indexOf("{dayHeading(selectedDayLocal, todayLocal)}");
     // Legacy (flag-off) getting-started card is unchanged: still below Today.
-    const card = DASH.indexOf("{isOwner && !onboardingV2On && !setupComplete && (");
+    const card = DASH.indexOf("<SetupReminders");
     expect(card).toBeGreaterThan(today);
     // The onboarding-v2 pinned surface is above the fold (above Today).
     const v2 = DASH.indexOf("{onboarding && (");
@@ -230,7 +226,7 @@ describe("safety", () => {
     const spec = read("e2e/mobile-ux.spec.ts");
     expect(spec).toMatch(/fontSize/);
     expect(spec).toMatch(/getByRole\("tablist", \{ name: "Client profile sections" \}\)/);
-    expect(spec).toMatch(/Done, back to client/);
+    expect(spec).toMatch(/Finish chart/);
     const core = read("e2e/core-memory-loop.spec.ts");
     expect(core).toMatch(/Procedure records|procedure record for one client/);
   });

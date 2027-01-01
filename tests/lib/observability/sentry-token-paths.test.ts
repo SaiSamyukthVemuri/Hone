@@ -29,6 +29,7 @@ import {
 // One per route family so a failure names the family that leaked.
 const CANARY: Record<string, string> = {
   "/portal/verify": "CANARYPORTALq7Wm2xR8vLbT4nZpK6sJdH3gYcF9eA",
+  "/portal/signup": "CANARYSIGNUP7pXr3kWm9vQd2bTn6hLz4sJg8cFyVe",
   "/cancel": "CANARYCANCEL5tGvB1nMxQ7wZrY2kLpD8fJsH4cVeR",
   "/reschedule": "CANARYRESCHED3hNbV6yTgC9mXwQ2dLpF7kJrZ8sYe",
   "/manage": "CANARYMANAGE8jKdP4vNbG2xTwR7mLqY5hZcF1sVeB",

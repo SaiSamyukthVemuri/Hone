@@ -6,7 +6,7 @@ type LockEntry = { version?: string; optionalDependencies?: Record<string, strin
 const LOCK: { packages: Record<string, LockEntry> } = JSON.parse(
   readFileSync(path.join(ROOT, "package-lock.json"), "utf8"),
 );
-const NEXT_FLOOR_BY_MAJOR: Record<number, string> = { 15: "15.5.29", 16: "16.4.5" };
+const NEXT_FLOOR_BY_MAJOR: Record<number, string> = { 15: "15.5.31", 16: "16.5.2" };
 const SHARP_FLOOR = "0.35.5";
 const LIBVIPS_FLOOR = "1.3.4";
 function parse(version: string): [number, number, number] {

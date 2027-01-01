@@ -1,15 +1,20 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
-import type { ClientPortalMessage } from "@/lib/types/database";
+import { openIntakeForInlineView } from "@/lib/intake/queries";
+import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
+import type { Client, ClientPortalMessage, Studio } from "@/lib/types/database";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { generateCancellationToken } from "@/lib/booking/tokens";
+import { todayInTz } from "@/lib/booking/tz";
+import { dueTodayLine } from "@/lib/booking/visit-display";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
 import { isFreeConsultWaitlistOnlyReschedule } from "@/lib/booking/free-consult-reschedule-policy";
 import { isConsultationService } from "@/lib/booking/consultation";
 import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { isMissingColumnError } from "@/lib/db/missing-column";
 import { fetchAllRows } from "@/lib/export/paginate";
 
 export type PortalClientSummary = {
@@ -45,7 +50,16 @@ export type PortalUpcomingAppointment = {
 export type PortalIntakeStatus =
   | { kind: "complete" }
   | { kind: "outstanding"; url: string }
+  | { kind: "not_requested" }
   | { kind: "unavailable" };
+
+type PortalIdentityRow = Pick<Client, "id" | "name" | "preferred_name" | "studio_id" | "archived_at"> & {
+  studio: Pick<Studio,
+    | "id" | "name" | "timezone" | "cancellation_policy_text" | "no_show_policy_text"
+    | "postcare_aftercare_text" | "postcare_warning_signs_text" | "postcare_product_recommendations_text"
+    | "postcare_review_url" | "postcare_review_prompt_text" | "postcare_contact_email"
+  > | null;
+};
 
 export async function getPortalIdentity(
   studioId: string,
@@ -56,57 +70,49 @@ export async function getPortalIdentity(
 } | null | undefined> {
   const admin = createAdminClient();
 
-  const { data: clientRow, error: clientErr } = await admin
+  const { data: clientRow, error } = await admin
     .from("clients")
-    .select("id, name, preferred_name, studio_id, archived_at")
+    .select(`
+      id, name, preferred_name, studio_id, archived_at,
+      studio:studios(
+        id, name, timezone, cancellation_policy_text, no_show_policy_text,
+        postcare_aftercare_text, postcare_warning_signs_text, postcare_product_recommendations_text,
+        postcare_review_url, postcare_review_prompt_text, postcare_contact_email
+      )
+    `)
     .eq("id", clientId)
     .eq("studio_id", studioId)
-    .maybeSingle();
-  if (clientErr) return undefined;
-  if (!clientRow) return null;
-  if (clientRow.archived_at != null) return null;
+    .is("archived_at", null)
+    .maybeSingle<PortalIdentityRow>();
+  if (error) return undefined;
+  if (!clientRow || clientRow.archived_at != null) return null;
+  const studioRow = clientRow.studio;
+  if (clientRow.id !== clientId || clientRow.studio_id !== studioId || clientRow.archived_at !== null) return undefined;
+  if (studioRow === null) return null;
+  if (studioRow?.id !== studioId) return undefined;
 
-  const { data: studioRow, error: studioErr } = await admin
-    .from("studios")
-    .select(
-      "id, name, timezone, cancellation_policy_text, no_show_policy_text, postcare_aftercare_text, postcare_warning_signs_text, postcare_product_recommendations_text, postcare_review_url, postcare_review_prompt_text, postcare_contact_email",
-    )
-    .eq("id", studioId)
-    .maybeSingle();
-  if (studioErr) return undefined;
-  if (!studioRow) return null;
-
-  const fullName = clientDisplayName(clientRow as { name: string; preferred_name: string | null }) || "Client";
+  const fullName = clientDisplayName(clientRow) || "Client";
   const firstName = fullName.split(/\s+/)[0] || fullName;
 
   return {
     client: {
-      id: clientRow.id as string,
-      studioId: clientRow.studio_id as string,
+      id: clientRow.id,
+      studioId: clientRow.studio_id,
       firstName,
       fullName,
     },
     studio: {
-      id: studioRow.id as string,
-      name: studioRow.name as string,
-      timezone: studioRow.timezone as string,
-      cancellationPolicyText:
-        (studioRow.cancellation_policy_text as string | null) ?? null,
-      noShowPolicyText:
-        (studioRow.no_show_policy_text as string | null) ?? null,
-      postcareAftercareText:
-        (studioRow.postcare_aftercare_text as string | null) ?? null,
-      postcareWarningSignsText:
-        (studioRow.postcare_warning_signs_text as string | null) ?? null,
-      postcareProductRecommendationsText:
-        (studioRow.postcare_product_recommendations_text as string | null) ??
-        null,
-      postcareReviewUrl:
-        (studioRow.postcare_review_url as string | null) ?? null,
-      postcareReviewPromptText:
-        (studioRow.postcare_review_prompt_text as string | null) ?? null,
-      postcareContactEmail:
-        (studioRow.postcare_contact_email as string | null) ?? null,
+      id: studioRow.id,
+      name: studioRow.name,
+      timezone: studioRow.timezone,
+      cancellationPolicyText: studioRow.cancellation_policy_text ?? null,
+      noShowPolicyText: studioRow.no_show_policy_text ?? null,
+      postcareAftercareText: studioRow.postcare_aftercare_text ?? null,
+      postcareWarningSignsText: studioRow.postcare_warning_signs_text ?? null,
+      postcareProductRecommendationsText: studioRow.postcare_product_recommendations_text ?? null,
+      postcareReviewUrl: studioRow.postcare_review_url ?? null,
+      postcareReviewPromptText: studioRow.postcare_review_prompt_text ?? null,
+      postcareContactEmail: studioRow.postcare_contact_email ?? null,
     },
   };
 }
@@ -234,20 +240,23 @@ export async function getPortalIntakeStatus(
 ): Promise<PortalIntakeStatus> {
   const admin = createAdminClient();
 
-  const { data: latest, error: latestErr } = await admin
-    .from("client_intake_forms")
-    .select("id, status")
-    .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (latestErr) {
+  const [{ data: latest, error: latestErr }, { data: studio, error: studioErr }] = await Promise.all([
+    admin
+      .from("client_intake_forms")
+      .select("id, status, requested_at")
+      .eq("studio_id", studioId)
+      .eq("client_id", clientId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin.from("studios").select("booking_intake_policy").eq("id", studioId).maybeSingle(),
+  ]);
+  if (latestErr || studioErr) {
     console.error(
       JSON.stringify({
         event: "portal_intake_status_failed",
-        code: dbErrorCode(latestErr),
+        code: dbErrorCode(latestErr ?? studioErr),
         timestamp: new Date().toISOString(),
       }),
     );
@@ -256,8 +265,12 @@ export async function getPortalIntakeStatus(
   if (latest && (latest.status === "submitted" || latest.status === "reviewed")) {
     return { kind: "complete" };
   }
+  // Constraint: "Don't ask online" creates no intake on sign-in; only a staff request is shown.
+  if (parseBookingIntakePolicy(studio?.booking_intake_policy) === "not_requested" && !latest?.requested_at) {
+    return { kind: "not_requested" };
+  }
 
-  const ensured = await ensureIntakeForClient({
+  const ensured = await openIntakeForInlineView({
     studioId,
     clientId,
     appOrigin: getRequiredAppOrigin(),
@@ -545,6 +558,49 @@ export async function getPortalBookableServices(
   }));
 }
 
+export async function getPortalBookingQuote(
+  admin: SupabaseClient,
+  { studioId, clientId, serviceId, studioTimezone }: {
+    studioId: string;
+    clientId: string;
+    serviceId: string;
+    studioTimezone: string;
+  },
+): Promise<{ ok: true; serviceName: string | null; dueLine: string } | { ok: false }> {
+  const { data: service, error: serviceError } = await admin
+    .from("services")
+    .select("name, price_cents, active")
+    .eq("studio_id", studioId)
+    .eq("id", serviceId)
+    .maybeSingle();
+  if (serviceError) {
+    console.error(JSON.stringify({ event: "portal_booking_quote_service_read_failed", code: dbErrorCode(serviceError) }));
+    return { ok: false };
+  }
+  const serviceName = (service?.name as string | undefined) ?? null;
+  const dueOnly = { ok: true as const, serviceName, dueLine: dueTodayLine(null) };
+  if (!serviceName || !service?.active || service.price_cents == null) return dueOnly;
+
+  const today = todayInTz(studioTimezone);
+  const { data: rules, error } = await fetchAllRows<{ service_name: string }>((from, to) =>
+    admin
+      .from("client_pricing")
+      .select("service_name")
+      .eq("studio_id", studioId)
+      .eq("client_id", clientId)
+      .lte("effective_from", today)
+      .order("id")
+      .range(from, to),
+  );
+  if (error || rules == null) {
+    console.error(JSON.stringify({ event: "portal_booking_quote_pricing_read_failed", code: dbErrorCode(error) }));
+    return dueOnly;
+  }
+  const serviceKey = serviceName.trim().toLowerCase();
+  if (rules.some((row) => row.service_name.trim().toLowerCase() === serviceKey)) return dueOnly;
+  return { ok: true, serviceName, dueLine: dueTodayLine(service.price_cents as number) };
+}
+
 const ESTABLISHED_SESSION_PAGE = 100;
 async function readClientEstablished(
   admin: ReturnType<typeof createAdminClient>,
@@ -609,17 +665,23 @@ export function pickPortalBookableService(
 export type PortalBookingWindow = {
   timezone: string;
   publicBookingHorizonMonths: number | null;
+  visitBookingHref: string | null;
 };
 
 export async function getPortalBookingWindow(
   studioId: string,
 ): Promise<PortalBookingWindow | null> {
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("studios")
-    .select("timezone, public_booking_horizon_months")
-    .eq("id", studioId)
-    .maybeSingle();
+  const readWindow = (includeRollout: boolean) => admin.from("studios")
+    .select(includeRollout ? "timezone, public_booking_horizon_months, slug, booking_steps_v6_enabled" : "timezone, public_booking_horizon_months")
+    .eq("id", studioId).maybeSingle<{
+      timezone: string;
+      public_booking_horizon_months: number | null;
+      slug?: string | null;
+      booking_steps_v6_enabled?: boolean;
+    }>();
+  const first = await readWindow(true);
+  const { data, error } = isMissingColumnError(first.error, "booking_steps_v6_enabled") ? await readWindow(false) : first;
   if (error || !data) {
     console.error(
       JSON.stringify({
@@ -630,10 +692,12 @@ export async function getPortalBookingWindow(
     );
     return null;
   }
+  const slug = data.slug?.trim();
+  if (data.booking_steps_v6_enabled && !slug) return null;
   return {
-    timezone: data.timezone as string,
-    publicBookingHorizonMonths:
-      (data.public_booking_horizon_months as number | null) ?? null,
+    timezone: data.timezone,
+    publicBookingHorizonMonths: data.public_booking_horizon_months ?? null,
+    visitBookingHref: data.booking_steps_v6_enabled && slug ? `/book/${encodeURIComponent(slug)}/visit` : null,
   };
 }
 

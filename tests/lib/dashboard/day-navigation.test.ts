@@ -9,6 +9,7 @@ import {
   dayHeading,
   dayRelativeName,
   daySubLabel,
+  shortDayLabel,
   emptyDayMessage,
   formatSelectedDayLabel,
   isViewingToday,
@@ -272,6 +273,11 @@ describe("copy is truthful for the day on screen", () => {
     expect(daySubLabel("2026-08-19", TODAY)).toBe("Wednesday, August 19");
     expect(daySubLabel("2026-08-23", TODAY)).toBeNull();
     expect(daySubLabel("2026-12-25", TODAY)).toBeNull();
+  });
+
+  it("a phone shows the same day in a short form that fits beside the day buttons", () => {
+    expect(shortDayLabel("2026-08-19")).toBe("Wed, Aug 19");
+    expect(shortDayLabel("2026-09-30")).toBe("Wed, Sep 30");
   });
 
   it("a relative name exists for exactly three days", () => {

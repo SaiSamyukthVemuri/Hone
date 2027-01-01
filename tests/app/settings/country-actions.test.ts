@@ -31,7 +31,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { saveStudioCountryAction } = await import("@/app/(app)/settings/payments/country-actions");
-const { COUNTRY_REFUSALS, SAVE_FAILED, SUPPORT_CONTACT, SUPPORT_NOTIFIED } = await import("@/lib/billing/studio-country");
+const { COUNTRY_REFUSALS, SAVE_FAILED } = await import("@/lib/billing/studio-country");
 
 function form(fields: Record<string, string>): FormData {
   const f = new FormData();
@@ -107,6 +107,9 @@ describe("saveStudioCountryAction", () => {
     ["refused_account_unobserved", false, "payment_setup"],
     ["refused_payment_account", true, undefined],
     ["refused_payment_history", true, undefined],
+    ["refused_books_history", true, undefined],
+    ["refused_platform_fee_on", true, undefined],
+    ["refused_plan_checkout_open", false, undefined],
     ["refused_currency_history", true, undefined],
     ["refused_account_mismatch", true, undefined],
     ["refused_needs_review", true, undefined],
@@ -115,8 +118,8 @@ describe("saveStudioCountryAction", () => {
     const r = await saveStudioCountryAction(form({ country: "CA", expected_country: "" }));
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    const base = COUNTRY_REFUSALS[outcome].message("Canada");
-    expect(r.error).toBe(support ? `${base} ${SUPPORT_NOTIFIED}` : base);
+    expect(r.error).toBe(COUNTRY_REFUSALS[outcome].message("CA"));
+    if (support) expect(r.error).toMatch(/[Ee]mail hello@hone\.care\.$/);
     expect(r.fix).toBe(fix);
     expect(revalidate).not.toHaveBeenCalled();
     if (support) {
@@ -133,11 +136,11 @@ describe("saveStudioCountryAction", () => {
     }
   });
 
-  it("asks the owner to email support when the flag could not be recorded", async () => {
+  it("gives the owner the same next step when the flag could not be recorded", async () => {
     h.data = result("refused_currency_history");
     h.alertOk = false;
     const r = await saveStudioCountryAction(form({ country: "US", expected_country: "" }));
-    expect(r).toEqual({ ok: false, error: `${COUNTRY_REFUSALS.refused_currency_history.message("United States")} ${SUPPORT_CONTACT}` });
+    expect(r).toEqual({ ok: false, error: COUNTRY_REFUSALS.refused_currency_history.message("US") });
   });
 
   it("fails closed with a retry message on a database error, an unknown result or a lost call", async () => {

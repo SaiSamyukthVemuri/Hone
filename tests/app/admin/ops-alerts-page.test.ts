@@ -22,7 +22,8 @@ describe("admin-only access", () => {
   it("the admin layout guards every /admin route including ops-alerts", () => {
     expect(LAYOUT).toMatch(/if \(!user\) redirect\("\/login"\);/);
     expect(LAYOUT).toMatch(/if \(!isAdmin\(user\)\) redirect\("\/dashboard"\);/);
-    expect(LAYOUT).toMatch(/href="\/admin\/ops-alerts"/);
+    expect(LAYOUT).toMatch(/<AdminNav>/);
+    expect(readFileSync(path.join(ROOT, "app/admin/admin-nav.tsx"), "utf8")).toContain('href: "/admin/ops-alerts"');
   });
   it("the resolve action re-checks isAdmin server-side (non-admin refused)", () => {
     expect(ACTIONS_CODE).toMatch(
@@ -186,8 +187,8 @@ describe("SEC-002 independently authorized privileged loaders", () => {
     expect(privilegedReads.clients).toBe(1);
   });
   it.each([
-    "app/admin/page.tsx", "app/admin/studios/[id]/page.tsx",
-    "app/admin/studios/new/page.tsx", "app/admin/ops-alerts/page.tsx",
+    "lib/admin/studios.ts", "lib/admin/attention-reads.ts", "app/admin/studios/[id]/page.tsx",
+    "lib/commercial/server.ts", "app/admin/ops-alerts/page.tsx",
   ])("%s guards the loader before service-role construction", (file) => {
     const source = codeOnly(readFileSync(path.join(ROOT, file), "utf8"));
     expect(source).toMatch(/await requirePlatformAdmin\(\);\s*const admin = createAdminClient\(\);/);

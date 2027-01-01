@@ -1,27 +1,33 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { Service } from "@/lib/types/database";
 import {
   formatServiceLabel,
   groupServicesByModality,
+  type ServiceMenuItem,
 } from "@/lib/booking/format";
 import {
   fetchSlotsForClientBookingAction,
   fetchEligiblePractitionersAction,
   type EligiblePractitioner,
 } from "./booking-actions";
+import { buttonClasses } from "@/components/ui/button";
 import { bookAppointmentForClientAction } from "../../calendar/actions";
-import { utcInstantFromLocal } from "@/lib/booking/tz";
+import type { TimeFormat } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
+import { LocalTimeProblem } from "@/components/booking/LocalTimeProblem";
 
 type Slot = { start: string; end: string; startLabel: string };
 
 type Props = {
   clientId: string;
-  services: Service[];
+  services: ServiceMenuItem[];
   defaultDate: string;
   timezone: string;
+  timeFormat: TimeFormat;
   isOwner: boolean;
   practitionerCapacityEnabled: boolean;
   currentPractitionerId: string;
@@ -29,13 +35,12 @@ type Props = {
   initiallyOpen?: boolean;
 };
 
-const OVERRIDE_TIME_RE = /^\d{2}:\d{2}$/;
-
 export function BookAppointment({
   clientId,
   services,
   defaultDate,
   timezone,
+  timeFormat,
   isOwner,
   practitionerCapacityEnabled,
   currentPractitionerId,
@@ -58,10 +63,15 @@ export function BookAppointment({
   const [error, setError] = useState<string | null>(null);
   const [loading, startLoading] = useTransition();
   const [booking, startBooking] = useTransition();
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  // Constraint: Keep both books exactly what the warning describes, not what the form says by then.
+  const askedRef = useRef<FormData | null>(null);
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideTime, setOverrideTime] = useState("");
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
-  const overrideTimeValid = OVERRIDE_TIME_RE.test(overrideTime);
+  const [overrideOccurrence, setOverrideOccurrence] = useState<string | null>(null);
+  const overrideChoice = appointmentStartFromLocal(date, overrideTime, timezone, timeFormat, overrideOccurrence);
+  const overrideTimeValid = overrideChoice?.ok === true;
 
   const showSelector = isOwner;
   const [eligible, setEligible] = useState<EligiblePractitioner[]>([]);
@@ -70,6 +80,7 @@ export function BookAppointment({
   const [loadingPractitioners, startLoadingPractitioners] = useTransition();
   const eligibleReq = useRef(0);
   const slotReq = useRef(0);
+  const latestDate = useRef(defaultDate);
 
   function resolveDefaultTarget(
     list: EligiblePractitioner[],
@@ -84,6 +95,7 @@ export function BookAppointment({
     setError(null);
     setPickedSlot(null);
     const req = ++slotReq.current;
+    if (!nextDate) return setSlots([]);
     startLoading(async () => {
       const r = await fetchSlotsForClientBookingAction({
         serviceId: nextServiceId,
@@ -127,7 +139,7 @@ export function BookAppointment({
         setPickedSlot(null);
         return;
       }
-      loadSlots(nextServiceId, nextDate, nextTarget);
+      loadSlots(nextServiceId, latestDate.current, nextTarget);
     });
   }
 
@@ -147,13 +159,20 @@ export function BookAppointment({
     setOpen(true);
     if (serviceId && date) loadForService(serviceId, date);
   }
+  function handleClose() {
+    if (booking) return;
+    askedRef.current = null;
+    setSameDay(null);
+    setOpen(false);
+  }
   function handleService(v: string) {
     setServiceId(v);
     if (v && date) loadForService(v, date);
   }
   function handleDate(v: string) {
     setDate(v);
-    if (serviceId && v) loadSlots(serviceId, v, target);
+    latestDate.current = v;
+    if (serviceId) loadSlots(serviceId, v, target);
   }
   function handleTarget(v: string) {
     setTarget(v);
@@ -179,15 +198,34 @@ export function BookAppointment({
     fd.set("notes", notes);
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideActive) {
-      const utc = utcInstantFromLocal(date, overrideTime, timezone);
-      fd.set("starts_at", utc.toISOString());
+      fd.set("local_date", date);
+      fd.set("local_time", overrideTime);
+      if (overrideOccurrence) fd.set("local_occurrence", overrideOccurrence);
       fd.set("allow_outside_availability", "true");
     } else {
       if (!pickedSlot) return;
       fd.set("starts_at", pickedSlot.start);
     }
+    send(fd);
+  }
+
+  function keepBoth(ack: string) {
+    const fd = askedRef.current;
+    if (!fd) return;
+    setError(null);
+    fd.set(SAME_DAY_ACK_FIELD, ack);
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
+      if (!r.ok && "sameDay" in r) {
+        askedRef.current = fd;
+        setSameDay(r.sameDay);
+        return;
+      }
+      setSameDay(null);
       if (!r.ok) {
         setError(r.error);
         return;
@@ -209,7 +247,7 @@ export function BookAppointment({
       <button
         type="button"
         onClick={handleOpen}
-        className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+        className={buttonClasses({ variant: "secondary", className: "gap-1.5 whitespace-nowrap max-sm:px-2" })}
       >
         <svg aria-hidden="true" data-testid="book-appointment-icon" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
           <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -226,8 +264,9 @@ export function BookAppointment({
         <h3 className="text-base font-medium">Book appointment</h3>
         <button
           type="button"
-          onClick={() => setOpen(false)}
-          className="text-xs text-neutral-500 hover:underline"
+          onClick={handleClose}
+          disabled={booking}
+          className="text-xs text-neutral-500 hover:underline disabled:opacity-50"
         >
           Close
         </button>
@@ -366,10 +405,19 @@ export function BookAppointment({
                 <input
                   type="time"
                   value={overrideTime}
-                  onChange={(e) => setOverrideTime(e.target.value)}
+                  onChange={(e) => { setOverrideTime(e.target.value); setOverrideOccurrence(null); }}
                   className="min-h-[44px] max-w-[10rem] rounded-md border border-neutral-300 bg-white px-3 py-2 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
                 />
               </label>
+              {overrideChoice && !overrideChoice.ok && (
+                <LocalTimeProblem
+                  problem={overrideChoice}
+                  onPick={(option) => {
+                    setOverrideTime(option.localTime);
+                    setOverrideOccurrence(option.occurrence);
+                  }}
+                />
+              )}
               <label className="flex items-center gap-2 text-xs">
                 <input
                   type="checkbox"
@@ -405,7 +453,7 @@ export function BookAppointment({
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={handleConfirm}
+            onClick={() => handleConfirm()}
             disabled={!canConfirm || booking}
             className="rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
@@ -416,6 +464,15 @@ export function BookAppointment({
           )}
         </div>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        pending={booking}
+        onKeepBoth={keepBoth}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPickedSlot(null);
+        }}
+      />
     </div>
   );
 }

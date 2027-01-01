@@ -215,6 +215,7 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
       "disinfectants.error",
       "payments.error",
       "blocksRes.error",
+      "chipsRes?.error",
       "notesRes.error",
       "blocksTruncated",
       "notesTruncated",
@@ -249,7 +250,7 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
     // check would be dead code. `>=` is the only reachable form, and it is
     // deliberately conservative — exactly-ceiling real rows read as unknown.
     expect(code).toMatch(
-      /reactionRowsClipped\s*=\s*blocks\.some\(\s*\(b\)\s*=>\s*\(b\.electrolysis_entries\?\.length \?\? 0\) >= EMBEDDED_ROW_CEILING/,
+      /reactionRowsClipped\s*=\s*chipRows\.some\(\s*\(b\)\s*=>\s*\(b\.electrolysis_entries\?\.length \?\? 0\) >= EMBEDDED_ROW_CEILING/,
     );
     expect(code).toMatch(/EMBEDDED_ROW_CEILING = 1_?000/);
   });

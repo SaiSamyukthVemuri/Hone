@@ -3,6 +3,7 @@ import { clientFacingPractitionerName } from "@/lib/email/client-facing-practiti
 import { timed } from "@/lib/observability/perf-timing";
 import type { Studio } from "@/lib/types/database";
 import { thrownErrorClass } from "@/lib/logging/error-class";
+import { loadAftercareOverrides, NO_AFTERCARE_OVERRIDES, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 
 export type PostcareAutoOutcome =
   | "sent"
@@ -101,14 +102,23 @@ export async function autoSendPostcareOnComplete(
     const performer = pickOne(appt.practitioner as { display_name: string | null } | null);
     if (!studio) return logOutcome(appointmentId, "load_error");
 
+    const loaded = await loadAftercareOverrides(admin, appointmentId, studioId);
+    const resolved = resolveVisitAftercare(
+      {
+        aftercareText: studio.postcare_aftercare_text as string | null | undefined,
+        deliveryMode: studio.postcare_delivery_mode as string | null | undefined,
+      },
+      loaded.ok ? loaded.overrides : NO_AFTERCARE_OVERRIDES,
+    );
+
     const gate = shouldAutoSendPostcare({
-      deliveryMode: studio.postcare_delivery_mode as string | null | undefined,
+      deliveryMode: resolved.deliveryMode,
       status: appt.status as string | null | undefined,
       serviceModality: service?.modality,
       clientEmail: client?.email,
-      aftercareText: studio.postcare_aftercare_text as string | null | undefined,
+      aftercareText: resolved.aftercareText,
     });
-    if (!gate.ok) return logOutcome(appointmentId, gate.reason);
+    if (!gate.ok) return logOutcome(appointmentId, loaded.ok ? gate.reason : "load_error");
 
     const { data: claimRows, error: claimErr } = await admin.rpc(
       "claim_postcare_send",
@@ -128,6 +138,41 @@ export async function autoSendPostcareOnComplete(
     }
     const claimToken = claim.claimed_at;
 
+    const current = await loadAftercareOverrides(admin, appointmentId, studioId);
+    if (!current.ok) {
+      // Constraint: recorded as a failed send, so the visit shows it and staff can send it.
+      await admin.rpc("settle_postcare_send", {
+        p_appointment_id: appointmentId,
+        p_studio_id: studioId,
+        p_claimed_at: claimToken,
+        p_success: false,
+        p_retryable: true,
+      });
+      return logOutcome(appointmentId, "load_error");
+    }
+    const settled = resolveVisitAftercare(
+      {
+        aftercareText: studio.postcare_aftercare_text as string | null | undefined,
+        deliveryMode: studio.postcare_delivery_mode as string | null | undefined,
+      },
+      current.overrides,
+    );
+    const recheck = shouldAutoSendPostcare({
+      deliveryMode: settled.deliveryMode,
+      status: appt.status as string | null | undefined,
+      serviceModality: service?.modality,
+      clientEmail: client?.email,
+      aftercareText: settled.aftercareText,
+    });
+    if (!recheck.ok) {
+      await admin.rpc("release_postcare_claim", {
+        p_appointment_id: appointmentId,
+        p_studio_id: studioId,
+        p_claimed_at: claimToken,
+      });
+      return logOutcome(appointmentId, recheck.reason);
+    }
+
     const result = await timed("session-start.postcare", () =>
       send({
         appointmentId,
@@ -137,7 +182,7 @@ export async function autoSendPostcareOnComplete(
         practitionerName: clientFacingPractitionerName(performer),
         serviceName: service?.name ?? null,
         startsAt: appt.starts_at ? new Date(appt.starts_at as string) : null,
-        aftercareText: (studio.postcare_aftercare_text as string | null) ?? null,
+        aftercareText: settled.aftercareText ?? null,
         warningSignsText: (studio.postcare_warning_signs_text as string | null) ?? null,
         productRecommendationsText:
           (studio.postcare_product_recommendations_text as string | null) ?? null,

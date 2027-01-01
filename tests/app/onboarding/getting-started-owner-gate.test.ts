@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const reads: string[] = [];
-let paymentResult: { count: number | null; error: unknown } = { count: 3, error: null };
+let paymentResult: { data: { id: string }[] | null; error: unknown } = { data: [{ id: "attempt-1" }], error: null };
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from(table: string) {
       reads.push(table);
       const result =
         table === "payment_charge_attempts"
-          ? { data: null, ...paymentResult }
-          : { data: [], count: 1, error: null };
+          ? paymentResult
+          : { data: [], error: null };
       const builder: Record<string, unknown> = {};
       for (const m of ["select", "eq", "is", "order", "limit"]) builder[m] = () => builder;
       builder.then = (resolve: (v: unknown) => unknown) => resolve(result);
@@ -18,6 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/booking/queries", () => ({ getActiveServices: async () => [{}] }));
+vi.mock("@/lib/booking/new-client-admission", () => ({ getNewClientAdmissionMode: async () => ({ ok: true, mode: "open" }) }));
 vi.mock("@/lib/consent/launch-readiness", () => ({
   CONSENT_SETTINGS_HREF: "/settings/consent",
   getTreatmentConsentReadiness: async () => ({ ok: true, ready: true }),
@@ -31,7 +32,7 @@ function paymentsItem(paymentAttempts: number | null) {
   const signals = {
     studioName: "Synthetic Studio",
     practitionerName: "Synthetic",
-    hasSlug: true,
+    bookingPage: { state: "ready" as const },
     activeServices: 1,
     appointments: 1,
     clients: 1,
@@ -58,7 +59,7 @@ function paymentsItem(paymentAttempts: number | null) {
 }
 beforeEach(() => {
   reads.length = 0;
-  paymentResult = { count: 3, error: null };
+  paymentResult = { data: [{ id: "attempt-1" }], error: null };
 });
 describe("getting started: payment signal is owner-only (HON-44 F1)", () => {
   it("a non-owner issues NO payment_charge_attempts read and gets paymentAttempts null", async () => {
@@ -81,10 +82,10 @@ describe("getting started: payment signal is owner-only (HON-44 F1)", () => {
   it("the owner still reads the ledger: attempts show done, none show to-do, a read error reports signals unavailable", async () => {
     const withRows = await getGettingStartedSignals(STUDIO, "Synthetic", { viewerIsOwner: true });
     expect(reads).toContain("payment_charge_attempts");
-    expect(withRows.paymentAttempts).toBe(3);
-    expect(paymentsItem(3).item.status).toBe("done");
+    expect(withRows.paymentAttempts).toBe(1);
+    expect(paymentsItem(withRows.paymentAttempts).item.status).toBe("done");
     expect(paymentsItem(0).item.status).toBe("todo");
-    paymentResult = { count: null, error: { message: "boom" } };
+    paymentResult = { data: null, error: { message: "boom" } };
     const failed = await getGettingStartedSignals(STUDIO, "Synthetic", { viewerIsOwner: true });
     expect(failed.nextStepSignalsAvailable).toBe(false);
   });

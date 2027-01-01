@@ -1,5 +1,6 @@
 "use server";
 
+import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -132,6 +133,7 @@ export async function prepareSessionPaymentChargeAction(
     return { ok: false, error: NOTE_TOO_LONG_ERROR };
   }
 
+  await expireStalePreparedCharges(createAdminClient(), { studioId, sessionId });
   const eligibility = await getSessionPaymentEligibility({
     studioId,
     sessionId,
@@ -166,6 +168,7 @@ export async function prepareSessionPaymentChargeAction(
         error: SETTLED_EXTERNALLY_ERROR,
       };
     }
+    await expireStalePreparedCharges(createAdminClient(), { studioId, appointmentId, chargeReason: "session_payment" });
     const cardGuard = await checkAppointmentCardMoney({
       studioId, appointmentId, sessionId, livemode: inferStripeLivemode(), countPrepared: true,
     });
@@ -520,11 +523,7 @@ export async function executeSessionPaymentChargeAction(
   }
 
   if (result.ok) {
-    captureServerEvent({
-      actor: { kind: "user", id: practitionerId },
-      event: "payment_charge_executed",
-      properties: { studio_id: studioId },
-    });
+    captureServerEvent("payment_charge_executed");
 
     const receipt = await autoSendReceiptAfterCharge({
       charge: result,
@@ -755,11 +754,7 @@ export async function refundPaymentChargeAttemptAction(
   }
 
   if (result.ok) {
-    captureServerEvent({
-      actor: { kind: "user", id: practitionerId },
-      event: "payment_refunded",
-      properties: { studio_id: studioId },
-    });
+    captureServerEvent("payment_refunded");
     return {
       ok: true,
       outcome: "succeeded",

@@ -130,6 +130,7 @@ describe("census integrity — every audited control is still real", () => {
       "/settings/import",
       "/settings/data",
       "/settings/launch",
+      "/settings/support-access",
     ]) {
       expect(pages.has(required), `${required} has no audited control`).toBe(
         true,
@@ -227,11 +228,11 @@ describe("anchors keep sibling controls distinct", () => {
     }
     expect(views.size).toBeGreaterThanOrEqual(8);
   });
-  it("all nine Booking controls resolve to a Booking view, link or window", () => {
+  it("all ten Booking controls resolve to a Booking view, link or window", () => {
     const booking = searchable.filter((c) =>
       c.page.startsWith("/settings/booking/"),
     );
-    expect(booking).toHaveLength(9);
+    expect(booking).toHaveLength(10);
     for (const control of booking) {
       const href = ENTRY_BY_ID.get(control.entryId!)!.href;
       expect(href, control.label).toBe(control.page);

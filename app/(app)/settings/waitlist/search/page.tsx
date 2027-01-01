@@ -3,7 +3,7 @@ import Link from "next/link";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { normalizeQuery, searchWaitlistEntries, SEARCH_LIMIT, SEARCH_MAX } from "@/lib/waitlist/entry-search";
-import { describeInvitation } from "@/lib/waitlist/invitation-history";
+import { createInvitationDescriber } from "@/lib/waitlist/invitation-history";
 import { loadInvitationHistory } from "@/lib/waitlist/invitation-history-server";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +18,7 @@ export default async function WaitlistSearchPage({ searchParams }: { searchParam
   const result = query ? await searchWaitlistEntries(studio.id, query) : null;
   const history =
     result?.kind === "ok" ? await loadInvitationHistory(studio.id, result.hits.map((h) => h.id)) : null;
-  const tz = studio.timezone ?? "UTC";
-  const now = Date.now();
+  const describeInvitation = createInvitationDescriber(studio.timezone ?? "UTC", Date.now());
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-4 p-4 text-sm">
       <h1 className="text-lg font-medium">Search the waitlist</h1>
@@ -55,7 +54,7 @@ export default async function WaitlistSearchPage({ searchParams }: { searchParam
                 ) : (
                   <ul className="mt-1 flex flex-col gap-2">
                     {invs.map((f) => {
-                      const d = describeInvitation(f, tz, now);
+                      const d = describeInvitation(f);
                       return (
                         <li key={f.invitationId} data-testid="invitation-fact">
                           <p className="font-medium">{d.outcome}</p>

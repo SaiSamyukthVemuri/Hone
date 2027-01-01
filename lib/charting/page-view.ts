@@ -1,15 +1,9 @@
-import { resolveChartingView, type ChartingView } from "@/lib/charting/view-preference";
+import { chartingViewFromMetadata, DEFAULT_CHARTING_VIEW, type ChartingView } from "@/lib/charting/view-preference";
 
-export async function chartingViewForPage(o: {
-  rolloutOn: boolean;
-  readMetadata: () => Promise<unknown>;
-}): Promise<{ toggleVisible: boolean; view: ChartingView }> {
-  if (!o.rolloutOn) return { toggleVisible: false, view: "current" };
-  let metadata: unknown;
+export async function chartingViewForPage(readMetadata: () => Promise<unknown>): Promise<ChartingView> {
   try {
-    metadata = await o.readMetadata();
+    return chartingViewFromMetadata(await readMetadata());
   } catch {
-    metadata = undefined;
+    return DEFAULT_CHARTING_VIEW;
   }
-  return resolveChartingView(metadata, true);
 }

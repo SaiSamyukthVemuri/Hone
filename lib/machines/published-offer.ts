@@ -1,7 +1,8 @@
 import type { MachineProfile } from "./profile-contract";
 import { FIRST_SLICE_ACTIVE_MODES } from "./apilus-3g";
+import { XCELL_PRO_PROFILE_ID } from "./studio-machine-settings";
 
-export const PUBLICATION_GATED_PROFILES: readonly string[] = Object.freeze(Object.keys(FIRST_SLICE_ACTIVE_MODES));
+export const PUBLICATION_GATED_PROFILES: readonly string[] = Object.freeze([...Object.keys(FIRST_SLICE_ACTIVE_MODES), XCELL_PRO_PROFILE_ID]);
 
 export function isPublicationGated(profile: MachineProfile): boolean {
   return profile.availability === "active" && PUBLICATION_GATED_PROFILES.includes(profile.profileId);

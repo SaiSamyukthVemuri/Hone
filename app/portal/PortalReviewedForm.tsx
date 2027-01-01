@@ -34,8 +34,8 @@ export function PortalReviewedForm({ action, messageId }: { action: (formData: F
         type="submit"
         disabled={pending}
         aria-busy={pending || undefined}
-        className="px-5 py-2 text-[12px] font-medium uppercase"
-        style={{ backgroundColor: "#0A0A0A", color: "#FAFAF7", letterSpacing: "0.1em" }}
+        className="inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
+        style={{ backgroundColor: "#0A0A0A", color: "#FAFAF7" }}
       >
         Mark as reviewed
       </button>

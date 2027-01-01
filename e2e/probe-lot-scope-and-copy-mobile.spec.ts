@@ -38,7 +38,7 @@ async function openAddForm(
 test("a manual lot is bound to its probe: it survives re-renders, and a probe switch replaces it", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "HIST-F2",
@@ -90,7 +90,7 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
 test("adding another pass preserves the block's exact lot AND its inventory linkage", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { itemId } = await seedE2eProbeInventoryItem(seed, {
     lotNumber: "INV-F4",
     probeKey: F4_KEY,
@@ -130,7 +130,7 @@ test("adding another pass preserves the block's exact lot AND its inventory link
 test("copy settings carries the EXACT lot + link, and never lets history overwrite it", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "HISTORY-SHOULD-NOT-WIN",
@@ -195,7 +195,7 @@ test("copy settings carries the EXACT lot + link, and never lets history overwri
 test("copy settings preserves the lot text but DROPS the link when the source lot is no longer active", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { itemId } = await seedE2eProbeInventoryItem(seed, {
     lotNumber: "SOON-EXPIRED",
     probeKey: F4_KEY,
@@ -244,7 +244,7 @@ test("copy settings preserves the lot text but DROPS the link when the source lo
 test("copy settings in a studio with ZERO inventory carries the manual lot text, unlinked", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   await openAddForm(page, clientId, sessionId);

@@ -12,6 +12,7 @@ import {
 import { loginAsOwner } from "./helpers/flows";
 import { INTAKE_STEPS } from "@/lib/intake/questions";
 import { INTAKE_CONSENT_RESPONSES } from "@/lib/intake/consent-forms";
+import { answeredQuestionnaire } from "./helpers/intake-answers";
 
 // The diabetes / thyroid subtype conditionals, proven in a real browser.
 //
@@ -79,21 +80,6 @@ async function seedLiveTemplate(
 // Note `medical_conditions` lands on options[0] = "pregnancy", so the intake
 // starts with a condition reported but NEITHER diabetes nor thyroid — which is
 // precisely the state assertion (1) needs.
-function answeredQuestionnaire(): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const step of INTAKE_STEPS) {
-    for (const q of step.questions) {
-      if (!q.required || q.conditional) continue;
-      if (q.type === "multi_select") out[q.key] = [q.options?.[0]?.value ?? "x"];
-      else if (q.type === "checkbox") out[q.key] = true;
-      else if (q.type === "single_select") out[q.key] = q.options?.[0]?.value ?? "x";
-      else if (q.type === "yes_no") out[q.key] = "no";
-      else if (q.type === "date") out[q.key] = "1990-01-01";
-      else out[q.key] = "provided";
-    }
-  }
-  return out;
-}
 
 // The medical-history step, derived rather than hard-coded as 3 so a renumber
 // cannot silently point this spec at the wrong step.

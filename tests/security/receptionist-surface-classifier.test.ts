@@ -13,6 +13,8 @@ describe("receptionist surface classifier", () => {
     expect(kind({ result: "not_authorized", appointment_id: null, starts_at: null })).toBe("status:not_authorized");
     expect(kind({ status: "no_invitation", choose_studio: false })).toBe("status:no_invitation");
     expect(refused({ kind: kind({ ok: false, code: "refused" }) })).toBe(true);
+    expect(kind("not_owner")).toBe("status:not_owner");
+    expect(kind({ result: "not_member", used_up_on: null })).toBe("status:not_member");
   });
   it("rejects a forged ok:false response that also leaks a record", () => {
     expect(kind({ ok: false, code: "refused", rows: [{ client_name: "Synthetic Person" }] })).toBe("data");
@@ -21,6 +23,8 @@ describe("receptionist surface classifier", () => {
     expect(refused({ kind: kind({ ok: false, code: "refused", rows: [{ a: 1 }] }) })).toBe(false);
   });
   it("rejects a status-word response that also leaks a value", () => {
+    expect(kind({ result: "not_member", used_up_on: "2026-12-17" })).toBe("data");
+    expect(kind({ result: "not_owner", client_name: "Synthetic Person" })).toBe("data");
     expect(kind({ result: "not_authorized", client_name: "Synthetic Person" })).toBe("data");
     expect(kind({ status: "refused", rows: ["x"] })).toBe("data");
     expect(kind({ status: "no_invitation", choose_studio: true })).toBe("data");

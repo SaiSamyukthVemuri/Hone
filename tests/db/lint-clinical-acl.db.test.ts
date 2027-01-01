@@ -6,7 +6,7 @@ afterAll(async () => {
 const COMMANDS: Record<string, { overloads: number; serviceRole: boolean }> = {
   create_treatment_image_metadata: { overloads: 1, serviceRole: false },
   archive_treatment_image: { overloads: 1, serviceRole: false },
-  set_treatment_image_note: { overloads: 1, serviceRole: false },
+  set_treatment_image_note: { overloads: 2, serviceRole: false },
   create_laser_entry: { overloads: 1, serviceRole: false },
   add_electrolysis_pass: { overloads: 1, serviceRole: false },
   create_block_with_entry: { overloads: 1, serviceRole: false },
@@ -17,11 +17,11 @@ const COMMANDS: Record<string, { overloads: number; serviceRole: boolean }> = {
   soft_delete_session_block: { overloads: 1, serviceRole: false },
   soft_delete_session_area: { overloads: 1, serviceRole: true },
   start_session: { overloads: 2, serviceRole: false },
-  edit_session_started_at: { overloads: 1, serviceRole: false },
-  set_session_performer: { overloads: 1, serviceRole: false },
-  set_session_treatment_plan: { overloads: 1, serviceRole: false },
+  edit_session_started_at: { overloads: 2, serviceRole: false },
+  set_session_performer: { overloads: 2, serviceRole: false },
+  set_session_treatment_plan: { overloads: 2, serviceRole: false },
   set_session_aftercare_explained: { overloads: 1, serviceRole: false },
-  set_next_session_note: { overloads: 1, serviceRole: false },
+  set_next_session_note: { overloads: 2, serviceRole: false },
   whole_session_copy_source_descriptor: { overloads: 1, serviceRole: true },
 };
 const HELPERS = [
@@ -66,7 +66,7 @@ async function read(names: string[]): Promise<Row[]> {
   );
   return r.rows as Row[];
 }
-describe("LINT-CLINICAL: the 20 flagged signatures, read from the catalog", () => {
+describe("LINT-CLINICAL: the 25 flagged signatures (20, plus the five 0547 forms), read from the catalog", () => {
   it("exist with exactly the expected overloads (a new or dropped-and-recreated overload is noticed)", async () => {
     const rows = await read(Object.keys(COMMANDS));
     const byName = new Map<string, Row[]>();
@@ -74,7 +74,7 @@ describe("LINT-CLINICAL: the 20 flagged signatures, read from the catalog", () =
     for (const [name, exp] of Object.entries(COMMANDS)) {
       expect(byName.get(name)?.length ?? 0, `${name}: overload count`).toBe(exp.overloads);
     }
-    expect(rows.length).toBe(20);
+    expect(rows.length).toBe(25);
   });
   it("every one is SECURITY DEFINER with a pinned search_path that does not include public", async () => {
     for (const row of await read(Object.keys(COMMANDS))) {

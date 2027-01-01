@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -6,6 +7,7 @@ function read(rel: string): string {
 }
 const BOTH_MODE_READERS = ["lib/payments/admin-payment-status.ts", "lib/stripe/studio-platform.ts", "lib/billing/studio-live.ts"];
 const TABLE_READERS = [
+  "lib/booking/first-visit-card.ts",
   "app/portal/payment-method-actions.ts",
   "app/(app)/settings/payments/actions.ts",
   "app/(app)/settings/payments/return/page.tsx",
@@ -33,7 +35,6 @@ describe("every studio_payment_settings read is mode-scoped", () => {
     }
   });
   it("repo-wide: no UNSCOPED .from(\"studio_payment_settings\") exists outside the known readers", () => {
-    const { execSync } = require("node:child_process") as typeof import("node:child_process");
     const out = execSync(
       `grep -rl '\\.from("studio_payment_settings")' app lib components --include='*.ts' --include='*.tsx' || true`,
       { cwd: path.resolve(__dirname, "../../../"), encoding: "utf8" },

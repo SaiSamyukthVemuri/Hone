@@ -3,12 +3,15 @@
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getCurrentPortalSession } from "@/lib/portal/session";
+import { portalPageOwner } from "@/lib/portal/page-owner";
+import { PORTAL_PAGE_CHANGED } from "@/lib/portal/page-changed";
 import {
   createCardOnFileSetupIntent,
   getOrCreateStripeCustomerForCardOnFile,
 } from "@/lib/stripe/setup-intent";
 import { getCardAuthorizationStatus } from "@/lib/consent/current-card-authorization";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { readCardChargeInFlight } from "@/lib/payment-methods/in-flight-charge";
 
 export type CreateCardSetupIntentResult =
   | {
@@ -31,10 +34,14 @@ const ERR_AUTHORIZATION_OUT_OF_DATE =
 const ERR_STUDIO_NOT_READY =
   "The studio has not finished setting up payments yet. Please contact the studio.";
 const ERR_TRY_AGAIN = "Couldn't start the card setup. Please try again.";
+const ERR_CHARGE_IN_PROGRESS =
+  "A payment on your current card is still processing. You can replace your card once it finishes. Your current card stays on file.";
 
-export async function createCardSetupIntentAction(): Promise<CreateCardSetupIntentResult> {
+export async function createCardSetupIntentAction(pageOwner: string): Promise<CreateCardSetupIntentResult> {
   const session = await getCurrentPortalSession();
   if (!session) return { ok: false, error: ERR_SESSION_EXPIRED };
+  // Security: a page rendered for another client never starts a card for this one.
+  if (pageOwner !== portalPageOwner(session)) return { ok: false, error: PORTAL_PAGE_CHANGED };
 
   const admin = createAdminClient();
 
@@ -74,6 +81,10 @@ export async function createCardSetupIntentAction(): Promise<CreateCardSetupInte
   if (cardAuth.kind === "signed_out_of_date") {
     return { ok: false, error: ERR_AUTHORIZATION_OUT_OF_DATE };
   }
+
+  const inFlight = await readCardChargeInFlight(session.studioId, session.clientId);
+  if (inFlight === undefined) return { ok: false, error: ERR_TRY_AGAIN };
+  if (inFlight) return { ok: false, error: ERR_CHARGE_IN_PROGRESS };
 
   const { data: settings, error: settingsErr } = await admin
     .from("studio_payment_settings")
@@ -158,9 +169,11 @@ export type ConfirmCardPersistedResult =
 
 export async function confirmCardPersistedAction(
   setupIntentId: string,
+  pageOwner: string,
 ): Promise<ConfirmCardPersistedResult> {
   const session = await getCurrentPortalSession();
   if (!session) return { ok: false, error: ERR_SESSION_EXPIRED };
+  if (pageOwner !== portalPageOwner(session)) return { ok: false, error: PORTAL_PAGE_CHANGED };
   if (typeof setupIntentId !== "string" || !setupIntentId.startsWith("seti_")) {
     return { ok: false, error: ERR_TRY_AGAIN };
   }

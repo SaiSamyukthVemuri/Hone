@@ -275,7 +275,7 @@ function GoalSection({
         <p className="text-sm font-medium">
           Treatment goal: {formatMinutes(goal.estimated_total_minutes)} estimated
           {(isAtOrPast || isReachedStatus) && (
-            <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+            <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
               Reached
             </span>
           )}

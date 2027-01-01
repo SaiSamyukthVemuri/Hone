@@ -105,6 +105,36 @@ describe("the isolated portal recovery mailbox", () => {
     expect(external).not.toHaveProperty("hrefs");
   });
 });
+it("captures only the loopback signup URL accepted for the selected synthetic recipient", async () => {
+  const signupMailbox = "success+portal-signup-fixture@harness.local";
+  arm({ HONE_E2E_PORTAL_SIGNUP_MAILBOX: signupMailbox, HONE_E2E_FAKE_RESEND_DEFAULT_MODE: "reject" });
+  const signupPath = `/portal/signup/${"s".repeat(43)}`;
+  const link = `http://localhost:3111${signupPath}`;
+  const payload = {
+    ...PAYLOAD,
+    to: signupMailbox,
+    html: `<a href="${link}">Continue</a>`,
+    text: `Private fixture text ${link} https://example.invalid${signupPath} http://localhost:3111/portal/verify/${"t".repeat(43)}`,
+  };
+  const transport = createFakeResendTransport();
+
+  expect((await transport.emails.send(payload)).error).toBeNull();
+  await transport.emails.send({ ...payload, to: "success+other-signup@harness.local" });
+  await transport.emails.send({ ...payload, to: "ordinary-signup@harness.local" });
+  process.env.HONE_E2E_FAKE_RESEND_MODE = "reject";
+  await transport.emails.send(payload);
+
+  const [signup, other, ordinary, refused] = rows();
+  expect(signup).toMatchObject({ mode: "success", hrefs: [link] });
+  expect(signup).not.toHaveProperty("text");
+  expect(signup).not.toHaveProperty("html");
+  expect(other).not.toHaveProperty("hrefs");
+  expect(ordinary.mode).toBe("reject");
+  expect(ordinary).not.toHaveProperty("hrefs");
+  expect(refused.mode).toBe("reject");
+  expect(refused).not.toHaveProperty("hrefs");
+});
+
 describe("bodies are stored for harness recipients only", () => {
   it("a recipient off @harness.local gets the hashes ONLY: no text, no html, no hrefs", async () => {
     arm({ HONE_E2E_FAKE_RESEND_LEDGER_BODIES: "1" });
@@ -165,7 +195,7 @@ describe("extractLedgerHrefs", () => {
 describe("tripwire: the real Resend path does not mention the body capture", () => {
   const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
   it("nothing outside the fake module mentions the bodies switch or the new ledger fields", () => {
-    for (const p of ["lib/email/client.ts", "lib/email/send-appointment.ts", "lib/email/send-welcome.ts", "lib/email/new-client-waitlist-send.ts"]) {
+    for (const p of ["lib/email/client.ts", "lib/email/send-appointment.ts", "lib/email/send-welcome.ts", "lib/email/send-studio-welcome.ts", "lib/email/new-client-waitlist-send.ts"]) {
       const src = read(p);
       expect(["LEDGER_BODIES", "text_sha256", "extractLedgerHrefs"].some((marker) => src.includes(marker)), p).toBe(false);
     }

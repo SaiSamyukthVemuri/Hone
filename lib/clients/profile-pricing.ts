@@ -25,6 +25,9 @@ export const SESSION_COLUMNS_WITHOUT_PRICE = [
   "next_session_note",
   "aftercare_and_risks_explained_at",
   "aftercare_and_risks_explained_by",
+  "chart_completed_at",
+  "chart_completed_by",
+  "chart_completion_tracked",
 ].join(", ");
 
 export const SERVICE_COLUMNS_WITHOUT_PRICE = [

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE } from "@/lib/intake/questionnaire";
 import { useRouter } from "next/navigation";
 import {
@@ -14,15 +15,19 @@ import {
   type IntakeConsentResponse,
 } from "@/lib/intake/consent-forms";
 import { IntakeQuestionField } from "@/components/intake/intake-question-field";
+import { revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
 import {
   buildIntakeConsentClaims,
   findIncompleteConsentForms,
   IntakeConsentForms,
   type RenderedConsentForm,
 } from "./IntakeConsentForms";
-import { saveIntakeStepAction, submitIntakeAction } from "./actions";
+import { LOST_REQUEST_FAILURE, lostResponse } from "@/lib/actions/action-result";
+import { saveIntakeStepAction, submitIntakeAction, type SaveResult } from "./actions";
 
 type Responses = Record<string, unknown>;
+
+const NO_KEYS: readonly string[] = [];
 
 type Props = {
   questionnaireSnapshot: unknown;
@@ -33,6 +38,9 @@ type Props = {
   initialRevision: string | null;
   alreadySubmitted: boolean;
   consentForms: RenderedConsentForm[];
+  submittedHref?: string;
+  onDeferredChange?: (payload: { expectedRevision: string | null; responses: Responses }) => void;
+  hiddenKeys?: readonly string[];
 };
 
 export function IntakeWizard({
@@ -44,6 +52,9 @@ export function IntakeWizard({
   initialRevision,
   alreadySubmitted,
   consentForms,
+  submittedHref = "/intake/thank-you",
+  onDeferredChange,
+  hiddenKeys = NO_KEYS,
 }: Props) {
   const catalogue = useMemo(() => questionnaireForRow(questionnaireSnapshot), [questionnaireSnapshot]);
   const INTAKE_STEPS = catalogue.steps;
@@ -58,10 +69,18 @@ export function IntakeWizard({
   const [responses, setResponses] = useState<Responses>(initialResponses);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [savingError, setSavingError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
-  const [consentAnswers, setConsentAnswers] = useState<
-    Record<string, IntakeConsentResponse>
+  const [isPending, startTransition] = useSubmissionTransition();
+  const [reviewed, setReviewed] = useState<
+    Record<string, Pick<RenderedConsentForm, "formType" | "renderedTemplateHash"> & { response: IntakeConsentResponse }>
   >({});
+  const consentAnswers: Record<string, IntakeConsentResponse> = {};
+  for (const form of consentForms) {
+    const saved = reviewed[form.templateId];
+    if (!form.portalCompletion && form.renderedTemplateHash && saved?.formType === form.formType &&
+        saved.renderedTemplateHash === form.renderedTemplateHash) {
+      consentAnswers[form.templateId] = saved.response;
+    }
+  }
   const [consentErrors, setConsentErrors] = useState<Record<string, string>>({});
 
   const hasConsentPhase = consentForms.length > 0;
@@ -86,10 +105,16 @@ export function IntakeWizard({
     templateId: string,
     response: IntakeConsentResponse | null,
   ) {
-    setConsentAnswers((prev) => {
+    const form = consentForms.find((f) => f.templateId === templateId);
+    if (!form || form.portalCompletion) return;
+    setReviewed((prev) => {
       const next = { ...prev };
       if (response === null) delete next[templateId];
-      else next[templateId] = response;
+      else next[templateId] = {
+        formType: form.formType,
+        renderedTemplateHash: form.renderedTemplateHash,
+        response,
+      };
       return next;
     });
     setConsentErrors((prev) => {
@@ -103,10 +128,9 @@ export function IntakeWizard({
   const onConsentPhase = step === CONSENT_PHASE;
   const current: Step | undefined = stepById(step, INTAKE_STEPS);
 
-  const visibleQuestions = useMemo(
-    () => visibleQuestionsForStep(step, responses, INTAKE_STEPS),
-    [step, responses, INTAKE_STEPS],
-  );
+  const askedOnStep = (stepId: number) =>
+    visibleQuestionsForStep(stepId, responses, INTAKE_STEPS).filter((q) => !hiddenKeys.includes(q.key));
+  const visibleQuestions = askedOnStep(step);
 
   if (catalogue.kind === "invalid") return <p>{QUESTIONNAIRE_UNAVAILABLE}</p>;
 
@@ -132,33 +156,63 @@ export function IntakeWizard({
     });
   }
 
+  function save(action: () => Promise<SaveResult>, onSaved: () => void) {
+    startTransition(async () => {
+      const result: SaveResult = await action().catch(lostResponse(LOST_REQUEST_FAILURE));
+      if (!result.ok) {
+        setSavingError(result.error);
+        setConflict(result.code === "conflict" || result.code === "terminal");
+        return;
+      }
+      setRevision(result.revision);
+      onSaved();
+    });
+  }
+
   function goBack() {
     if (step <= 1) return;
     const nextStep = step - 1;
     setSavingError(null);
-    setStep(nextStep);
-    startTransition(async () => {
-      const res = await saveIntakeStepAction({
+    save(
+      () => saveIntakeStepAction({
         token,
         expectedRevision: revision,
         step: Math.min(nextStep, TOTAL_STEPS),
         responses: outbound(),
-      });
-      if (!res.ok) { setSavingError(res.error); setConflict(res.code === "conflict" || res.code === "terminal"); }
-      else setRevision(res.revision);
-    });
+      }),
+      () => setStep(nextStep),
+    );
+  }
+
+  function showErrors(stepErrors: Record<string, string>, questions: ReadonlyArray<{ key: string }>) {
+    setErrors(stepErrors);
+    revealFirstInvalid(questions.map((q) => q.key), stepErrors);
+  }
+
+  function firstIncompleteStep(): { stepId: number; stepErrors: Record<string, string>; questions: ReadonlyArray<{ key: string }> } | null {
+    for (const s of INTAKE_STEPS) {
+      const questions = askedOnStep(s.id);
+      const stepErrors = validateVisibleAnswers(questions, responses, Date.now());
+      if (Object.keys(stepErrors).length > 0) return { stepId: s.id, stepErrors, questions };
+    }
+    return null;
   }
 
   function submit() {
-    startTransition(async () => {
-      const res = await submitIntakeAction({ token, expectedRevision: revision, responses: outbound() });
-      if (!res.ok) {
-        setSavingError(res.error);
-        setConflict(res.code === "conflict" || res.code === "terminal");
-        return;
-      }
-      router.push("/intake/thank-you");
-    });
+    const incomplete = firstIncompleteStep();
+    if (incomplete) {
+      setStep(incomplete.stepId);
+      showErrors(incomplete.stepErrors, incomplete.questions);
+      return;
+    }
+    if (onDeferredChange) {
+      onDeferredChange({ expectedRevision: revision, responses: outbound() });
+      return;
+    }
+    save(
+      () => submitIntakeAction({ token, expectedRevision: revision, responses: outbound() }),
+      () => router.push(submittedHref),
+    );
   }
 
   function goNext() {
@@ -169,6 +223,7 @@ export function IntakeWizard({
       );
       if (Object.keys(incomplete).length > 0) {
         setConsentErrors(incomplete);
+        revealFirstInvalid(consentForms.map((f) => f.templateId), incomplete, (id) => `consent-form-${id}`);
         return;
       }
       setConsentErrors({});
@@ -183,7 +238,7 @@ export function IntakeWizard({
       Date.now(),
     );
     if (Object.keys(stepErrors).length > 0) {
-      setErrors(stepErrors);
+      showErrors(stepErrors, visibleQuestions);
       return;
     }
     setErrors({});
@@ -191,21 +246,15 @@ export function IntakeWizard({
 
     if (step < lastPhase) {
       const nextStep = step + 1;
-      startTransition(async () => {
-        const res = await saveIntakeStepAction({
+      save(
+        () => saveIntakeStepAction({
           token,
-        expectedRevision: revision,
+          expectedRevision: revision,
           step: Math.min(nextStep, TOTAL_STEPS),
           responses: outbound(),
-        });
-        if (!res.ok) {
-          setSavingError(res.error);
-          setConflict(res.code === "conflict" || res.code === "terminal");
-          return;
-        }
-        setRevision(res.revision);
-        setStep(nextStep);
-      });
+        }),
+        () => setStep(nextStep),
+      );
       return;
     }
 
@@ -233,29 +282,31 @@ export function IntakeWizard({
         )}
       </div>
 
-      {onConsentPhase ? (
-        <IntakeConsentForms
-          forms={consentForms}
-          answers={consentAnswers}
-          onChange={setConsentAnswer}
-          errors={consentErrors}
-        />
-      ) : (
-        <div className="flex flex-col gap-5">
-          {visibleQuestions.map((q) => (
-            <IntakeQuestionField
+      <fieldset disabled={isPending} className="min-w-0">
+        {onConsentPhase ? (
+          <IntakeConsentForms
+            forms={consentForms}
+            answers={consentAnswers}
+            onChange={setConsentAnswer}
+            errors={consentErrors}
+          />
+        ) : (
+          <div className="flex flex-col gap-5">
+            {visibleQuestions.map((q) => (
+              <IntakeQuestionField
                 noneValue={catalogue.noneValue}
-              key={q.key}
-              q={q}
-              value={responses[q.key]}
-              notesValue={responses[`${q.key}_notes`]}
-              onChange={(v) => setValue(q.key, v)}
-              onNotesChange={(v) => setValue(`${q.key}_notes`, v)}
-              error={errors[q.key]}
-            />
-          ))}
-        </div>
-      )}
+                key={q.key}
+                q={q}
+                value={responses[q.key]}
+                notesValue={responses[`${q.key}_notes`]}
+                onChange={(v) => setValue(q.key, v)}
+                onNotesChange={(v) => setValue(`${q.key}_notes`, v)}
+                error={errors[q.key]}
+              />
+            ))}
+          </div>
+        )}
+      </fieldset>
 
       {conflict && (
         <button type="button" className="text-sm underline" onClick={() => window.location.reload()}>
@@ -263,7 +314,7 @@ export function IntakeWizard({
         </button>
       )}
       {savingError && (
-        <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
           {savingError}
         </p>
       )}
@@ -286,7 +337,7 @@ export function IntakeWizard({
           {isPending
             ? "Saving..."
             : step === lastPhase
-              ? "Submit intake"
+              ? onDeferredChange ? "Continue to review" : "Submit intake"
               : "Continue"}
         </button>
       </div>

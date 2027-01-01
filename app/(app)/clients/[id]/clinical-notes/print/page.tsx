@@ -1,8 +1,7 @@
 import { displayArea } from "@/lib/sessions/display-area";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { getClientById } from "@/lib/supabase/queries";
+import { getClientRowById, requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { getClinicalNotesForExport } from "@/lib/clinical-notes/queries";
 import type { ClinicalNoteKind, ClinicalNoteWithAuthor } from "@/lib/types/database";
@@ -14,16 +13,6 @@ const KIND_LABEL: Record<ClinicalNoteKind, string> = {
   consultation: "Consultation notes",
   skin_hair_analysis: "Skin & hair analysis",
 };
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
 
 function sortNewestFirst(
   notes: ClinicalNoteWithAuthor[],
@@ -42,9 +31,8 @@ export default async function ClinicalNotesPrintPage({
 }) {
   const { id } = await params;
   const { studio } = await requirePractitionerWithStudio();
-  const data = await getClientById(studio.id, id);
-  if (!data) notFound();
-  const { client } = data;
+  const client = await getClientRowById(studio.id, id);
+  if (!client) notFound();
 
   const [consultation, skinHair] = await Promise.all([
     getClinicalNotesForExport(id, "consultation"),
@@ -54,6 +42,17 @@ export default async function ClinicalNotesPrintPage({
     { kind: "consultation", notes: sortNewestFirst(consultation) },
     { kind: "skin_hair_analysis", notes: sortNewestFirst(skinHair) },
   ];
+
+  const dateFormatter = new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  function formatDate(iso: string): string {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return dateFormatter.format(d);
+  }
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 print:px-0 print:py-0">

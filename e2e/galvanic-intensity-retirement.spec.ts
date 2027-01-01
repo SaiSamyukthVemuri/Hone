@@ -53,7 +53,7 @@ test.describe("galvanic intensity is retired from every current write path", () 
   test("(1) in-form Copy settings copies valid reusable settings but NEVER galvanic intensity", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     const { blockId: sourceBlockId } =
       await seedE2eChartedBlendBlockWithGalvanicIntensity(seed, sessionId, SOURCE);
@@ -105,7 +105,7 @@ test.describe("galvanic intensity is retired from every current write path", () 
   test("(2) the primary block-form create stores galvanic_intensity_percent = NULL (no input to supply)", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -130,7 +130,7 @@ test.describe("galvanic intensity is retired from every current write path", () 
   test("(3) a FORGED add-another-pass request carrying galvanic_intensity_percent=42 still stores NULL", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     // A real blend block to add a pass onto (its primary entry carries 42).
     const { blockId } = await seedE2eChartedBlendBlockWithGalvanicIntensity(
@@ -192,7 +192,7 @@ test.describe("galvanic intensity is retired from every current write path", () 
   test("(4) creating the first entry through the update-area action stores NULL", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     // A bare blend block with NO entry — editing it INSERTS the first entry.
     const { blockId } = await seedE2eBareBlock(seed, sessionId, { mode: "blend" });
@@ -219,7 +219,7 @@ test.describe("galvanic intensity is retired from every current write path", () 
   test("(5) editing an existing historical entry preserves its stored galvanic intensity exactly", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     const { blockId } = await seedE2eChartedBlendBlockWithGalvanicIntensity(
       seed,

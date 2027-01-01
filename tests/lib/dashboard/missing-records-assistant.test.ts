@@ -93,7 +93,8 @@ describe("buildMissingRecordsAssistant item types", () => {
     expect(item.type).toBe("intake");
     expect(item.priority).toBe(4);
     expect(item.chip).toBe("Intake incomplete");
-    expect(item.href).toBe("/clients/c1");
+    expect(item.href).toBe("/clients/c1/intake");
+    expect(item.actionLabel).toBe("Open intake");
   });
 
   // DASH-TRUTH-01: a for-next-visit note with nothing booked is clinical
@@ -193,7 +194,7 @@ describe("safe routes and wording", () => {
       incompleteIntakes: [intake({ clientId: "c4" })],
     });
     const safe =
-      /^\/clients\/[\w-]+(\/sessions\/[\w-]+|\/sessions\/new\?appointment_id=[\w-]+)?$/;
+      /^\/clients\/[\w-]+(\/intake|\/sessions\/[\w-]+|\/sessions\/new\?appointment_id=[\w-]+)?$/;
     for (const item of a.items) {
       expect(item.href).toMatch(safe);
       expect(item.href).not.toMatch(/https?:|token|stripe|exposure/i);
@@ -289,7 +290,7 @@ describe("dashboard wiring (source pins)", () => {
   it("the dashboard loads the assistant and feeds it to the ONE To-do model", () => {
     expect(PAGE).toMatch(/getMissingRecordsAssistant\(/);
     expect(PAGE).toMatch(/assistant: followUpAssistant/);
-    expect(PAGE).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
+    expect(PAGE).toMatch(/<NeedsAttentionPanel\s+needs=\{\{[^}]*\bclients: v\.shown\.clients\b/);
     // ...and the retired card is really gone, not merely unrendered.
     expect(PAGE).not.toMatch(/FollowUpAssistantCard/);
   });

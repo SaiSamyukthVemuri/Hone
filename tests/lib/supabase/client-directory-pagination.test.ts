@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   rows: [] as Row[], cap: 1000, failAfter: Infinity,
   onRead: null as null | ((page: number) => void),
   ignoreCursor: false,
+  counts: false,
   requests: [] as Array<{ from: number; studio: unknown; archived: boolean; orders: string[]; cursor: string | null }>,
 }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -15,6 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({
       let from = 0;
       let to = Infinity;
       const orders: Array<{ key: keyof Row; ascending: boolean }> = [];
+      let wantsCount = false;
       const run = () => {
         const page = state.requests.length;
         state.onRead?.(page);
@@ -29,10 +31,11 @@ vi.mock("@/lib/supabase/server", () => ({
           }
           return 0;
         });
-        return { data: rows.slice(from, Math.min(to + 1, from + state.cap)).map((row) => ({ ...row })), error: null };
+        const count = wantsCount && state.counts ? rows.length : null;
+        return { count, data: rows.slice(from, Math.min(to + 1, from + state.cap)).map((row) => ({ ...row })), error: null };
       };
       const query = {
-        select: () => query,
+        select: (_columns: string, options?: { count?: string }) => { wantsCount = options?.count === "exact"; return query; },
         eq: (_key: string, value: unknown) => { studio = value; return query; },
         gt: (key: keyof Row, value: string) => { cursor = { key, value }; return query; },
         is: () => { archived = false; return query; },
@@ -54,7 +57,7 @@ function seed(count: number, archived = false) {
   state.rows.push({ id: "foreign", name: "Other", studio_id: "B", archived_at: archived ? "2026-10-20T10:00:00Z" : null });
   state.rows.push({ id: "opposite", name: "Other", studio_id: "A", archived_at: archived ? null : "2026-10-20T10:00:00Z" });
 }
-beforeEach(() => { state.rows = []; state.requests = []; state.cap = 1000; state.failAfter = Infinity; state.onRead = null; state.ignoreCursor = false; });
+beforeEach(() => { state.rows = []; state.requests = []; state.cap = 1000; state.failAfter = Infinity; state.onRead = null; state.ignoreCursor = false; state.counts = false; });
 describe("DAT-001 complete studio-scoped client directories", () => {
   it.each([false, true])("loads beyond the API ceiling with deterministic ties (archived=%s)", async (archived) => {
     seed(1305, archived);
@@ -122,6 +125,28 @@ describe("#9814332907456 mutable directory membership and display order", () => 
   });
   it("refuses repeated pages rather than returning a partial directory when the server ignores progression", async () => {
     seed(9); state.cap = 3; state.ignoreCursor = true;
+    await expect(getClientsForStudio("A")).rejects.toThrow("Failed to load clients");
+  });
+});
+describe("a directory that fits one page is read once", () => {
+  it.each([false, true])("stops after page one when it holds every client it counted (archived=%s)", async (archived) => {
+    seed(400, archived); state.counts = true;
+    expect(await (archived ? getArchivedClientsForStudio("A") : getClientsForStudio("A"))).toHaveLength(400);
+    expect(state.requests).toHaveLength(1);
+  });
+  it("still pages to an empty page when the count is missing", async () => {
+    seed(400);
+    expect(await getClientsForStudio("A")).toHaveLength(400);
+    expect(state.requests).toHaveLength(2);
+  });
+  it("pages to an empty page when the server returns fewer rows than it counted, even if a client is archived meanwhile", async () => {
+    seed(9); state.cap = 3; state.counts = true;
+    state.onRead = (page) => { if (page === 1) state.rows.find((row) => row.id === "00000")!.archived_at = "2026-10-21T10:00:00Z"; };
+    expect((await getClientsForStudio("A")).map((row) => row.id)).toEqual(Array.from({ length: 9 }, (_, i) => String(i).padStart(5, "0")));
+    expect(state.requests).toHaveLength(4);
+  });
+  it("refuses a repeated page even with a count", async () => {
+    seed(9); state.cap = 3; state.ignoreCursor = true; state.counts = true;
     await expect(getClientsForStudio("A")).rejects.toThrow("Failed to load clients");
   });
 });

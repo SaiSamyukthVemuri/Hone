@@ -13,6 +13,7 @@ import {
   sql,
 } from "../e2e/helpers/seed";
 import { ensureLastVisitDetailsOpen } from "../e2e/helpers/last-visit-details";
+import { openVisit } from "../e2e/helpers/today-row";
 
 // RECORDED ACCEPTANCE WALKTHROUGH for the dashboard visit workflow (#1775), on desktop and on a phone.
 // FAKE STRIPE LANE ONLY: this file lives under e2e-payment/, whose config starts the app with the server-only fake
@@ -89,7 +90,9 @@ for (const screen of SCREENS) {
       await expect(row(page)).toBeVisible();
 
       await test.step("1. Last visit details opens once and shows the settings and the notes", async () => {
-        await expect(row(page).getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for today ${PLAN}`);
+        await openVisit(row(page));
+        await expect(row(page).getByTestId("dashboard-prep-remember")).toBeVisible();
+        await expect(row(page).getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for this visit ${PLAN}`);
         const toggle = row(page).getByRole("button", { name: /^Last visit details for / });
         await ensureLastVisitDetailsOpen(toggle);
         const full = row(page).getByTestId("dashboard-memory-full");
@@ -117,10 +120,10 @@ for (const screen of SCREENS) {
       await test.step("4. Checkout offers all six choices and an editable fee; $90 becomes $75.50 with $50.25 by e-transfer", async () => {
         await row(page).getByRole("button", { name: "Checkout", exact: true }).click();
         const draft = page.getByRole("alertdialog");
-        for (const name of ["Stripe", "Cash", "E-transfer", "Other external", "Still owes", "Waive fee"]) {
+        for (const name of ["Card", "Cash", "E-transfer", "Other external", "Still owes", "Waive fee"]) {
           await expect(draft.getByRole("button", { name, exact: true }), `${name} is offered and usable`).toBeEnabled();
         }
-        for (const name of ["Stripe", "Cash", "Other external", "Still owes", "Waive fee", "E-transfer"]) {
+        for (const name of ["Card", "Cash", "Other external", "Still owes", "Waive fee", "E-transfer"]) {
           await draft.getByRole("button", { name, exact: true }).click();
           await expect(draft.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
         }
@@ -128,12 +131,9 @@ for (const screen of SCREENS) {
         await draft.getByLabel("Reason for price adjustment", { exact: true }).fill("Shortened visit");
         await draft.getByLabel("Amount received", { exact: true }).fill("50.25");
         await shot(page, "4a-checkout-draft");
-        await draft.getByRole("button", { name: "Finish visit", exact: true }).click();
-        const checkout = page.getByRole("dialog");
-        await expect(checkout.getByLabel("Final fee", { exact: true })).toHaveValue("75.50");
-        await expect(checkout.getByText("Balance remaining $25.25 CAD", { exact: true })).toBeVisible();
+        await expect(draft.getByText("Balance remaining $25.25 CAD", { exact: true })).toBeVisible();
         // The fixed checkout backdrop must cover the viewport even on the compact dashboard action row.
-        const backdrop = checkout.locator("..");
+        const backdrop = draft.locator("..");
         const bounds = await backdrop.boundingBox();
         expect(bounds?.x).toBe(0);
         expect(bounds?.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
@@ -143,7 +143,11 @@ for (const screen of SCREENS) {
         );
         expect(await receipts()).toEqual([]);
         await shot(page, "4b-checkout-confirm");
-        await checkout.getByRole("button", { name: "Confirm payment · $50.25 CAD", exact: true }).click();
+        const record = draft.getByRole("button", { name: "Record $50.25 CAD", exact: true });
+        await draft.getByLabel("Amount received", { exact: true }).blur();
+        await expect(record).toBeEnabled();
+        await record.scrollIntoViewIfNeeded();
+        await record.click();
         await expect.poll(receipts).toEqual([{ method: "paid_e_transfer", reference_fee_cents: 9000, quoted_amount_cents: 7550, amount_cents: 5025 }]);
         expect(await sql("select id from public.payment_charge_attempts where studio_id = $1", [studio.studioId])).toEqual([]);
         await page.goto("/dashboard?period=month");
@@ -151,12 +155,17 @@ for (const screen of SCREENS) {
         await shot(page, "4c-after-checkout");
         // The balance itself is read back on the visit's own page, reloaded fresh: $25.25 still owed of $75.50.
         await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+        await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new");
+        const paymentDetails = page.locator("#session-payment details > summary").first();
+        await expect(paymentDetails).toHaveText("Payment details");
+        await paymentDetails.click();
         await expect(page.getByText(/\$25\.25 still owed of \$75\.50/)).toBeVisible();
         await shot(page, "4d-balance-on-the-visit");
         await page.goto("/dashboard?period=month");
       });
 
       await test.step("5. Rebook goes to the full calendar and returns to the same row with the next appointment", async () => {
+        await openVisit(row(page));
         await row(page).getByRole("link", { name: "Rebook", exact: true }).click();
         await expect(page).toHaveURL((u) => u.pathname === "/calendar" && u.searchParams.get("rebook") === appointmentId);
         const nextWeek = addDays(todayInTz(tz), 7);
@@ -185,6 +194,7 @@ for (const screen of SCREENS) {
         await expect(page).toHaveURL((u) => u.pathname === "/dashboard" && u.hash === `#appointment-${appointmentId}`);
         const visits = await getClientAppointmentsWithPractitioner(studio.studioId, clientId);
         const next = visits.find((v) => v.id !== appointmentId)!;
+        await openVisit(row(page));
         await expect(row(page).locator(`a[href="/calendar/${next.id}"]`)).toBeVisible();
         await shot(page, "5b-back-on-the-row");
 

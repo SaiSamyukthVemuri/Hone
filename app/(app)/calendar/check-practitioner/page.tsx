@@ -39,7 +39,10 @@ export default async function CheckPractitionerPage() {
         .order("id")
         .range(page * PAGE, page * PAGE + PAGE - 1),
     );
-  const pracPromise = supabase.from("practitioners").select("id, role, active, display_name, email").eq("studio_id", studio.id);
+  const pracPromise = Promise.resolve(
+    supabase.from("practitioners").select("id, role, active, display_name, email").eq("studio_id", studio.id),
+  );
+  pracPromise.catch(() => undefined);
   const pageData: unknown[] = [];
   let apptError: unknown = null;
   let complete = false;
@@ -219,6 +222,7 @@ export default async function CheckPractitionerPage() {
                     <div>
                       <Link
                         href={`/calendar/${it.id}`}
+                        prefetch={false}
                         data-testid="check-practitioner-open"
                         className="inline-flex min-h-[44px] items-center text-sm font-medium underline underline-offset-2"
                       >

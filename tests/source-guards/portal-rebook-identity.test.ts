@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import path from "node:path";
+import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 
 // EMERG-PORTAL-REBOOK-01: the identity boundary, pinned at the source.
 //
@@ -264,6 +265,44 @@ describe("the comment stripper itself", () => {
  * global flag and used one call at a time.
  */
 const REASSIGNED_CLIENT_ID = /\bclientId\s*=(?!\s*session\.clientId\b)/;
+// page_owner names whose page was rendered. It may only refuse a request, never select a client.
+const BOOKING_CHOICES = ["holdId", "notes", "page_owner", "serviceId", "startsAt"];
+const pageOwnerReads = (source: string) => source.match(/formData\.get\("page_owner"\)[^\n]*/g) ?? [];
+const REFUSES_ONLY = /^formData\.get\("page_owner"\) !== portalPageOwner\(\{ studioId: studio\.id, clientId \}\)\) \{$/;
+const FIRST_VISIT_CHOICES = [MARKETING_CONSENT_FIELD, "referral_source", "sms_phone_fingerprint"];
+
+function formReads(source: string) {
+  const sf = parse(source, ts.ScriptKind.TS);
+  const reads: { field: string; firstVisitOnly: boolean }[] = [];
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node)) {
+      const method = node.expression;
+      if ((ts.isPropertyAccessExpression(method) || ts.isElementAccessExpression(method))
+        && ts.isIdentifier(method.expression) && method.expression.text === "formData") {
+        const key = node.arguments[0];
+        let field = method.getText(sf);
+        if (ts.isPropertyAccessExpression(method) && method.name.text === "get" && key) {
+          field = ts.isStringLiteralLike(key) ? key.text : key.getText(sf);
+          if (field === "MARKETING_CONSENT_FIELD" && ts.isIdentifier(key)) field = MARKETING_CONSENT_FIELD;
+        }
+        let firstVisitOnly = false;
+        for (let parent = node.parent; parent; parent = parent.parent) {
+          if (ts.isIfStatement(parent) && parent.expression.getText(sf) === "stepsRequired && resolved.ctx.firstVisit"
+            && within(sf, node, parent.thenStatement)) {
+            firstVisitOnly = true;
+            break;
+          }
+        }
+        reads.push({ field, firstVisitOnly });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return reads;
+}
+
+const uniqueFields = (reads: ReturnType<typeof formReads>) => [...new Set(reads.map(({ field }) => field))].sort();
 
 describe("identity comes from the session, never from the form", () => {
   it("resolves the session before it reads anything submitted", () => {
@@ -305,24 +344,28 @@ describe("identity comes from the session, never from the form", () => {
     expect(REASSIGNED_CLIENT_ID.test(`const clientId = session.clientId;`)).toBe(false);
   });
 
-  it("the form supplies ONLY choices", () => {
-    const reads = [
-      ...CODE.matchAll(/formData\.get\(\s*["']([a-zA-Z_]+)["']\s*\)/g),
-    ].map((m) => m[1]);
-    expect(reads.length).toBeGreaterThan(0);
-    expect(
-      [...new Set(reads)].sort(),
-      "serviceId and startsAt are the choices; notes is the existing booking " +
-        "contract's own optional note. Nothing else may be read.",
-    ).toEqual(["notes", "serviceId", "startsAt"]);
+  it("reads only booking choices and the first-visit preferences", () => {
+    expect(CODE).toMatch(/import\s*\{[^}]*\bMARKETING_CONSENT_FIELD\b[^}]*\}\s*from\s*"@\/lib\/booking\/marketing-consent"/);
+    const reads = formReads(CODE);
+    expect(uniqueFields(reads.filter((read) => !read.firstVisitOnly))).toEqual(BOOKING_CHOICES);
+    expect(uniqueFields(reads.filter((read) => read.firstVisitOnly))).toEqual(FIRST_VISIT_CHOICES);
   });
 
-  it("the BROWSER sends only those three fields too", () => {
+  it("uses the page's owner only to refuse", () => {
+    const reads = pageOwnerReads(CODE);
+    expect(reads).toHaveLength(2);
+    for (const read of reads) expect(read).toMatch(REFUSES_ONLY);
+    expect(CODE.match(/return refuse\("unavailable", PORTAL_PAGE_CHANGED\);/g)).toHaveLength(2);
+    // NEGATIVE CONTROL.
+    expect(pageOwnerReads(`const clientId = formData.get("page_owner");`)[0]).not.toMatch(REFUSES_ONLY);
+  });
+
+  it("the BROWSER sends only the booking choices and whose page it is", () => {
     const sent = [...FORM_CODE.matchAll(/fd\.set\(\s*["']([a-zA-Z_]+)["']/g)].map(
       (m) => m[1],
     );
     expect(sent.length).toBeGreaterThan(0);
-    expect([...new Set(sent)].sort()).toEqual(["notes", "serviceId", "startsAt"]);
+    expect([...new Set(sent)].sort()).toEqual(["notes", "page_owner", "serviceId", "startsAt"]);
   });
 
   describe("the guards are not vacuous", () => {
@@ -337,23 +380,16 @@ describe("identity comes from the session, never from the form", () => {
       );
     });
 
-    it("the allowed-field rule fails when a fourth field is read", () => {
-      const widened = codeOnly(
-        [
-          `formData.get("serviceId");`,
-          `formData.get("startsAt");`,
-          `formData.get("notes");`,
-          `formData.get("email");`,
-        ].join("\n"),
-      );
-      const reads = [
-        ...widened.matchAll(/formData\.get\(\s*["']([a-zA-Z_]+)["']\s*\)/g),
-      ].map((m) => m[1]);
-      expect([...new Set(reads)].sort()).not.toEqual([
-        "notes",
-        "serviceId",
-        "startsAt",
-      ]);
+    it("rejects identity fields, unknown computed reads and preferences outside the first-visit gate", () => {
+      for (const extra of [
+        `formData.get("email");`,
+        `formData.get(identityField);`,
+        `formData["get"]("clientId");`,
+        `formData.get("referral_source");`,
+      ]) {
+        const reads = formReads(`${CODE}\n${extra}`);
+        expect(uniqueFields(reads.filter((read) => !read.firstVisitOnly))).not.toEqual(BOOKING_CHOICES);
+      }
     });
   });
 });

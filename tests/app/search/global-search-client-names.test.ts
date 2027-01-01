@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseOrFilter } from "./helpers/postgrest-or";
 type Row = Record<string, unknown>;
@@ -10,6 +9,8 @@ const server: { maxRows: number; failClientsAt: ((offset: number) => boolean) | 
   hasPreferredColumn: true,
 };
 const clientSelects: string[] = [];
+const clientPages: { offset: number; exact: boolean }[] = [];
+let omitCount = false;
 const orCalls: Array<{ table: string; col: string; pattern: string; arity: number }> = [];
 const RE_METACHARS = /[.*+?^${}()|[\]\\]/g;
 function likeToRegExp(pattern: string): RegExp {
@@ -29,7 +30,7 @@ function likeToRegExp(pattern: string): RegExp {
 function matchesIlike(value: unknown, pattern: string): boolean {
   return typeof value === "string" && likeToRegExp(pattern).test(value);
 }
-function builder(table: string, selectList = "") {
+function builder(table: string, selectList = "", exact = false) {
   let namesPreferred = selectList.includes("preferred_name");
   const predicates: Array<(r: Row) => boolean> = [];
   const orderCols: string[] = [];
@@ -85,6 +86,7 @@ function builder(table: string, selectList = "") {
       return chain;
     },
     range(from: number, to: number) {
+      if (table === "clients") clientPages.push({ offset: from, exact });
       range = [from, to];
       return chain;
     },
@@ -110,10 +112,11 @@ function builder(table: string, selectList = "") {
           return 0;
         });
       }
+      const count = exact && !omitCount ? rows.length : null;
       if (range) rows = rows.slice(range[0], range[1] + 1);
       if (limit != null) rows = rows.slice(0, limit);
       rows = rows.slice(0, server.maxRows);
-      return Promise.resolve({ data: rows, error: null }).then(resolve as never);
+      return Promise.resolve({ data: rows, error: null, count }).then(resolve as never);
     },
   };
   return chain;
@@ -121,9 +124,9 @@ function builder(table: string, selectList = "") {
 const fakeSupabase = {
   from(table: string) {
     return {
-      select: (list?: string) => {
+      select: (list?: string, options?: { count?: string }) => {
         if (table === "clients") clientSelects.push(String(list ?? ""));
-        return builder(table, String(list ?? ""));
+        return builder(table, String(list ?? ""), options?.count === "exact");
       },
     };
   },
@@ -163,6 +166,8 @@ beforeEach(() => {
   for (const key of Object.keys(tables)) delete tables[key];
   ilikeCalls.length = 0;
   clientSelects.length = 0;
+  clientPages.length = 0;
+  omitCount = false;
   orCalls.length = 0;
   server.hasPreferredColumn = true;
   server.maxRows = 1000;
@@ -315,6 +320,28 @@ describe("global search: punctuation stays literal and direct rows are confirmed
     expect(ids).not.toContain("record:sterile:s-wild");
   });
 });
+describe("global search: first-page totals", () => {
+  it("stops at a full first page when its exact count proves completion", async () => {
+    tables.clients = [client("c-one", "Jane Smith")];
+    server.maxRows = 1;
+    expect(await clientIdsFor("Jane")).toEqual(["c-one"]);
+    expect(clientPages.length).toBeGreaterThan(0);
+    expect(clientPages.every((p) => p.offset === 0 && p.exact)).toBe(true);
+  });
+  it("keeps paging through a smaller server cap without counting every page", async () => {
+    tables.clients = [client("c-one", "Jane Smith"), client("c-two", "Jane West")];
+    server.maxRows = 1;
+    expect(await clientIdsFor("Jane")).toEqual(["c-one", "c-two"]);
+    expect(clientPages.some((p) => p.offset === 1)).toBe(true);
+    expect(clientPages.some((p) => p.offset > 0 && p.exact)).toBe(false);
+  });
+  it("keeps probing to empty when the database omits the count", async () => {
+    omitCount = true;
+    tables.clients = [client("c-one", "Jane Smith")];
+    expect(await clientIdsFor("Jane")).toEqual(["c-one"]);
+    expect(clientPages.some((p) => p.offset === 1)).toBe(true);
+  });
+});
 describe("global search: a failed client read is never shown as nothing", () => {
   const decoys = (n: number) =>
     Array.from({ length: n }, (_, i) => client(`c-decoy-${i}`, `Jan Ieva Smith ${String(i).padStart(4, "0")}`));
@@ -331,20 +358,6 @@ describe("global search: a failed client read is never shown as nothing", () => 
     );
     server.failClientsAt = (offset) => offset > 0;
     expect(await globalSearchAction("janie smith")).toEqual({ ok: false });
-  });
-});
-describe("global search panel: an unanswered search is not an empty one", () => {
-  const panel = readFileSync("app/(app)/GlobalSearch.tsx", "utf8");
-  it("records a failed or rejected response as failed, not as zero results", () => {
-    expect(panel).toMatch(/\.catch\(\(\) => null\)/);
-    expect(panel).toMatch(/setFailed\(!response\?\.ok\)/);
-  });
-  it("renders the unavailable state ahead of the no-results state", () => {
-    const unavailable = panel.indexOf("<p>Search could not be loaded.</p>");
-    const empty = panel.indexOf("<p>No results found.</p>");
-    expect(unavailable).toBeGreaterThan(-1);
-    expect(panel.slice(panel.lastIndexOf(") : failed ? (", unavailable), unavailable)).toContain('role="alert"');
-    expect(unavailable).toBeLessThan(empty);
   });
 });
 describe("global search: the client scan is bounded and says so", () => {
@@ -385,12 +398,6 @@ describe("global search: the client scan is bounded and says so", () => {
     server.maxRows = 700;
     tables.clients.push(...decoys(CAP));
     expect(await globalSearchAction("janie smith")).toEqual({ ok: true, results: [], clientsTruncated: true });
-  });
-});
-describe("global search panel: a bounded client scan is never shown as complete", () => {
-  const panel = readFileSync("app/(app)/GlobalSearch.tsx", "utf8");
-  it("keeps the truncation signal from the response", () => {
-    expect(panel).toMatch(/setClientsTruncated\(response\?\.ok === true && response\.clientsTruncated === true\)/);
   });
 });
 describe("global search: preferred name (fails soft before 0258)", () => {

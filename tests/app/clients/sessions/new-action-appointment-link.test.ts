@@ -111,3 +111,28 @@ describe("CLN-002 committed appointment lineage before action side effects", () 
     expect(runtime.postcare).not.toHaveBeenCalled();
   });
 });
+
+describe("HON-202: a paused studio's chart refusal is a page, not the generic error", () => {
+  const client = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const form = (appointment?: string) => {
+    const f = new FormData();
+    f.set("client_id", client);
+    f.set("modality", "electrolysis");
+    if (appointment) f.set("appointment_id", appointment);
+    return f;
+  };
+  beforeEach(() => vi.clearAllMocks());
+  it.each(["subscription_payment_required", "subscription_canceled"])(
+    "the database's %s refusal redirects to the paused message, with no appointment",
+    async (raised) => {
+      runtime.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: raised } });
+      await expect(startSessionAction(form())).rejects.toThrow(
+        `REDIRECT:/clients/${client}/sessions/new?refused=billing_paused`,
+      );
+    },
+  );
+  it("control: any other start failure still throws the generic error", async () => {
+    runtime.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "something else" } });
+    await expect(startSessionAction(form())).rejects.toThrow(/^Failed to start session/);
+  });
+});

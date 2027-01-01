@@ -1,8 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { seedOperatorAuthUser } from "./helpers/seed";
+import { insertBareStudio, seedOperatorAuthUser, sql } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-const NAMES = ["Overview", "New studio", "Rollouts", "Ops alerts", "Exit to app", "Sign out"] as const;
+import { settled } from "./helpers/settled";
+const NAMES = ["Overview", "Studios", "Onboarding", "Subscriptions", "Revenue", "Taxes", "Terms notice", "Operations", "Leads", "Feature rollouts", "Audit log", "Exit to app", "Sign out"] as const;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 async function loginOperator(page: Page): Promise<void> {
@@ -20,11 +21,14 @@ function control(page: Page, name: (typeof NAMES)[number]): Locator {
 }
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
+  await settled(row);
   const rest = await bg(row);
   await row.hover();
+  await settled(row);
   const hover = await bg(row);
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
+  await settled(row);
   const pressed = await bg(row);
   await page.mouse.move(1, 1);
   await page.mouse.up();
@@ -85,23 +89,19 @@ async function focusRing(page: Page, row: Locator, label: string) {
 async function checkAll(page: Page) {
   await loginOperator(page);
   await page.goto("/admin");
+  const menu = page.getByRole("button", { name: "Menu" });
+  if (await menu.isVisible()) await menu.click();
   await expect(page.getByTestId("admin-nav")).toBeVisible();
   for (const name of NAMES) {
     const row = control(page, name);
     await expect(row, `${name} is present`).toBeVisible();
     const box = await row.boundingBox();
-    expect(box?.height ?? 0, `${name}: at least 44px tall`).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0, `${name}: at least 36px tall with a mouse`).toBeGreaterThanOrEqual(36);
     await threeStates(page, row, name);
     await focusRing(page, row, name);
   }
 }
-test("desktop: the six admin header controls show hover, pressed and focus and are 44px tall", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await checkAll(page);
-});
-test("390 px: the six admin header controls show hover, pressed and focus, and the header does not scroll sideways", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await checkAll(page);
+async function expectNoSidewaysScroll(page: Page, label: string) {
   const { overflow, culprits } = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const wide = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => el.getBoundingClientRect().right > width + 0.5);
@@ -111,5 +111,51 @@ test("390 px: the six admin header controls show hover, pressed and focus, and t
     const name = (el: HTMLElement) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}.${[...el.classList].slice(0, 4).join(".")} right=${Math.round(el.getBoundingClientRect().right)}`;
     return { overflow: document.documentElement.scrollWidth - width, culprits: outermost.slice(0, 5).map(name) };
   });
-  expect(overflow, `no horizontal scroll at 390 px; widest offenders: ${culprits.join(" | ") || "none found"}`).toBeLessThanOrEqual(0);
+  expect.soft(overflow, `${label}: no horizontal scroll at 390 px; widest offenders: ${culprits.join(" | ") || "none found"}`).toBeLessThanOrEqual(0);
+}
+test("desktop: every admin navigation row shows hover, pressed and focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await checkAll(page);
+});
+test("390 px: every admin navigation row shows hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkAll(page);
+  await expectNoSidewaysScroll(page, "/admin");
+});
+test("390 px: long alert names, routes and studio names do not make the admin pages scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const event = "charge_refunded_cumulative_evidence_refused";
+  const route = "lib/billing/" + "session-payment-charge/".repeat(4) + "run";
+  const studio = await insertBareStudio("studio-with-quite-a-long-name-for-a-phone-screen");
+  const rows = await sql<{ id: string }>(
+    `insert into public.ops_alerts (severity, event, message, studio_id, route, resolved_at)
+     values ('critical', $1, 'Made-up alert', $2, $3, null), ('critical', $1, 'Made-up alert', $2, $3, now()) returning id`,
+    [event, studio.studioId, route],
+  );
+  try {
+    await loginOperator(page);
+    for (const path of ["/admin/ops-alerts", "/admin/payments/manual-review"]) {
+      await page.goto(path);
+      await expect(page.getByText(event).first()).toBeVisible();
+      await expectNoSidewaysScroll(page, path);
+    }
+    await page.goto("/admin/rollouts");
+    await expect(page.getByRole("option", { name: studio.name }).first()).toBeAttached();
+    await expectNoSidewaysScroll(page, "/admin/rollouts");
+  } finally {
+    await sql("delete from public.ops_alerts where id = any($1::uuid[])", [rows.map((r) => r.id)]);
+    await sql("delete from public.studios where id = $1", [studio.studioId]);
+  }
+});
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("every admin navigation row is 44px tall, and the menu closes on the next page", async ({ page }) => {
+    await loginOperator(page);
+    await page.goto("/admin");
+    await page.getByRole("button", { name: "Menu" }).tap();
+    for (const name of NAMES) expect((await control(page, name).boundingBox())?.height ?? 0, name).toBeGreaterThanOrEqual(44);
+    await control(page, "Onboarding").tap();
+    await expect(page.getByRole("heading", { name: "Onboarding", level: 1 })).toBeVisible();
+    await expect(page.getByTestId("admin-nav")).toBeHidden();
+  });
 });

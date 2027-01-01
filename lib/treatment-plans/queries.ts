@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getActualMinutesForPlans } from "@/lib/treatment-time/queries";
 import type {
+  Session,
   TreatmentPlan,
   TreatmentPlanStage,
 } from "@/lib/types/database";
@@ -16,10 +17,7 @@ export type TreatmentPlanWithStages = TreatmentPlanWithCount & {
   actual_session_count: number;
 };
 
-export async function getTreatmentPlansForClient(
-  studioId: string,
-  clientId: string,
-): Promise<TreatmentPlanWithStages[]> {
+async function loadClientPlans(studioId: string, clientId: string) {
   const supabase = await createClient();
 
   const { data: plans, error: plansErr } = await supabase
@@ -32,17 +30,53 @@ export async function getTreatmentPlansForClient(
   if (plansErr) throw new Error(`Failed to load plans: ${dbErrorCode(plansErr)}`);
 
   const rows = (plans ?? []) as TreatmentPlan[];
-  if (rows.length === 0) return [];
+  if (rows.length === 0) return null;
 
   const ids = rows.map((p) => p.id);
+  const attachedSessions = supabase
+    .from("sessions")
+    .select("treatment_plan_id")
+    .eq("studio_id", studioId)
+    .in("treatment_plan_id", ids)
+    .is("deleted_at", null);
+
+  return { supabase, rows, ids, attachedSessions };
+}
+
+function attachedCounts(result: {
+  data: Pick<Session, "treatment_plan_id">[] | null;
+  error: unknown;
+}) {
+  if (result.error) {
+    throw new Error(`Failed to load plan counts: ${dbErrorCode(result.error)}`);
+  }
+  const counts = new Map<string, number>();
+  for (const { treatment_plan_id: id } of result.data ?? []) {
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export async function getTreatmentPlansWithCountsForClient(
+  studioId: string,
+  clientId: string,
+): Promise<TreatmentPlanWithCount[]> {
+  const plans = await loadClientPlans(studioId, clientId);
+  if (!plans) return [];
+  const counts = attachedCounts(await plans.attachedSessions);
+  return plans.rows.map((p) => ({ ...p, attached_count: counts.get(p.id) ?? 0 }));
+}
+
+export async function getTreatmentPlansForClient(
+  studioId: string,
+  clientId: string,
+): Promise<TreatmentPlanWithStages[]> {
+  const plans = await loadClientPlans(studioId, clientId);
+  if (!plans) return [];
+  const { supabase, rows, ids, attachedSessions } = plans;
 
   const [sessionsRes, stagesRes, actualsByPlan] = await Promise.all([
-    supabase
-      .from("sessions")
-      .select("treatment_plan_id")
-      .eq("studio_id", studioId)
-      .in("treatment_plan_id", ids)
-      .is("deleted_at", null),
+    attachedSessions,
     supabase
       .from("treatment_plan_stages")
       .select("*")
@@ -53,19 +87,9 @@ export async function getTreatmentPlansForClient(
     getActualMinutesForPlans(studioId, ids),
   ]);
 
-  if (sessionsRes.error) {
-    throw new Error(`Failed to load plan counts: ${dbErrorCode(sessionsRes.error)}`);
-  }
+  const counts = attachedCounts(sessionsRes);
   if (stagesRes.error) {
     throw new Error(`Failed to load plan stages: ${dbErrorCode(stagesRes.error)}`);
-  }
-
-  const counts = new Map<string, number>();
-  for (const s of (sessionsRes.data ?? []) as {
-    treatment_plan_id: string | null;
-  }[]) {
-    if (!s.treatment_plan_id) continue;
-    counts.set(s.treatment_plan_id, (counts.get(s.treatment_plan_id) ?? 0) + 1);
   }
 
   const stagesByPlan = new Map<string, TreatmentPlanStage[]>();

@@ -1,6 +1,7 @@
 // Security: these routes carry a replayable bearer credential in the path; possession of the URL is access.
 export const TOKEN_ROUTE_PREFIXES = [
   "/portal/verify",
+  "/portal/signup",
   "/cancel",
   "/reschedule",
   "/manage",
@@ -27,6 +28,11 @@ const TOKEN_PATH_RE = new RegExp(
     .join("|")})/[^${URL_TERMINATORS}]*`,
   "gi",
 );
+
+// Security: a booking address names the studio. A route template ("[slug]") stays readable.
+export function hideStudioInPath(input: string): string {
+  return input.replace(/(\/book\/)(?!\[|%5B)[^\s"'`<>(),;/?#]+/gi, "$1[studio]");
+}
 
 export function canonicalizeTokenPaths(input: string): string {
   return input.replace(

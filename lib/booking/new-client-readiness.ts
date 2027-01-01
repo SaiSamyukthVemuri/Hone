@@ -1,6 +1,6 @@
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
-import type { Service, Studio, StudioAvailabilityDefault } from "@/lib/types/database";
+import type { Studio, StudioAvailabilityDefault } from "@/lib/types/database";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { createClient } from "@/lib/supabase/server";
 import { getStudioWideDefaultsSafe } from "@/lib/booking/studio-wide-availability";
@@ -14,7 +14,7 @@ import {
   getTreatmentConsentReadiness,
   type TreatmentConsentReadiness,
 } from "@/lib/consent/launch-readiness";
-import { getActiveServices } from "@/lib/booking/queries";
+import { getActiveServices, type ReadinessService } from "@/lib/booking/queries";
 
 export type ReadinessAuthority =
   | "services"
@@ -138,7 +138,7 @@ export type NewClientReadinessEvidence = {
     | "buffer_minutes"
     | "public_booking_horizon_months"
   >;
-  services: { ok: true; services: Service[] } | { ok: false };
+  services: { ok: true; services: ReadinessService[] } | { ok: false };
   availability:
     | { ok: true; days: Pick<StudioAvailabilityDefault, "is_open" | "open_time" | "close_time">[] }
     | { ok: false };
@@ -177,6 +177,35 @@ export function windowFitsDuration(
   return close - open >= durationMinutes;
 }
 
+type BookingEvidence = Pick<NewClientReadinessEvidence, "services" | "availability">;
+
+function bookableHoursBlockerKeys({ services, availability }: BookingEvidence): NewClientBlockerKey[] {
+  const keys: NewClientBlockerKey[] = [];
+  const bookable = services.ok ? services.services.filter((s) => isBookableByNewClient(s)) : null;
+  const openWindows = availability.ok ? availability.days.filter(isOpenDay) : null;
+  if (bookable?.length === 0) keys.push("consultation_service");
+  if (openWindows?.length === 0) keys.push("availability");
+  if (bookable?.length && openWindows?.length) {
+    const anyPairFits = openWindows.some((w) =>
+      bookable.some((s) => windowFitsDuration(w, s.default_duration_minutes)),
+    );
+    if (!anyPairFits) keys.push("bookable_window");
+  }
+  return keys;
+}
+
+export type BookingPageSignal =
+  | { state: "ready" }
+  | { state: "blocked"; label: string; href: string }
+  | { state: "closed" }
+  | { state: "unknown" };
+
+export function bookingPageSignal(evidence: BookingEvidence & { slug: string | null }): BookingPageSignal {
+  const key = nonEmpty(evidence.slug) ? bookableHoursBlockerKeys(evidence)[0] : "booking_link";
+  if (key) return { state: "blocked", ...BLOCKERS[key] };
+  return evidence.services.ok && evidence.availability.ok ? { state: "ready" } : { state: "unknown" };
+}
+
 export function computeNewClientReadiness(
   evidence: NewClientReadinessEvidence,
 ): NewClientReadiness {
@@ -206,22 +235,7 @@ export function computeNewClientReadiness(
   ) {
     proven.push("booking_settings");
   }
-  if (services.ok && !services.services.some((s) => isBookableByNewClient(s))) {
-    if (structuralApplies) proven.push("consultation_service");
-  }
-  if (availability.ok && !availability.days.some(isOpenDay)) {
-    if (structuralApplies) proven.push("availability");
-  }
-  if (services.ok && availability.ok) {
-    const bookable = services.services.filter((s) => isBookableByNewClient(s));
-    const openWindows = availability.days.filter(isOpenDay);
-    const anyPairFits = openWindows.some((w) =>
-      bookable.some((s) => windowFitsDuration(w, s.default_duration_minutes)),
-    );
-    if (bookable.length > 0 && openWindows.length > 0 && !anyPairFits) {
-      if (structuralApplies) proven.push("bookable_window");
-    }
-  }
+  if (structuralApplies) proven.push(...bookableHoursBlockerKeys({ services, availability }));
   if (treatmentConsent.ok && !treatmentConsent.ready) {
     proven.push("treatment_consent");
   }
@@ -246,7 +260,7 @@ export async function getNewClientReadiness(
   studio: NewClientReadinessEvidence["studio"] & { id: string },
 ): Promise<NewClientReadiness> {
   const [services, availability, treatmentConsent, admission] = await Promise.all([
-    getActiveServices(studio.id).then(
+    getActiveServices(studio.id, "readiness").then(
       (s) => ({ ok: true, services: s }) as const,
       () => ({ ok: false }) as const,
     ),

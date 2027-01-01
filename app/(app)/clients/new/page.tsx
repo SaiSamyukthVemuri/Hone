@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { ClientForm } from "@/components/client-form";
+import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClientAction } from "./actions";
 
 export default async function NewClientPage() {
   await requirePractitionerWithStudio();
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-8">
+    <div className="mx-auto flex max-w-2xl flex-col gap-6">
       <div>
         <Link
           href="/clients"
-          className="text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={cx("inline-flex min-h-11 items-center text-sm text-fg-muted pointer-fine:min-h-0", TEXT_LINK_FEEDBACK)}
         >
           ← Clients
         </Link>

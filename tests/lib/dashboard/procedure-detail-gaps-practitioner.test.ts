@@ -6,8 +6,8 @@ vi.mock("@/lib/supabase/server", () => ({
       const rows = (): unknown[] =>
         table === "sessions"
           ? [
-              { id: "s1", started_at: "2026-11-02T15:00:00Z", modality: "electrolysis", practitioner_id: "p-me", performed_by_practitioner_id: null, aftercare_and_risks_explained_at: null, clients: { id: "c1", name: "Client 1", date_of_birth: null, phone: null, email: null, address: null } },
-              { id: "s2", started_at: "2026-11-01T15:00:00Z", modality: "electrolysis", practitioner_id: "p-other", performed_by_practitioner_id: "p-me", aftercare_and_risks_explained_at: null, clients: { id: "c2", name: "Client 2", date_of_birth: null, phone: null, email: null, address: null } },
+              { id: "s1", client_id: "c1", started_at: "2026-11-02T15:00:00Z", modality: "electrolysis", practitioner_id: "p-me", performed_by_practitioner_id: null, aftercare_and_risks_explained_at: null, clients: { id: "c1", name: "Client 1", date_of_birth: null, phone: null, email: null, address: null } },
+              { id: "s2", client_id: "c2", started_at: "2026-11-01T15:00:00Z", modality: "electrolysis", practitioner_id: "p-other", performed_by_practitioner_id: "p-me", aftercare_and_risks_explained_at: null, clients: { id: "c2", name: "Client 2", date_of_birth: null, phone: null, email: null, address: null } },
             ]
           : [];
       const q: Record<string, unknown> = {};

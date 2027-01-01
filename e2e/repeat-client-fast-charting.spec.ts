@@ -40,7 +40,7 @@ async function noOverflow(page: Page) {
 test("ONE tap goes from repeat-client chart to typing today's facts; setup copies, outcomes do not @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId, previousSessionId } =
     await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
@@ -152,7 +152,7 @@ test("ONE tap goes from repeat-client chart to typing today's facts; setup copie
 test("a double tap on the fast path does not duplicate the copied setup @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
@@ -163,6 +163,8 @@ test("a double tap on the fast path does not duplicate the copied setup @390px",
   await expect
     .poll(() => getSessionBlockCount(todaySessionId), { timeout: T })
     .toBe(2);
+  await expect(page.locator('[data-testid^="area-section-"][data-editing="true"]')).toHaveCount(1, { timeout: T });
+  await expect(page.getByTestId("save-treatment-area")).toHaveCount(1, { timeout: T });
   await expect(page.getByTestId("save-treatment-area")).toBeVisible({ timeout: T });
   expect(await getSessionBlockCount(todaySessionId)).toBe(2);
   expect(await getCopyOperationCount(todaySessionId)).toBe(1);
@@ -170,7 +172,7 @@ test("a double tap on the fast path does not duplicate the copied setup @390px",
 test("the fast path refuses a source that changed under it, and writes nothing @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId, previousSessionId } =
     await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
@@ -207,7 +209,7 @@ test("the fast path refuses a source that changed under it, and writes nothing @
 test("a LOST COMMIT RESPONSE replays the same governed request instead of re-reading the target @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${todaySessionId}`;
@@ -249,6 +251,8 @@ test("a LOST COMMIT RESPONSE replays the same governed request instead of re-rea
   const markIndex = posts.length;
   await test.step("attempt 2: the SAME request is replayed, with no source re-read", async () => {
     await page.getByTestId("copy-previous-fast-start").click();
+    await expect(page.locator('[data-testid^="area-section-"][data-editing="true"]')).toHaveCount(1, { timeout: T });
+    await expect(page.getByTestId("save-treatment-area")).toHaveCount(1, { timeout: T });
     await expect(page.getByTestId("save-treatment-area")).toBeVisible({ timeout: T });
     await expect(page.getByLabel("Minutes performed (optional)")).toHaveValue("");
     const after = posts.slice(markIndex);
@@ -282,7 +286,7 @@ test("a LOST COMMIT RESPONSE replays the same governed request instead of re-rea
 test("the retained Preview route still reviews and commits, and also lands in the editor @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
@@ -295,6 +299,8 @@ test("the retained Preview route still reviews and commits, and also lands in th
   await expect(page.getByTestId(/^copy-draft-[0-9a-f-]+$/)).toHaveCount(1);
   await tap.click(page.getByTestId("copy-previous-commit"));
   await expect.poll(() => getSessionBlockCount(todaySessionId), { timeout: T }).toBe(1);
+  await expect(page.locator('[data-testid^="area-section-"][data-editing="true"]')).toHaveCount(1, { timeout: T });
+  await expect(page.getByTestId("save-treatment-area")).toHaveCount(1, { timeout: T });
   await expect(page.getByTestId("save-treatment-area")).toBeVisible({ timeout: T });
   await expect(page.getByLabel("Minutes performed (optional)")).toHaveValue("");
   expect(tap.count, "the cautious route costs more taps than the fast path").toBe(3);

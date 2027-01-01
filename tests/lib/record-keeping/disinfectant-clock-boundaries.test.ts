@@ -1,24 +1,25 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkOverdueDisinfectantAlerts, computeOverdueDisinfectantAlerts, loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
+import { checkDisinfectantNotices, computeDisinfectantNotices, loadDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { DUE_SOON_DAYS, disinfectantDueStatus } from "@/lib/record-keeping/disinfectant-status";
 import { localDateString } from "@/lib/booking/tz";
 const unavailableState = vi.hoisted(() => ({ check: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { id: "p" }, studio: { id: "s", name: "Studio", timezone: "UTC" } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => ({ select: () => ({ eq: () => ({}) }) }) }) }));
-vi.mock("@/lib/notifications/owner-only-events", () => ({ scopeNotificationsToViewer: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }));
+vi.mock("@/lib/notifications/owner-only-events", () => ({ scopeNotificationsToViewer: () => ({ order: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) }) }));
 vi.mock("@/app/(app)/notifications/actions", () => ({ markAllNotificationsAsReadAction: async () => ({ ok: true, updated: 0 }) }));
 vi.mock("@/components/pending-button", () => ({ PendingButton: () => null }));
 vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: () => null }));
-vi.mock("@/lib/notifications/disinfectant-alerts", async (orig) => ({ ...(await orig<object>()), checkOverdueDisinfectantAlerts: async (...a: Parameters<Awaited<ReturnType<typeof orig<typeof import("@/lib/notifications/disinfectant-alerts")>>>["checkOverdueDisinfectantAlerts"]>) => unavailableState.check ?? (await orig<typeof import("@/lib/notifications/disinfectant-alerts")>()).checkOverdueDisinfectantAlerts(...a) }));
+vi.mock("@/lib/notifications/disinfectant-alerts", async (orig) => ({ ...(await orig<object>()), checkDisinfectantNotices: async (...a: Parameters<Awaited<ReturnType<typeof orig<typeof import("@/lib/notifications/disinfectant-alerts")>>>["checkDisinfectantNotices"]>) => unavailableState.check ?? (await orig<typeof import("@/lib/notifications/disinfectant-alerts")>()).checkDisinfectantNotices(...a) }));
 const rec = (due: string | null, discarded: string | null = null) => ({ date_discarded: discarded, discard_due_date: due });
 describe("the day edges, around a fixed studio today", () => {
   const TODAY = "2026-03-10";
   it.each([
     ["2026-03-09", "overdue"],
     ["2026-03-10", "due_today"],
-    ["2026-03-11", "due_soon"],
+    ["2026-03-11", "due_tomorrow"],
+    ["2026-03-12", "due_soon"],
     ["2026-03-17", "due_soon"],
     ["2026-03-18", "scheduled"],
     ["2026-01-01", "overdue"],
@@ -28,7 +29,7 @@ describe("the day edges, around a fixed studio today", () => {
     expect(disinfectantDueStatus(rec(due), TODAY)).toBe(expected);
   });
   it("month, year and leap-day boundaries count whole days (no off-by-one across them)", () => {
-    expect(disinfectantDueStatus(rec("2026-03-01"), "2026-02-28")).toBe("due_soon");
+    expect(disinfectantDueStatus(rec("2026-03-01"), "2026-02-28")).toBe("due_tomorrow");
     expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-22")).toBe("due_soon");
     expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-21")).toBe("scheduled");
     expect(disinfectantDueStatus(rec("2027-01-02"), "2026-12-26")).toBe("due_soon");
@@ -61,17 +62,18 @@ describe("the studio-timezone midnight edge, where the clock actually enters", (
 describe("the notice is derived, deduplicated by record, and ordered deterministically", () => {
   const TODAY = "2026-03-10";
   const row = (id: string, due: string | null, discarded: string | null = null) => ({ id, disinfectant_name: "X", discard_due_date: due, date_discarded: discarded });
-  it("most overdue first, ties by record id, and 'due today' or 'due soon' never raise a notice", () => {
-    const out = computeOverdueDisinfectantAlerts([row("z", "2026-03-09"), row("m", "2026-03-01"), row("a", "2026-03-09"), row("d", "2026-03-10"), row("s", "2026-03-12")], TODAY);
-    expect(out.map((a) => a.recordId)).toEqual(["m", "a", "z"]);
-    expect(out[0].daysOverdueText).toBe("9 days overdue");
-    expect(out[1].daysOverdueText).toBe("1 day overdue");
+  it("most overdue first, ties by record id, then 'due today', then 'due tomorrow' (HON-304); 'due soon' never raises a notice", () => {
+    const out = computeDisinfectantNotices([row("z", "2026-03-09"), row("m", "2026-03-01"), row("a", "2026-03-09"), row("t", "2026-03-11"), row("d", "2026-03-10"), row("s", "2026-03-12")], TODAY);
+    expect(out.map((a) => a.recordId)).toEqual(["m", "a", "z", "d", "t"]);
+    expect(out[0].title).toBe("Disinfectant replacement overdue by 9 days.");
+    expect(out[1].title).toBe("Disinfectant replacement overdue by 1 day.");
+    expect(out[3].title).toBe("Disinfectant replacement due today.");
   });
 });
 describe("a failed read is 'unavailable', never 'nothing overdue'", () => {
   const supa = (result: { data: unknown; error: unknown } | "throw") => {
     const b: Record<string, unknown> = {};
-    for (const m of ["from", "select", "eq", "is", "not", "order"]) b[m] = () => b;
+    for (const m of ["from", "select", "eq", "is", "not", "lte", "order"]) b[m] = () => b;
     b.limit = async () => {
       if (result === "throw") throw new Error("socket");
       return result;
@@ -79,20 +81,20 @@ describe("a failed read is 'unavailable', never 'nothing overdue'", () => {
     return b as never;
   };
   it("a read error is unavailable", async () => {
-    expect(await checkOverdueDisinfectantAlerts(supa({ data: null, error: { code: "57014" } }), "studio", "2026-03-10")).toEqual({ status: "unavailable" });
+    expect(await checkDisinfectantNotices(supa({ data: null, error: { code: "57014" } }), "studio", "2026-03-10")).toEqual({ status: "unavailable" });
   });
   it("a thrown read is unavailable", async () => {
-    expect(await checkOverdueDisinfectantAlerts(supa("throw"), "studio", "2026-03-10")).toEqual({ status: "unavailable" });
+    expect(await checkDisinfectantNotices(supa("throw"), "studio", "2026-03-10")).toEqual({ status: "unavailable" });
   });
   it("the count-only wrapper (header badge) still degrades to [] and never throws", async () => {
-    expect(await loadOverdueDisinfectantAlerts(supa("throw"), "studio", "2026-03-10")).toEqual([]);
+    expect(await loadDisinfectantNotices(supa("throw"), "studio", "2026-03-10")).toEqual([]);
   });
 });
 describe("a failed check leaves a trace without raw error text", () => {
   afterEach(() => vi.restoreAllMocks());
   const failing = (mode: "error" | "throw") => {
     const b: Record<string, unknown> = {};
-    for (const m of ["from", "select", "eq", "is", "not", "order"]) b[m] = () => b;
+    for (const m of ["from", "select", "eq", "is", "not", "lte", "order"]) b[m] = () => b;
     b.limit = async () => {
       if (mode === "throw") throw new Error("secret detail host=db.internal");
       return { data: null, error: { code: "57014", message: "secret detail host=db.internal" } };
@@ -101,7 +103,7 @@ describe("a failed check leaves a trace without raw error text", () => {
   };
   it("logs one fixed event with a classified code, for a read error and for a throw", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { checkOverdueDisinfectantAlerts: real } = await vi.importActual<typeof import("@/lib/notifications/disinfectant-alerts")>("@/lib/notifications/disinfectant-alerts");
+    const { checkDisinfectantNotices: real } = await vi.importActual<typeof import("@/lib/notifications/disinfectant-alerts")>("@/lib/notifications/disinfectant-alerts");
     await real(failing("error"), "studio", "2026-03-10");
     await real(failing("throw"), "studio", "2026-03-10");
     const lines = warn.mock.calls.map((c) => JSON.stringify(c));
@@ -117,7 +119,7 @@ describe("the Notification Centre, rendered, when the check is unavailable", () 
   it("shows the notice and not the empty state", async () => {
     unavailableState.check = { status: "unavailable" };
     const { default: Page } = await import("@/app/(app)/notifications/page");
-    const html = renderToStaticMarkup(await Page());
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("disinfectant-check-unavailable");
     expect(html).toContain("check disinfectant dates");
     expect(html).not.toContain("No notifications yet");
@@ -126,7 +128,7 @@ describe("the Notification Centre, rendered, when the check is unavailable", () 
   it("a successful empty check shows no notice and the normal empty state", async () => {
     unavailableState.check = { status: "ok", alerts: [] };
     const { default: Page } = await import("@/app/(app)/notifications/page");
-    const html = renderToStaticMarkup(await Page());
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
     expect(html).not.toContain("disinfectant-check-unavailable");
     expect(html).toContain("No notifications yet");
     unavailableState.check = null;

@@ -14,13 +14,14 @@ export type ChartedLifecycleStatus = "current" | "not-current" | "unknown";
 
 export function chartedLifecycleStatus(
   fact:
-    | { expiryDate: string | null; dateDiscarded: string | null }
+    | { expiryDate: string | null; dateDiscarded: string | null; usedUpOn?: string | null }
     | null
     | undefined,
   todayIso: string,
 ): ChartedLifecycleStatus {
   if (!fact) return "unknown";
   if (fact.dateDiscarded != null) return "not-current";
+  if (fact.usedUpOn != null) return "not-current";
   if (fact.expiryDate != null && fact.expiryDate < todayIso) return "not-current";
   return "current";
 }

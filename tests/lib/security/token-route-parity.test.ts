@@ -31,13 +31,14 @@ describe("the registry is the single source for both consumers", () => {
       expect(TOKEN_ROUTE_PATTERNS).toContain(`${prefix}/:token*`);
     }
   });
-  it("the seven expected families are present — a removal must be deliberate", () => {
+  it("the eight expected families are present — a removal must be deliberate", () => {
     expect([...TOKEN_ROUTE_PREFIXES].sort()).toEqual([
       "/calendar-feed",
       "/cancel",
       "/intake",
       "/invitation",
       "/manage",
+      "/portal/signup",
       "/portal/verify",
       "/reschedule",
     ]);

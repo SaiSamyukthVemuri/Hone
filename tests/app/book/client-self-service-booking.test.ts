@@ -334,6 +334,24 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
 });
 const PORTAL_OFF = { client_portal_enabled: false };
 const NEUTRAL = "This booking can't be completed online. Please contact Test Studio directly to book.";
+
+describe("public booking with the booking steps rollout enabled", () => {
+  it.each(["new", "existing"])("refuses the old %s form without making an appointment or changing client data", async (clientType) => {
+    scenario.flags = { booking_steps_v6_enabled: true };
+    scenario.clientOnFile = clientType === "existing";
+    expect(await book({ client_type: clientType })).toMatchObject({ ok: false, code: "booking_steps_required" });
+    expect(rpcCalls).toEqual([]);
+    expect(clientUpdates).toEqual([]);
+    expect(confirmationEmails).toEqual([]);
+  });
+
+  it("keeps the existing booking path when the setting is explicitly off", async () => {
+    scenario.flags = { booking_steps_v6_enabled: false };
+    expect(await book()).toMatchObject({ ok: true });
+    expect(rpcCalls.map(({ fn }) => fn)).toContain("create_public_appointment_for_new_client");
+  });
+});
+
 describe("DEFAULT: no policy columns (today's rows) books a returning client exactly as before", () => {
   it("a plain new client books, and the card gets the management link", async () => {
     const r = await book();

@@ -43,6 +43,7 @@ describe("the QuickBooks CSV route", () => {
     const html = (dateFormat: "MM/DD/YYYY" | "DD/MM/YYYY") => renderToStaticMarkup(createElement(QuickbooksExportForm, { studioId: studio.id, startLocal: "2026-04-01", endLocalExclusive: "2026-05-01", dateFormat }));
     expect(html("MM/DD/YYYY")).toContain("Dates are written MM/DD/YYYY. When QuickBooks asks for the date format, choose MM/DD/YYYY.");
     expect(html("DD/MM/YYYY")).toContain("Dates are written DD/MM/YYYY. When QuickBooks asks for the date format, choose DD/MM/YYYY.");
+    expect(html("DD/MM/YYYY")).toContain("Card disputes are not taken off. Check Stripe.");
   });
   it("a non-owner is refused with nothing read", async () => {
     for (const role of ["practitioner", "assistant", "receptionist"]) {

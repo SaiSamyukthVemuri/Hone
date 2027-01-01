@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { currencyLabel, currencyName } from "@/lib/billing/payment-jurisdiction";
 import {
-  COUNTRY_BLOCK_MESSAGES,
   COUNTRY_OPTIONS,
+  SAVE_FAILED,
+  countryBlock,
   describeJurisdiction,
   jurisdictionFor,
   parseCountry,
@@ -22,6 +23,10 @@ const FIX_LINKS: Record<CountryFix, { href: string; label: string }> = {
   taxes: { href: "/settings/payments/taxes", label: "Go to Taxes" },
   payment_setup: { href: "/settings/payments/setup", label: "Go to Payment setup" },
 };
+
+function FixLink({ fix }: { fix: CountryFix }) {
+  return <Link href={FIX_LINKS[fix].href} className="font-medium underline underline-offset-2">{FIX_LINKS[fix].label}</Link>;
+}
 
 type Message = { kind: "saved"; text: string } | { kind: "error"; text: string; fix?: CountryFix } | null;
 
@@ -36,7 +41,7 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
   const dirty = choice !== savedCountry;
   useUnsavedChangesGuard("payments-country-currency", dirty);
 
-  const changeBlocked = view.saved !== null && view.blocked !== null;
+  const block = view.saved && view.blocked ? countryBlock(view.blocked) : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -46,9 +51,9 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
         </p>
       )}
 
-      {changeBlocked ? (
+      {block ? (
         <p data-testid="country-currency-locked" className="text-sm text-fg-muted">
-          {COUNTRY_BLOCK_MESSAGES[view.blocked!]}
+          {block.text}{block.fix && <> <FixLink fix={block.fix} /></>}
         </p>
       ) : (
         <form
@@ -59,7 +64,7 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
             const data = new FormData(event.currentTarget);
             setMessage(null);
             startTransition(async () => {
-              const result = await saveStudioCountryAction(data);
+              const result = await saveStudioCountryAction(data).catch(() => ({ ok: false as const, error: SAVE_FAILED, fix: undefined }));
               if (!result.ok) {
                 setMessage({ kind: "error", text: result.error, fix: result.fix });
                 return;
@@ -94,8 +99,8 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
           </FieldLabel>
 
           {view.hasPrices && target && (
-            <label className="flex items-start gap-2 text-sm text-fg">
-              <input type="checkbox" name="prices_confirmed" required className="mt-0.5" />
+            <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
+              <input type="checkbox" name="prices_confirmed" required className="shrink-0" />
               <span>
                 My existing prices and fees are in {currencyName(target.currency)}. Hone keeps the amounts as entered.
               </span>
@@ -103,12 +108,12 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
           )}
 
           <details className="text-sm text-fg-muted">
-            <summary className="cursor-pointer select-none">What this changes</summary>
+            <summary className="flex min-h-11 cursor-pointer select-none items-center">What this changes</summary>
             <div className="mt-2 flex flex-col gap-2">
               <p>Hone shows your prices, charges clients and records payments in this currency.</p>
               <p>Hone never converts amounts. A price of 80 stays 80 in the new currency.</p>
               <p>Your Hone subscription is billed separately and does not change.</p>
-              <p>Once your studio connects to Stripe or takes a payment, only Hone support can change the country.</p>
+              <p>You can&apos;t change the country here once Stripe setup starts, a payment or bill exists, or Books holds amounts.</p>
             </div>
           </details>
 
@@ -118,14 +123,7 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
             ) : (
               <p role="alert" className="text-sm text-danger-fg">
                 {message.text}
-                {message.fix && (
-                  <>
-                    {" "}
-                    <Link href={FIX_LINKS[message.fix].href} className="font-medium underline underline-offset-2">
-                      {FIX_LINKS[message.fix].label}
-                    </Link>
-                  </>
-                )}
+                {message.fix && <> <FixLink fix={message.fix} /></>}
               </p>
             )
           )}

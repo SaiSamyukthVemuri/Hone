@@ -17,6 +17,7 @@ vi.mock("@/lib/payment-methods/card-on-file", () => ({ loadCardOnFileForStudio: 
 vi.mock("@/lib/billing/appointment-payment-state", () => ({ getAppointmentPaymentStates: m.states }));
 vi.mock("@/lib/billing/checkout-chart", () => ({ ensureCheckoutChart: m.ensure }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
+vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => ({ brand: "visa", last4: "4242" }) }));
 vi.mock("@/lib/billing/appointment-card-guard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/billing/appointment-card-guard")>()),
   checkAppointmentCardMoney: m.guard,

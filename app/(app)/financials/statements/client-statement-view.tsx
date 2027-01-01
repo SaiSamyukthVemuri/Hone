@@ -1,5 +1,5 @@
 import { PendingLink } from "@/components/pending-link";
-import { MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
+import { STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
 import {
   FEE_REASON_COPY,
@@ -8,6 +8,7 @@ import {
   awaitingVisitLine,
   formatLocalDate,
   paidSummaryLine,
+  COLLECTED_COLUMN_NOTE,
   partialRefundedCents,
   refundPendingCents,
   visitCountPhrase,
@@ -115,7 +116,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
   const awaitingLines = doc.awaiting.map((a) => byId.get(a.appointmentId)).filter((v): v is DocumentVisit => v !== undefined).map((v) => ({ id: v.appointmentId, text: awaitingVisitLine(v, format) }));
   const clientId = doc.client.id;
   const { name: clientName } = doc.client;
-  const methods = methodBreakdown(doc);
+  const methods = methodBreakdown(doc, "gross");
   const visits = [...doc.visits].sort(latestFirst);
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
   const total = splitCurrency(format(money.collectedCents));
@@ -159,7 +160,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
         <h2 id="cs-summary" className="sr-only">Summary</h2>
         <div>
           <p className="font-semibold text-fg">{clientName}</p>
-          <p className="text-fg-muted">{scope} · {MONEY_LABELS.collected}</p>
+          <p className="text-fg-muted">{scope} · {STATEMENT_MONEY_LABELS.collected}</p>
           <p aria-hidden="true" data-testid="statement-money-collected" className="mt-1 text-[clamp(34px,5vw,54px)] font-semibold leading-[1.15] tracking-[-2.8px] tabular-nums text-fg max-[540px]:text-[38px]">
             {total.amount}
             {total.unit ? <small className="ml-2 text-base font-normal tracking-normal text-fg-muted">{total.unit}</small> : null}
@@ -176,9 +177,9 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
         </div>
         {methods ? (
           <div className="border-line sm:border-l sm:pl-[30px] max-[540px]:border-t max-[540px]:pt-3">
-            <h3 className="text-base font-semibold text-fg">Collected by method</h3>
+            <h3 className="text-base font-semibold text-fg">Collected by method (gross)</h3>
             <div className="my-3 flex h-[7px] overflow-hidden rounded-lg bg-line" aria-hidden="true">
-              {methods.map((m, i) => <span key={m.kind} className="h-full bg-fg" style={{ width: `${(m.cents / doc.totals.paidCents) * 100}%`, opacity: 1 - i * 0.22 }} />)}
+              {methods.map((m, i) => <span key={m.kind} className="h-full bg-fg" style={{ width: `${(m.cents / money.collectedCents) * 100}%`, opacity: 1 - i * 0.22 }} />)}
             </div>
             <ul className="space-y-1 text-fg">
               {methods.map((m) => (
@@ -196,9 +197,10 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
             <p className="text-fg-muted">
               {doc.totals.refundedCents > 0 ? `${format(doc.totals.refundedCents)} refunded` : ""}
               {doc.totals.refundedCents > 0 && doc.totals.waivedCents > 0 ? " · " : ""}
-              {doc.totals.waivedCents > 0 ? `${format(doc.totals.waivedCents)} waived` : ""}. Net is Collected less Refunded; waivers are not part of either.
+              {doc.totals.waivedCents > 0 ? `${format(doc.totals.waivedCents)} waived` : ""}. Net collected is gross collected less refunds. Waived amounts are excluded.
             </p>
           ) : null}
+          {money.refundedCents > 0 && <p className="text-fg-muted">{COLLECTED_COLUMN_NOTE}</p>}
           {off ? <p role="status">{off}</p> : null}
         </div>
       ) : null}
@@ -226,6 +228,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a href={statementExportHref(clientId, month, view)} className={ACTION}>Export CSV</a>
+            <a href={statementExportHref(clientId, month, view, "v2")} className={ACTION}>Export CSV with gross and net</a>
             <PendingLink href={statementPrintHref(clientId, month, view)} className={PRIMARY}>Print / Save as PDF</PendingLink>
           </div>
         </div>

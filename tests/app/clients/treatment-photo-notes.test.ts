@@ -67,7 +67,8 @@ describe("types + query carry practitioner_note (read-only)", () => {
   });
   it("the image query selects practitioner_note and maps it to row.note", () => {
     expect(PAGE).toMatch(/practitioner_note,/);
-    expect(PAGE).toMatch(/note: m\.practitioner_note \?\? null/);
+    expect(PAGE).toMatch(/photoPresentationDetails\(m, session\?\.record_status\)/);
+    expect(PAGE).toMatch(/note: details\.note \|\| history\?\.note \|\| null/);
   });
 });
 describe("note UI on card + modal", () => {
@@ -83,11 +84,11 @@ describe("note UI on card + modal", () => {
     expect(EDITOR).toMatch(/Saving…|Save/);
     expect(EDITOR).toMatch(/onClick=\{cancel\}/);
   });
-  it("renders the editor on BOTH the card and the modal", () => {
-    const uses = MANAGER.match(/<PhotoNoteEditor/g) ?? [];
-    expect(uses.length).toBe(2);
+  it("allows editing notes on the card and in the modal's photo details", () => {
+    expect(MANAGER).toMatch(/<PhotoNoteEditor/);
     expect(MANAGER).toMatch(/note=\{img\.note\}/);
-    expect(MANAGER).toMatch(/note=\{modal\.note\}/);
+    expect(MANAGER).toMatch(/<PhotoDetailsEditor imageId=\{modalPhoto\.id\} clientId=\{clientId\} details=\{modalPhoto\.details\}/);
+    expect(read("app/(app)/clients/[id]/images/PhotoDetailsFields.tsx")).toMatch(/<textarea[^>]*value=\{value\.note\}/);
   });
 });
 describe("scope guard: no upload/sanitizer/storage/signed-url/archive/attach change", () => {

@@ -88,13 +88,15 @@ describe("the single-client block read (selectFromCandidates) fails closed at th
     expect(line).not.toContain(CLIENT);
     expect(JSON.parse(line!)).toMatchObject({ studio_id: STUDIO, candidate_count: 1 });
   });
-  it("the sessions-in variant (charting and new-session pages) keeps its fail-soft null at the cap, and answers one short of it", async () => {
+  it("the sessions-in variant (charting and new-session pages) says unavailable at the cap, and answers one short of it", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const sessions = [prepSession("s1")] as never;
     use({ session_blocks: [prepBlock("s1"), ...filler(API_MAX_ROWS - 2)] });
-    expect(await loadLastChartedTreatment({ studioId: STUDIO, sessions })).not.toBeNull();
+    expect(await loadLastChartedTreatment({ studioId: STUDIO, sessions })).toMatchObject({ treatment: { session: { id: "s1" } }, unavailable: false });
     use({ session_blocks: [prepBlock("s1"), ...filler(API_MAX_ROWS - 1)] });
-    expect(await loadLastChartedTreatment({ studioId: STUDIO, sessions })).toBeNull();
+    expect(await loadLastChartedTreatment({ studioId: STUDIO, sessions })).toEqual({ treatment: null, unavailable: true });
+    use({ session_blocks: [] });
+    expect(await loadLastChartedTreatment({ studioId: STUDIO, sessions: [] })).toEqual({ treatment: null, unavailable: false });
   });
 });
 describe("the Today Before-today reads fail closed at the row cap", () => {

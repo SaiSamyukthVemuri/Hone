@@ -52,7 +52,7 @@ describe("SessionPaymentPrepareCard: Run charge button (PR #173)", () => {
     expect(CARD).toMatch(/executeAction=\{executeAction\}/);
   });
   it("the run-charge panel uses the neutral Stripe-charge caution (no test-mode claim)", () => {
-    expect(CARD).toMatch(/Stripe charge/);
+    expect(CARD).toMatch(/card charge/);
     expect(CARD).toMatch(/Run charge/);
     expect(CARD).not.toMatch(/Stripe test mode/);
     expect(CARD).not.toMatch(/No live card is charged/);
@@ -60,7 +60,7 @@ describe("SessionPaymentPrepareCard: Run charge button (PR #173)", () => {
   it("uses a two-click confirm pattern (first click flips confirmExecute, second submits)", () => {
     expect(CARD).toMatch(/if \(!confirmExecute\)/);
     expect(CARD).toMatch(/setConfirmExecute\(true\)/);
-    expect(CARD).toMatch(/Confirm Stripe charge/);
+    expect(CARD).toMatch(/Confirm card charge/);
   });
   it("submits confirm_charge='true' on the second click", () => {
     expect(CARD).toMatch(/fd\.set\("confirm_charge",\s*"true"\)/);

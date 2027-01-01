@@ -141,12 +141,11 @@ export default async function ClientIntakePage({
   if (clientErr) throw new Error(`db_error:${dbErrorCode(clientErr)}`);
   if (!client) notFound();
 
-  const portalPhotos = await getPortalPhotoConsentsForPractitionerView(
-    studio.id,
-    id,
-  );
-
-  const history = await getIntakeHistoryForClient(studio.id, id);
+  const [portalPhotos, history, practitioners] = await Promise.all([
+    getPortalPhotoConsentsForPractitionerView(studio.id, id),
+    getIntakeHistoryForClient(studio.id, id),
+    getPractitionersForStudio(studio.id),
+  ]);
   const latest = history[0] ?? null;
 
   let intake = latest;
@@ -184,7 +183,6 @@ export default async function ClientIntakePage({
     );
   }
 
-  const practitioners = await getPractitionersForStudio(studio.id);
   const reviewer = intake.reviewed_by
     ? practitioners.find((p) => p.id === intake.reviewed_by)
     : null;

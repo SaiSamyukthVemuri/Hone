@@ -162,7 +162,8 @@ describe("buildNeedsAttention unavailable checks", () => {
   });
 });
 describe("buildNeedsAttention per-session record details", () => {
-  const gap = { sessionId: "s1", clientId: "c1", clientName: "Client One", startedAt: "2026-10-10T15:00:00.000Z" };
+  const gap = { sessionId: "s1", clientId: "c1", clientName: "Client One", startedAt: "2026-10-10T15:00:00.000Z", missingOnClient: [], missingOnVisit: ["treatment_area" as const], unread: [], readOnly: false };
+  const visitClock = { timezone: "America/Toronto", todayLocal: "2026-10-12" };
   const empty = () =>
     buildMissingRecordsAssistant({ unchartedAppointments: [], sessions: [], incompleteIntakes: [] });
   it("groups a details gap with the same session's aftercare gap", () => {
@@ -176,6 +177,7 @@ describe("buildNeedsAttention per-session record details", () => {
       intakesAwaitingReview: [],
       todo: NO_TODO,
       recordDetailGaps: [gap],
+      visitClock,
     });
     expect(out.entries).toHaveLength(1);
     expect(out.entries[0].issues.map((i) => i.kind).sort()).toEqual(["aftercare", "record_details"]);
@@ -186,7 +188,7 @@ describe("buildNeedsAttention per-session record details", () => {
       moreCount: 0,
       items: [todoItem("records_details", "records_details:studio")],
     };
-    const withGaps = buildNeedsAttention({ assistant: empty(), intakesAwaitingReview: [], todo, recordDetailGaps: [gap] });
+    const withGaps = buildNeedsAttention({ assistant: empty(), intakesAwaitingReview: [], todo, recordDetailGaps: [gap], visitClock });
     expect(withGaps.others).toEqual([]);
     expect(withGaps.entries).toHaveLength(1);
     const without = buildNeedsAttention({ assistant: empty(), intakesAwaitingReview: [], todo });

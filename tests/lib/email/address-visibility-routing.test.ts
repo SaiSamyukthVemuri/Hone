@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Captured = {
   to: string;
   subject: string;
@@ -79,6 +79,8 @@ beforeEach(() => {
   vi.stubEnv("RESEND_API_KEY", "synthetic");
 });
 describe("today: a production row (no visibility column) sends today's email", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2031-03-01T12:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
   it("the confirmation carries the stored address in html, text and the .ics LOCATION", async () => {
     await SENDERS.confirmation(studio());
     const m = only();

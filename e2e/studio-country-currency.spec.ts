@@ -7,7 +7,7 @@ import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 // Each test seeds its own studio with no country, at desktop, phone (390) and tablet (810) widths.
 
 const VIEWPORTS = [
-  { name: "desktop", use: { viewport: { width: 1280, height: 800 } } },
+  { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
   { name: "phone-390", use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
   { name: "tablet-810", use: { viewport: { width: 810, height: 1080 }, hasTouch: true } },
 ] as const;
@@ -60,6 +60,7 @@ for (const vp of VIEWPORTS) {
       await page.goto(PAGE);
       await expect(page.getByRole("heading", { name: "Country & currency" })).toBeVisible();
       const select = countrySelect(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       await expect(select).toHaveValue("");
       await expect(page.getByRole("button", { name: "Save country" })).toBeDisabled();
 
@@ -82,8 +83,8 @@ for (const vp of VIEWPORTS) {
       await countrySelect(page).selectOption("CA");
       await page.getByRole("button", { name: "Save country" }).click();
 
-      await expect(refusal(page, "Your recorded payments")).toContainText(
-        "Your recorded payments are in another currency, so the studio can't be set to Canada here. Hone support has been told and will contact you.",
+      await expect(refusal(page, "Some of your recorded payments")).toContainText(
+        "Some of your recorded payments or bills are not in Canadian dollars, so your studio can't be set to Canada. Choose the country they belong to, or email hello@hone.care.",
       );
       expect(await stored(seed)).toEqual([]);
       const alerts = await sql<{ n: number }>(
@@ -105,14 +106,14 @@ for (const vp of VIEWPORTS) {
       await countrySelect(page).selectOption("US");
       await page.getByRole("button", { name: "Change country" }).click();
       await expect(refusal(page, "Your studio already has payments")).toContainText(
-        "Your studio already has payments recorded, so its country can't be changed here.",
+        "Your studio already has payments or bills, so its country can't be changed here.",
       );
       expect(await stored(seed)).toEqual([{ payment_country: "CA", payment_currency: "cad" }]);
 
       // On the next visit the section is locked and offers no choice.
       await page.reload();
       await expect(page.getByTestId("country-currency-locked")).toContainText(
-        "Your studio already has payments recorded in this currency, so its country can't be changed here.",
+        "Your studio already has payments or bills, so its country can't be changed here.",
       );
       await expect(countrySelect(page)).toHaveCount(0);
     });
@@ -133,13 +134,6 @@ for (const vp of VIEWPORTS) {
 
     test("the Taxes prompt links to the section", async ({ page }) => {
       const seed = await seedE2eStudio();
-      await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'studio_taxes' and mode = 'off'`);
-      await sql(
-        `insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1) on conflict do nothing`,
-        [seed.studioId],
-      );
-      const [taxes] = await sql<{ on: boolean }>(`select public.platform_rollout_enabled_for('studio_taxes', $1) as on`, [seed.studioId]);
-      expect(taxes.on).toBe(true);
       await loginAsOwner(page, seed);
       await page.goto("/settings");
       await expect(page.getByRole("link", { name: "Country & currency" }).first()).toBeAttached();

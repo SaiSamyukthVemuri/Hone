@@ -60,6 +60,8 @@ export async function loginByMagicLink(page: Page, email: string): Promise<void>
   const seen = await listMessageIds(email);
   await page.getByRole("button", { name: /send magic link/i }).click();
   const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
+  // The email can be here before the answer to the press, and that answer sets the cookie the link needs.
+  await expect(page.getByText("Check your email.")).toBeVisible({ timeout: 20_000 });
   if (webkit) await followMagicLinkWebkit(page, link);
   else await page.goto(link);
   await page.waitForURL(/dashboard/, { timeout: 30_000 });
@@ -67,4 +69,9 @@ export async function loginByMagicLink(page: Page, email: string): Promise<void>
 
 export async function loginAsOwner(page: Page, s: E2eSeed): Promise<void> {
   await loginByMagicLink(page, s.ownerEmail);
+}
+export async function keepBothSameDay(page: Page): Promise<void> {
+  const dialog = page.getByRole("alertdialog").filter({ has: page.getByTestId("same-day-warning") });
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Keep both appointments" }).click();
 }

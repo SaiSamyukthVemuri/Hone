@@ -5,7 +5,7 @@ import { ANALYTICS_ACCESS_NOTE } from "./copy";
 import { unavailableText } from "./figure";
 import { MONEY_BASIS_NOTE } from "./money-metrics";
 import { FILTER_TEXT } from "./overview-csv";
-import type { OverviewView } from "./overview-model";
+import type { AnalyticsCsvView } from "./overview-model";
 
 const PLAIN_NUMBER = /^-?\d+(\.\d{2})?$/;
 const cell = (v: string): string => (PLAIN_NUMBER.test(v) ? v : csvCell(v));
@@ -16,7 +16,7 @@ export function clientsCsvFileName(range: { startLocal: string; lastLocal: strin
   return `analytics-clients-${range.startLocal}-to-${range.lastLocal}.csv`;
 }
 
-export function clientsCsv(view: OverviewView, opts: { preparedOn: string }): string {
+export function clientsCsv(view: AnalyticsCsvView, opts: { preparedOn: string }): string {
   const cur = view.currency ? view.currency.toUpperCase() : "";
   const rows: string[][] = [];
   const add = (section: string, figure: string, value: string, note = "", currency = "") => rows.push([section, figure, value, currency, note]);

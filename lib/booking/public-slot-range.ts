@@ -5,21 +5,18 @@ import {
   buildDaySlots,
   filterFutureSlots,
   pickDayWindow,
+  protectedIntervals,
   reservationWindowStartUtc,
   type ReservationExclusion,
   type SlotPackingOptions,
   type ReservationRow,
   type Slot,
 } from "@/lib/booking/slots";
-import {
-  getStudioWideDefaultsSafe,
-  getStudioWideOverridesSafe,
-} from "@/lib/booking/studio-wide-availability";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { fetchAllRows } from "@/lib/export/paginate";
-import { loadScopedAvailability } from "@/lib/booking/practitioner-availability";
+import { startAvailabilityRange } from "@/lib/booking/practitioner-availability";
 
 export type PublicSlotRangeResult =
   | {
@@ -127,6 +124,8 @@ export type PublicRangeContext = {
   serviceDurationMinutes: number;
   practitionerCapacityEnabled?: boolean;
   practitionerId?: string | null;
+  // Constraint: capacity on with no practitioner unions the service's eligible practitioners.
+  anyAvailableServiceId?: string | null;
   excludeReservation?: ReservationExclusion;
 };
 
@@ -146,6 +145,7 @@ export async function loadPublicSlotsByDate(
   now: Date = new Date(),
   opts: {
     stopAfterFirstMatch?: boolean;
+    blockingHolds?: readonly ReservationRow[];
   } = {},
 ): Promise<PublicSlotsByDateResult> {
   const tz = ctx.timezone;
@@ -167,92 +167,170 @@ export async function loadPublicSlotsByDate(
   return { ...grouped, scanned: sorted, skippedOutsideHorizon };
 }
 
+type SlotRangeOpts = { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions; blockingHolds?: readonly ReservationRow[] };
+type SlotsByDate = { ok: true; byDate: { date: string; slots: Slot[] }[] } | { ok: false; error: string };
+
+// Constraint: same candidates as resolve_public_any_available_practitioner (0222).
+export async function anyAvailablePractitionerIds(
+  supabase: SupabaseClient,
+  studioId: string,
+  serviceId: string,
+): Promise<string[] | null> {
+  const [practitionersRes, mappedRes] = await Promise.all([
+    supabase
+      .from("practitioners")
+      .select("id")
+      .eq("studio_id", studioId)
+      .eq("active", true)
+      .in("role", ["owner", "practitioner"])
+      .order("id", { ascending: true }),
+    supabase.from("service_practitioners").select("practitioner_id").eq("service_id", serviceId),
+  ]);
+  if (practitionersRes.error || mappedRes.error) return null;
+  const ids = ((practitionersRes.data ?? []) as Array<{ id: string }>).map((p) => p.id);
+  const mapped = new Set(((mappedRes.data ?? []) as Array<{ practitioner_id: string }>).map((m) => m.practitioner_id));
+  return mapped.size === 0 ? ids : ids.filter((id) => mapped.has(id));
+}
+
+// Constraint: 0470 holds resolve Any available per practitioner only when capacity booking is on.
+export function anyAvailableUnionServiceId(
+  studio: { practitioner_capacity_enabled?: boolean | null; practitioner_capacity_booking_enabled?: boolean | null },
+  serviceId: string,
+): string | null {
+  return studio.practitioner_capacity_enabled === true && studio.practitioner_capacity_booking_enabled === true
+    ? serviceId
+    : null;
+}
+
 export async function loadSlotsForAuthorizedDates(
   supabase: SupabaseClient,
   ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
   sorted: readonly string[],
   now: Date,
-  opts: { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions } = {},
-): Promise<{ ok: true; byDate: { date: string; slots: Slot[] }[] } | { ok: false; error: string }> {
+  opts: SlotRangeOpts = {},
+): Promise<SlotsByDate> {
   if (sorted.length === 0) return { ok: true, byDate: [] };
-  const tz = ctx.timezone;
-  const capacityOn = ctx.practitionerCapacityEnabled === true && ctx.practitionerId != null;
+  const anyAvailable =
+    ctx.practitionerCapacityEnabled === true && ctx.practitionerId == null && ctx.anyAvailableServiceId != null;
+  const ids = anyAvailable
+    ? await anyAvailablePractitionerIds(supabase, ctx.studioId, ctx.anyAvailableServiceId!)
+    : undefined;
+  if (ids === null) return { ok: false, error: "Availability could not be read." };
+  if (ids?.length === 0) return { ok: true, byDate: [] };
+
+  const shared = startRangeReads(supabase, ctx, sorted);
+  if (!ids) return loadScopeSlots(supabase, ctx, sorted, now, opts, shared);
+  const perPractitioner = await Promise.all(
+    ids.map((practitionerId) =>
+      loadScopeSlots(supabase, { ...ctx, practitionerId }, sorted, now, { ...opts, stopAfterFirstMatch: false }, shared),
+    ),
+  );
+  const merged = new Map<string, Map<string, Slot>>();
+  for (const result of perPractitioner) {
+    if (!result.ok) return result;
+    for (const day of result.byDate) {
+      const slots = merged.get(day.date) ?? new Map<string, Slot>();
+      for (const slot of day.slots) slots.set(`${slot.start}|${slot.end}`, slot);
+      merged.set(day.date, slots);
+    }
+  }
+  const byDate: Array<{ date: string; slots: Slot[] }> = [];
+  for (const date of sorted) {
+    const slots = merged.get(date);
+    if (!slots || slots.size === 0) continue;
+    byDate.push({ date, slots: [...slots.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)) });
+    if (opts.stopAfterFirstMatch) break;
+  }
+  return { ok: true, byDate };
+}
+
+function startRangeReads(
+  supabase: SupabaseClient,
+  ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
+  sorted: readonly string[],
+) {
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
+  const rangeStart = utcInstantFromLocal(first, "00:00", ctx.timezone);
+  const rangeEnd = utcInstantFromLocal(last, "00:00", ctx.timezone);
+  const after = reservationWindowStartUtc(rangeStart, ctx.bufferMinutes ?? 0).toISOString();
+  const before = new Date(rangeEnd.getTime() + 36 * 3600 * 1000).toISOString();
 
-  const rangeStartUtc = utcInstantFromLocal(first, "00:00", tz);
-  const rangeEndUtc = new Date(
-    utcInstantFromLocal(last, "00:00", tz).getTime() + 36 * 3600 * 1000,
-  );
-
-  let overrides: Array<{ effective_date: string } & Record<string, unknown>>;
-  let defaults: Array<{ day_of_week: number } & Record<string, unknown>>;
-  try {
-    if (capacityOn) {
-      const scoped = await loadScopedAvailability(
-        supabase, ctx.studioId, { kind: "practitioner", practitionerId: ctx.practitionerId! }, first, last,
-      );
-      overrides = scoped.overrides;
-      defaults = scoped.week;
-    } else {
-      [overrides, defaults] = (await Promise.all([
-        getStudioWideOverridesSafe(supabase, ctx.studioId, first, last),
-        getStudioWideDefaultsSafe(supabase, ctx.studioId),
-      ])) as [typeof overrides, typeof defaults];
-    }
-  } catch {
-    return { ok: false, error: "Availability could not be read." };
-  }
-
-  const [blockoutRes, reservationRes] = await Promise.all([
+  const blockoutsPromise = Promise.resolve(
     supabase
       .from("studio_blockouts")
       .select("starts_on, ends_on")
       .eq("studio_id", ctx.studioId)
       .lte("starts_on", last)
       .gte("ends_on", first),
+  );
+  const hours = startAvailabilityRange(supabase, ctx.studioId, first, last);
+  return { after, before, blockoutsPromise, hours };
+}
+
+async function loadScopeSlots(
+  supabase: SupabaseClient,
+  ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
+  sorted: readonly string[],
+  now: Date,
+  opts: SlotRangeOpts,
+  shared: ReturnType<typeof startRangeReads>,
+): Promise<SlotsByDate> {
+  const tz = ctx.timezone;
+  const capacityOn = ctx.practitionerCapacityEnabled === true && ctx.practitionerId != null;
+  const hours = capacityOn ? shared.hours.forPractitioner(ctx.practitionerId!) : shared.hours.studio;
+  const reads = await Promise.all([
+    hours,
+    shared.blockoutsPromise,
     fetchAllRows<ReservationRow>((from, to) => {
-      const query = supabase
-        .from("studio_calendar_reservations")
-        .select("starts_at, ends_at, source_kind, source_id")
+      const table = supabase.from("studio_calendar_reservations");
+      const selection = ctx.excludeReservation !== undefined
+        ? table.select("starts_at, ends_at, source_kind, source_id")
+        : (ctx.bufferMinutes ?? 0) > 0
+          ? table.select("starts_at, ends_at, source_kind")
+          : table.select("starts_at, ends_at");
+      const query = selection
         .eq("studio_id", ctx.studioId)
-        .lt("starts_at", rangeEndUtc.toISOString())
-        .gt(
-          "ends_at",
-          reservationWindowStartUtc(
-            rangeStartUtc,
-            ctx.bufferMinutes ?? 0,
-          ).toISOString(),
-        );
+        .lt("starts_at", shared.before)
+        .gt("ends_at", shared.after);
       return (capacityOn ? query.eq("resource_key", ctx.practitionerId) : query)
         .order("starts_at", { ascending: true })
         .order("id", { ascending: true })
         .range(from, to);
     }),
-  ]);
+  ]).catch(() => null);
+  if (!reads) return { ok: false, error: "Availability could not be read." };
+  const [schedule, blockoutRes, reservationRes] = reads;
   if (blockoutRes.error || reservationRes.error) {
     return { ok: false, error: "Availability could not be read." };
   }
+  const { week: defaults, overrides } = schedule;
 
   const blockouts = (blockoutRes.data ?? []) as Array<{
     starts_on: string;
     ends_on: string;
   }>;
-  const reservations = (reservationRes.data ?? []) as ReservationRow[];
+  const reservations = (reservationRes.data ?? []).map((row) => ({
+    row,
+    start: Date.parse(row.starts_at),
+    end: Date.parse(row.ends_at),
+  }));
+  const holds = protectedIntervals(opts.blockingHolds ?? [], 0);
 
   const overrideByDate = new Map(overrides.map((o) => [o.effective_date, o]));
   const defaultByDow = new Map(defaults.map((d) => [d.day_of_week, d]));
 
   const duration = ctx.serviceDurationMinutes;
   const buffer = Math.max(0, ctx.bufferMinutes ?? 0);
+  const bufferMs = buffer * 60_000;
 
   const byDate: Array<{ date: string; slots: Slot[] }> = [];
   for (const dateStr of sorted) {
     if (blockouts.some((b) => b.starts_on <= dateStr && b.ends_on >= dateStr)) continue;
 
     const { isOpen, openTime, closeTime } = pickDayWindow(
-      (overrideByDate.get(dateStr) ?? null) as never,
-      (defaultByDow.get(weekdayOfLocalDate(dateStr)) ?? null) as never,
+      overrideByDate.get(dateStr),
+      defaultByDow.get(weekdayOfLocalDate(dateStr)),
     );
     if (!isOpen || !openTime || !closeTime) continue;
 
@@ -262,18 +340,12 @@ export async function loadSlotsForAuthorizedDates(
       new Date(dayStart),
       buffer,
     ).getTime();
-    const dayReservations = reservations.filter((r) => {
-      const s = Date.parse(r.starts_at);
-      const e = Date.parse(r.ends_at);
-      return (
-        Number.isFinite(s) &&
-        Number.isFinite(e) &&
-        s < dayEnd &&
-        e > dayReservationStart
-      );
-    });
+    const dayReservations: ReservationRow[] = [];
+    for (const { row, start, end } of reservations) {
+      if (start < dayEnd && end > dayReservationStart) dayReservations.push(row);
+    }
 
-    const daySlots = filterFutureSlots(
+    const futureSlots = filterFutureSlots(
       buildDaySlots({
         dateStr,
         tz,
@@ -287,6 +359,12 @@ export async function loadSlotsForAuthorizedDates(
       }),
       now,
     );
+    // Constraint: Hold ends already include the studio buffer, and each candidate needs its own.
+    const daySlots = holds.length === 0 ? futureSlots : futureSlots.filter((slot) => {
+      const start = Date.parse(slot.start);
+      const end = Date.parse(slot.end) + bufferMs;
+      return !holds.some((hold) => start < hold.end && end > hold.start);
+    });
 
     if (daySlots.length > 0) {
       byDate.push({ date: dateStr, slots: daySlots });

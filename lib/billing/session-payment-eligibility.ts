@@ -1,4 +1,5 @@
 import "server-only";
+import { sessionAttemptDisplayStatus } from "@/lib/billing/prepared-charge-expiry-rule";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getChargeReadyCardAuthorizationStatus } from "@/lib/consent/current-card-authorization";
@@ -230,7 +231,7 @@ export async function getSessionPaymentEligibility(
     const { data: attemptRows, error: attemptsErr } = await admin
       .from("payment_charge_attempts")
       .select(
-        "id, status, amount_cents, currency, created_at, stripe_payment_intent_id, stripe_charge_id, charged_at, failed_at, failure_code, failure_message_safe, receipt_status, receipt_sent_at, receipt_email_to, receipt_failure_code, receipt_failure_message_safe, refund_status, stripe_refund_status, refund_amount_cents, refunded_at, stripe_refund_id, stripe_charge_refund_event_id, refund_failure_code, refund_failure_message_safe, tax_cents",
+        "id, status, amount_cents, currency, created_at, stripe_payment_intent_id, stripe_charge_id, charged_at, failed_at, failure_code, failure_message_safe, receipt_status, receipt_sent_at, receipt_email_to, receipt_failure_code, receipt_failure_message_safe, refund_status, stripe_refund_status, refund_amount_cents, refunded_at, stripe_refund_id, stripe_charge_refund_event_id, refund_failure_code, refund_failure_message_safe, tax_cents, cancelled_reason",
       )
       .eq("studio_id", args.studioId)
       .eq("session_id", sessionSummary.id)
@@ -243,7 +244,7 @@ export async function getSessionPaymentEligibility(
     }
     existingAttempts = (attemptRows ?? []).map((row) => ({
       id: row.id as string,
-      status: row.status as string,
+      status: sessionAttemptDisplayStatus({ status: row.status as string, created_at: (row.created_at as string | null) ?? null, cancelled_reason: (row.cancelled_reason as string | null) ?? null }),
       amountCents: row.amount_cents as number,
       taxCents: row.tax_cents ?? null,
       currency: parsePaymentCurrency(row.currency),

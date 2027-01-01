@@ -36,8 +36,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/link", async () => {
   const { createElement } = await import("react");
   return {
-    default: ({ href, children, ...rest }: Record<string, unknown>) =>
-      createElement("a", { href, ...rest }, children as never),
+    default: ({ href, children, prefetch, ...rest }: Record<string, unknown>) =>
+      createElement("a", { href, ...rest, "data-prefetch": prefetch ?? "auto" }, children as never),
   };
 });
 
@@ -194,7 +194,9 @@ describe("HON-108 Getting Started menu entry", () => {
 });
 
 describe("HON-108 Getting Started search shortcut", () => {
-  const debounce = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
   const openSearch = async (h: HTMLElement) => {
     await act(async () => { (h.querySelector('button[aria-label="Search Hone"]') as HTMLButtonElement).click(); });
     await debounce();
@@ -208,7 +210,42 @@ describe("HON-108 Getting Started search shortcut", () => {
     });
     await debounce();
   };
-  const search = (role: string) => createElement(GlobalSearch, { variant: "mobile", role });
+  const shortcuts = [
+    { id: "page:settings", type: "page" as const, title: "Settings", href: "/settings" },
+    { id: "page:getting-started", type: "page" as const, title: "Getting Started", href: "/getting-started" },
+  ];
+  const search = (role: string) => createElement(GlobalSearch, { variant: "mobile", role, shortcuts });
+
+  it.each(["mobile", "desktop"] as const)("shows %s shortcuts immediately and makes no empty or one-letter search", async (variant) => {
+    const h = render(createElement(GlobalSearch, { variant, role: "practitioner", shortcuts }));
+    await act(async () => {
+      if (variant === "mobile") h.querySelector("button")!.click();
+      else h.querySelector("input")!.focus();
+    });
+    expect(h.querySelector('a[href="/settings"]')).not.toBeNull();
+    await debounce();
+    await type(h, "a");
+    expect(searchAction).not.toHaveBeenCalled();
+    expect(entry(h)).not.toBeNull();
+  });
+
+  it("drops private results when the query is cleared and ignores a late answer", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    searchAction.mockImplementationOnce(async () => {
+      await gate;
+      return { ok: true, results: [page("late", "Late result", "/clients/late")] };
+    });
+    const h = render(search("practitioner"));
+    await openSearch(h);
+    await type(h, "late");
+    expect(searchAction).toHaveBeenCalledWith("late");
+    await type(h, "");
+    await act(async () => { release(); });
+    expect(h.querySelector('a[href="/clients/late"]')).toBeNull();
+    expect(h.querySelector('a[href="/settings"]')).not.toBeNull();
+    expect(searchAction).toHaveBeenCalledTimes(1);
+  });
 
   it("reads nothing on mount, then reads once when search opens", async () => {
     completeResult = async () => false;
@@ -218,6 +255,7 @@ describe("HON-108 Getting Started search shortcut", () => {
     await openSearch(h);
     expect(completeAction).toHaveBeenCalledTimes(1);
     expect(entry(h)).not.toBeNull();
+    expect(entry(h)?.getAttribute("data-prefetch")).toBe("false");
   });
 
   it("drops the shortcut once setup is complete, but a typed search still finds the page", async () => {
@@ -228,6 +266,7 @@ describe("HON-108 Getting Started search shortcut", () => {
     expect(entry(h)).toBeNull();
     await type(h, "getting");
     expect(entry(h)).not.toBeNull();
+    expect(entry(h)?.getAttribute("data-prefetch")).toBe("auto");
     expect(completeAction).toHaveBeenCalledTimes(1);
   });
 

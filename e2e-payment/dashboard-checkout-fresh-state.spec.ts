@@ -89,7 +89,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     // Still uncharted: the chart requirement and its exact copy hold, and e-transfer is the default.
     await openCheckout(page, appointmentId);
     await expect(stripe(page)).toBeDisabled();
-    await expect(stripe(page)).toHaveAttribute("title", NEEDS_CHART);
+    await expect(stripe(page)).toHaveAccessibleDescription(NEEDS_CHART);
     await expect(page.getByRole("alertdialog")).toContainText(NEEDS_CHART);
     await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
@@ -101,14 +101,14 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(stripe(page)).toBeEnabled();
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("alertdialog")).not.toContainText(NEEDS_CHART);
-    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Continue to card · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
 
     // The payment review keeps Stripe enabled and preselected. We stop here: no charge is confirmed.
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    await expect(modal).not.toContainText("Card payment is unavailable for this visit.");
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 
@@ -148,7 +148,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
 
     await openCheckoutSettled(page, appointmentId);
     await expect(stripe(page)).toBeDisabled();
-    await expect(stripe(page)).toHaveAttribute("title", NEEDS_CHART);
+    await expect(stripe(page)).toHaveAccessibleDescription(NEEDS_CHART);
     await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
 
     // Charted elsewhere. The dialog stays open: no reload, no reopen, no click.
@@ -157,13 +157,13 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(stripe(page)).toBeEnabled({ timeout: 15_000 });
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("alertdialog")).not.toContainText(NEEDS_CHART);
-    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Continue to card · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
 
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    await expect(modal).not.toContainText("Card payment is unavailable for this visit.");
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 
@@ -179,12 +179,12 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(stripe(page)).toBeEnabled();
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("alertdialog")).not.toContainText("treatment chart");
-    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Continue to card · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
 
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
-    await expect(modal.getByRole("button", { name: /checkout with stripe/i })).toBeVisible({ timeout: 30_000 });
-    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    await expect(modal.getByRole("button", { name: /review card charge/i })).toBeVisible({ timeout: 30_000 });
+    await expect(modal).not.toContainText("Card payment is unavailable for this visit.");
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 
@@ -199,7 +199,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
 
     await openCheckoutSettled(page, appointmentId);
     await expect(stripe(page)).toBeDisabled();
-    await expect(stripe(page)).toHaveAttribute("title", NO_CARD);
+    await expect(stripe(page)).toHaveAccessibleDescription(NO_CARD);
     await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
 
     await seedE2eActiveCardOnFile(studio, clientId);

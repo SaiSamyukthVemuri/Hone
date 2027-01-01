@@ -304,11 +304,11 @@ export function AppointmentPrepMemoryCard({
                 <AreaHeading area={area} />
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {area.setup.frequency && <Chip>{area.setup.frequency}</Chip>}
-                  {area.setup.probeLine && <Chip>{area.setup.probeLine}</Chip>}
                   {area.setup.modeLabel && <Chip>{area.setup.modeLabel}</Chip>}
                   {area.setup.modalityLabel && (
                     <Chip>{area.setup.modalityLabel}</Chip>
                   )}
+                  {area.setup.probeLine && <Chip>{area.setup.probeLine}</Chip>}
                   {area.setup.readings.map((r) => (
                     <Chip key={r.field}>{r.value}</Chip>
                   ))}

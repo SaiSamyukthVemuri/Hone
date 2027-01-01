@@ -20,7 +20,7 @@ function todoItems(over: { studio?: Partial<typeof STUDIO>; paymentStatus?: Part
 const find = (items: DashboardTodoItem[], kind: string) => items.find((i) => i.kind === kind);
 const model = (items: DashboardTodoItem[]) => buildNeedsAttention({ assistant: EMPTY_ASSISTANT, intakesAwaitingReview: [], todo: { items, moreCount: 0 } as never } as never);
 const shownKinds = (items: DashboardTodoItem[], stored: Array<{ itemKey: string; instanceToken: string }>) =>
-  applyDismissals(model(items), stored).shown.studioItems.map((i) => i.kind);
+  applyDismissals(model(items), stored, new Set()).shown.studioItems.map((i) => i.kind);
 const dismissal = (item: DashboardTodoItem) => {
   const id = studioIdentity(item);
   expect(id, `${item.kind} must be dismissable`).not.toBeNull();

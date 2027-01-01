@@ -14,6 +14,8 @@ const EMPTY_SIGNALS: OnboardingSignals = {
   bookingReadiness: { state: "blocked", next: null },
   paymentsReady: false,
   publicBookingUrl: "",
+  studioTimezone: "America/Toronto",
+  timezoneChoices: ["America/Toronto"],
 };
 const FRESH_PERSISTED: OnboardingPersisted = {
   currentStep: "welcome",
@@ -32,6 +34,12 @@ const READY_SIGNALS: OnboardingSignals = {
   bookingReadiness: { state: "ready" },
   paymentsReady: false,
   publicBookingUrl: "https://hone.care/book/test",
+  studioTimezone: "America/Toronto",
+  timezoneChoices: ["America/Toronto"],
+};
+const TIMEZONE_CONFIRMED: OnboardingPersisted = {
+  ...FRESH_PERSISTED,
+  completedSteps: ["timezone"],
 };
 describe("buildOnboardingModel — progress + honesty", () => {
   it("a brand-new studio has zero done and is not complete", () => {
@@ -43,7 +51,7 @@ describe("buildOnboardingModel — progress + honesty", () => {
     expect(m.currentStep).toBe("welcome");
   });
   it("data-backed steps flip done ONLY when data proves it", () => {
-    const m = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
+    const m = buildOnboardingModel(READY_SIGNALS, TIMEZONE_CONFIRMED);
     const status = (k: string) => m.steps.find((s) => s.key === k)!.status;
     expect(status("service")).toBe("done");
     expect(status("availability")).toBe("done");
@@ -77,7 +85,7 @@ describe("buildOnboardingModel — progress + honesty", () => {
 describe("buildOnboardingModel — payments optionality", () => {
   it("payments is 'skipped' when the owner skipped it and it isn't ready", () => {
     const m = buildOnboardingModel(READY_SIGNALS, {
-      ...FRESH_PERSISTED,
+      ...TIMEZONE_CONFIRMED,
       skippedSteps: ["payments"],
     });
     expect(m.steps.find((s) => s.key === "payments")!.status).toBe("skipped");
@@ -93,7 +101,7 @@ describe("buildOnboardingModel — payments optionality", () => {
 });
 describe("buildOnboardingModel — completion + celebrate-once", () => {
   it("isComplete requires BOTH required data done AND the success acknowledgement", () => {
-    const notAcked = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
+    const notAcked = buildOnboardingModel(READY_SIGNALS, TIMEZONE_CONFIRMED);
     expect(notAcked.requiredComplete).toBe(true);
     expect(notAcked.isComplete).toBe(false);
     const acked = buildOnboardingModel(READY_SIGNALS, {
@@ -104,7 +112,7 @@ describe("buildOnboardingModel — completion + celebrate-once", () => {
     expect(acked.steps.find((s) => s.key === "done")!.status).toBe("done");
   });
   it("shouldCelebrate fires once required setup is green and never again after celebrated", () => {
-    const first = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
+    const first = buildOnboardingModel(READY_SIGNALS, TIMEZONE_CONFIRMED);
     expect(first.shouldCelebrate).toBe(true);
     const afterCelebrated = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
@@ -128,7 +136,7 @@ describe("buildOnboardingModel — resume pointer", () => {
   it("falls back to the first open step when persisted step is invalid", () => {
     const m = buildOnboardingModel(
       { ...EMPTY_SIGNALS, hasService: true },
-      { ...FRESH_PERSISTED, currentStep: "bogus", completedSteps: ["welcome"] },
+      { ...FRESH_PERSISTED, currentStep: "bogus", completedSteps: ["welcome", "timezone"] },
     );
     expect(m.currentStep).toBe("availability");
   });
@@ -136,7 +144,7 @@ describe("buildOnboardingModel — resume pointer", () => {
     const m = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
       currentStep: "not-a-step",
-      completedSteps: ["welcome"],
+      completedSteps: ["welcome", "timezone"],
     });
     expect(m.currentStep).toBe("payments");
   });
@@ -146,7 +154,7 @@ describe("buildOnboardingModel — resume pointer", () => {
       {
         ...FRESH_PERSISTED,
         currentStep: "not-a-step",
-        completedSteps: ["welcome"],
+        completedSteps: ["welcome", "timezone"],
       },
     );
     expect(m.currentStep).toBe("done");
@@ -155,7 +163,7 @@ describe("buildOnboardingModel — resume pointer", () => {
     const m = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
       currentStep: "service",
-      completedSteps: ["welcome"],
+      completedSteps: ["welcome", "timezone"],
     });
     expect(m.currentStep).toBe("payments");
   });

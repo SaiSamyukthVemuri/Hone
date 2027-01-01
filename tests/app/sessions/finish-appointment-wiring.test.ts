@@ -74,13 +74,12 @@ describe("one control per fact", () => {
   });
 
   it("exactly ONE safe-exit control, at the foot of the Finish section", () => {
-    expect((PAGE.match(/<DoneChartingButton/g) ?? []).length).toBe(1);
+    expect((PAGE.match(/<FinishChartButton/g) ?? []).length).toBe(1);
     const finish = PAGE.slice(
       PAGE.indexOf('data-testid="finish-appointment"'),
       PAGE.indexOf('id="session-payment"'),
     );
-    expect(finish).toContain("<DoneChartingButton");
-    expect(finish).toContain('label="Done, back to client"');
+    expect(finish).toContain('<FinishChartButton finish={chartFinish} view="classic" />');
   });
 
   it("the safe-exit warning semantics are preserved intact", () => {
@@ -207,7 +206,7 @@ describe("scope containment", () => {
       "<AftercareExplainedToggle",
       "<MarkAppointmentCompleteControl",
       "<PostcareSection",
-      "<DoneChartingButton",
+      "<FinishChartButton",
     ]) {
       const at = finish.indexOf(guarded);
       expect(at, `${guarded} present`).toBeGreaterThan(-1);

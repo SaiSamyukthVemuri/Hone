@@ -26,7 +26,13 @@ export const PINNED_CALLERS: Record<string, string[]> = {
     "app/(app)/visit-payment-actions.ts", // startSplitBillAction: COMPARES the fee the owner reviewed with the price now before making the bill (owner gate, owner-derived viewer); decides nothing
     "lib/billing/quick-checkout.ts",
   ],
-  getAppointmentPaymentStates: ["app/(app)/appointment-settlement-actions.ts", "app/(app)/calendar/[id]/page.tsx", "app/(app)/dashboard/page.tsx", "app/(app)/quick-checkout-actions.ts"],
+  getAppointmentPaymentStates: [
+    "app/(app)/appointment-settlement-actions.ts",
+    "app/(app)/calendar/[id]/page.tsx",
+    "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", // chart Checkout buttons: shown only for an owner on a completed visit that still owes; decides nothing
+    "app/(app)/dashboard/page.tsx",
+    "app/(app)/quick-checkout-actions.ts",
+  ],
 };
 
 function walk(dir: string, out: string[] = []): string[] {

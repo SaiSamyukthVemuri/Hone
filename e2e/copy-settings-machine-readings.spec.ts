@@ -20,7 +20,7 @@ async function noHorizontalOverflow(page: import("@playwright/test").Page) {
   expect(scrollW, `horizontal overflow (${scrollW} vs ${clientW})`).toBeLessThanOrEqual(clientW);
 }
 test("in-form Copy settings carries machine readings, preserves the destination area, and persists after Save (390px)", async ({ page }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedThermolysisBlock(seed, sessionId, {
     primaryArea: "Chin",
@@ -102,7 +102,7 @@ test("in-form Copy settings carries machine readings, preserves the destination 
   });
 });
 test("Copy settings preserves minutes the practitioner already typed on the destination (390px)", async ({ page }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedThermolysisBlock(seed, sessionId, {
     primaryArea: "Chin",

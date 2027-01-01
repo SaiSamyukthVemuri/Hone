@@ -21,15 +21,16 @@ describe("in-form Copy settings uses the shared canonical contract", () => {
     expect(FORM).toMatch(
       /import \{[\s\S]*buildTreatmentSetupDraftPatch[\s\S]*firstLiveEntry[\s\S]*\} from "@\/lib\/sessions\/treatment-setup-snapshot"/,
     );
+    const start = FORM.indexOf("function copySettings()");
+    const copy = FORM.slice(start, FORM.indexOf("\n  }", start));
     // copySettings builds the patch from the source block's first live entry.
-    expect(FORM).toMatch(/firstLiveEntry\(source\.electrolysis_entries\)/);
+    expect(copy).toMatch(/firstLiveEntry\(source\.electrolysis_entries\)/);
     // The third argument is the set of inventory ids still LINKABLE for the
     // copied probe, so a copy never resurrects an expired/reclassified link.
-    expect(FORM).toMatch(
+    expect(copy).toMatch(
       /buildTreatmentSetupDraftPatch\(source, firstEntry, linkable\)/,
     );
-    // It spreads the patch onto the existing draft (preserving all other keys).
-    expect(FORM).toMatch(/setDraft\(\(d\) => \(\{ \.\.\.d, \.\.\.patch \}\)\)/);
+    expect(copy).toMatch(/setDraft\(\(d\) => \(\{ \.\.\.d, \.\.\.copyPatchForMachine\(machineKind, patch\) \}\)\)/);
   });
 
   it("copySettings assigns no destination area identity and no outcome of its own", () => {

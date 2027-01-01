@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const queries: Array<{ table: string; op: string }> = [];
+let blockoutReads = 0;
 const scopedFilters: Array<{ table: string; filters: Array<[string, unknown]> }> = [];
 const scenario = {
   studio: {
@@ -15,14 +16,17 @@ const scenario = {
   overrides: [] as Array<Record<string, unknown>>,
   blockouts: [] as Array<Record<string, unknown>>,
   reservations: [] as Array<Record<string, unknown>>,
+  reservationColumns: [] as Set<string>[],
   blockoutError: null as { code: string } | null,
-  reservationError: null as { code: string } | null,
+  reservationError: null as { code: string; from?: number } | null,
   servicesError: null as { code: string } | null,
   defaultsThrow: false,
   personalDefaults: [] as Array<Record<string, unknown>>,
   personalOverrides: [] as Array<Record<string, unknown>>,
-  personalError: false,
+  failedPractitioner: null as string | null,
   availabilityError: null as { code: string } | null,
+  practitioners: [] as Array<{ id: string; role: string }>,
+  servicePractitioners: [] as Array<{ practitioner_id: string }>,
 };
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => scenario.studio,
@@ -47,7 +51,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const filters: Array<[string, unknown]> = [];
       scopedFilters.push({ table, filters });
       let page: { from: number; to: number } | null = null;
+      let roles: unknown[] = [];
       const settle = () => {
+        if (table === "practitioners") {
+          return { data: scenario.practitioners.filter((p) => roles.includes(p.role)), error: null };
+        }
+        if (table === "service_practitioners") return { data: scenario.servicePractitioners, error: null };
         if (table === "services") {
           return scenario.servicesError
             ? { data: null, count: null, error: scenario.servicesError }
@@ -58,7 +67,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
               };
         }
         if (table.startsWith("studio_availability_") && filters.some(([key]) => key === "practitioner_id")) {
-          if (scenario.personalError) return { data: null, error: { code: "42501", message: "PRIVATE_SENTINEL" } };
+          if (filters.some(([key, value]) => key === "practitioner_id" && value === scenario.failedPractitioner)) {
+            return { data: null, error: { code: "42501", message: "PRIVATE_SENTINEL" } };
+          }
           const rows = table === "studio_availability_default" ? scenario.personalDefaults : scenario.personalOverrides;
           return { data: rows.filter((row) => filters.every(([key, value]) => row[key] === value)), error: null };
         }
@@ -67,9 +78,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return { data: scenario.defaults, error: null };
         }
         if (table === "studio_blockouts") {
+          blockoutReads++;
           return { data: scenario.blockouts, error: scenario.blockoutError };
         }
-        if (scenario.reservationError) {
+        if (scenario.reservationError && (page?.from ?? 0) === (scenario.reservationError.from ?? 0)) {
           return { data: null, error: scenario.reservationError };
         }
         const MAX_ROWS = 1000;
@@ -80,7 +92,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         return { data: rows.slice(from, to + 1), error: null };
       };
       Object.assign(chain, {
-        select: self, eq: (key: string, value: unknown) => { filters.push([key, value]); return chain; }, lte: self, gte: self, lt: self, gt: self, is: self,
+        select: (columns: string) => {
+          if (table === "studio_calendar_reservations") {
+            scenario.reservationColumns.push(new Set(columns.split(",").map((column) => column.trim())));
+          }
+          return chain;
+        },
+        eq: (key: string, value: unknown) => { filters.push([key, value]); return chain; }, lte: self, gte: self, lt: self, gt: self, is: self,
+        in: (_key: string, values: unknown[]) => { roles = values; return chain; },
         order: self,
         range: (from: number, to: number) => {
           page = { from, to };
@@ -94,7 +113,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const { createAdminClient } = await import("@/lib/supabase/admin-server");
-const { fetchPublicSlotsForDates, loadPublicSlotsByDate } = await import("@/lib/booking/public-slot-range");
+const { anyAvailableUnionServiceId, fetchPublicSlotsForDates, loadPublicSlotsByDate } = await import("@/lib/booking/public-slot-range");
 function openDay(dow: number) {
   return { day_of_week: dow, is_open: true, open_time: "09:00", close_time: "17:00" };
 }
@@ -110,11 +129,14 @@ function range(from: string, to: string): string[] {
   return out;
 }
 beforeEach(() => {
+  blockoutReads = 0;
   queries.length = 0;
   scopedFilters.length = 0;
   scenario.personalDefaults = [];
   scenario.personalOverrides = [];
-  scenario.personalError = false;
+  scenario.failedPractitioner = null;
+  scenario.practitioners = [];
+  scenario.servicePractitioners = [];
   scenario.studio = {
     id: "studio-1",
     slug: "studio-a",
@@ -128,6 +150,7 @@ beforeEach(() => {
   scenario.overrides = [];
   scenario.blockouts = [];
   scenario.reservations = [];
+  scenario.reservationColumns = [];
   scenario.blockoutError = null;
   scenario.reservationError = null;
   scenario.servicesError = null;
@@ -222,6 +245,23 @@ describe("the weekday comes from the STUDIO-LOCAL date", () => {
     expect([...days].some((d) => d === "2026-10-04" || d === "2026-10-05")).toBe(true);
     expect(out.slots.length).toBeGreaterThan(0);
   });
+  it("skips repeated parsing on unrelated days and blocks both days of an overnight booking", async () => {
+    let starts = 0;
+    let ends = 0;
+    scenario.reservations = [{
+      get starts_at() { starts++; return "2026-10-05T13:00:00Z"; },
+      get ends_at() { ends++; return "2026-10-06T21:00:00Z"; },
+      source_kind: "appointment", source_id: "overnight",
+    }];
+    const out = await fetchPublicSlotsForDates({
+      slug: "studio-a", serviceId: "svc", dates: range("2026-10-05", "2026-10-18"),
+    });
+    if (!out.ok) throw new Error(out.error);
+    expect(out.slots[0]?.start).toBe("2026-10-07T13:00:00.000Z");
+    // One range read and at most one for each of the two affected days.
+    expect(starts).toBeLessThanOrEqual(3);
+    expect(ends).toBeLessThanOrEqual(3);
+  });
   it("a blockout covering a date removes it", async () => {
     scenario.blockouts = [{ starts_on: "2026-10-05", ends_on: "2026-10-05" }];
     const out = await fetchPublicSlotsForDates({
@@ -230,6 +270,38 @@ describe("the weekday comes from the STUDIO-LOCAL date", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) throw new Error("unreachable");
     expect(out.slots).toHaveLength(0);
+  });
+});
+describe("reservation fields for range searches", () => {
+  const date = "2026-10-05";
+  const context = { studioId: "studio-1", timezone: "UTC", publicBookingHorizonMonths: 3, serviceDurationMinutes: 60 };
+  const appointment = {
+    starts_at: "2026-10-05T09:00:00Z", ends_at: "2026-10-05T10:00:00Z", source_kind: "appointment", source_id: "a",
+  };
+  it.each([null, -5, 0, 15])("reads the kind only for a positive buffer (%s minutes)", async (bufferMinutes) => {
+    scenario.reservations = [
+      appointment,
+      { starts_at: "2026-10-05T12:00:00Z", ends_at: "2026-10-05T13:00:00Z", source_kind: "timed_block", source_id: "b" },
+    ];
+    const out = await loadPublicSlotsByDate(createAdminClient(), { ...context, bufferMinutes }, [date]);
+    if (!out.ok) throw new Error(out.error);
+    const starts = out.byDate[0].slots.map((slot) => slot.start);
+    expect(starts[0]).toBe(bufferMinutes === 15 ? "2026-10-05T10:15:00.000Z" : "2026-10-05T10:00:00.000Z");
+    expect(starts).toContain("2026-10-05T13:00:00.000Z");
+    const fields = bufferMinutes === 15 ? ["starts_at", "ends_at", "source_kind"] : ["starts_at", "ends_at"];
+    expect(scenario.reservationColumns).toEqual([new Set(fields)]);
+  });
+  it("refuses an early opening when a later reservation page fails", async () => {
+    scenario.reservations = Array(1000).fill({
+      ...appointment, starts_at: "2026-10-07T09:00:00Z", ends_at: "2026-10-07T10:00:00Z",
+    });
+    scenario.reservationError = { code: "57014", from: 1000 };
+    const out = await loadPublicSlotsByDate(
+      createAdminClient(), { ...context, bufferMinutes: 0 }, range(date, "2026-10-07"), new Date(), { stopAfterFirstMatch: true },
+    );
+    expect(out).toEqual({ ok: false, error: "Availability could not be read." });
+    const timestamps = new Set(["starts_at", "ends_at"]);
+    expect(scenario.reservationColumns).toEqual([timestamps, timestamps]);
   });
 });
 describe("the reservation read is PAGINATED, so it cannot invent availability", () => {
@@ -343,11 +415,12 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     expect(out.ok).toBe(true);
     if (out.ok) expect(out.byDate[0]?.slots.map((s) => s.start)).toEqual(["2026-10-05T13:00:00.000Z"]);
     const q = scopedFilters.find((q) => q.table === "studio_calendar_reservations");
+    expect(scenario.reservationColumns).toEqual([new Set(["starts_at", "ends_at", "source_kind", "source_id"])]);
     expect(q?.filters).toContainEqual(["studio_id", "studio-1"]);
     expect(q?.filters).toContainEqual(["resource_key", "P"]);
   });
   it("does not consult personal columns when capacity is off", async () => {
-    scenario.personalError = true;
+    scenario.failedPractitioner = "P";
     const out = await load({ ...ctx, practitionerCapacityEnabled: false });
     expect(out.ok).toBe(true);
     if (out.ok) expect(out.byDate[0]?.slots.length).toBeGreaterThan(0);
@@ -362,10 +435,51 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     expect(starts).not.toContain("2026-10-05T20:15:00.000Z");
   });
   it("fails closed without personal row diagnostics instead of falling back to studio hours", async () => {
-    scenario.personalError = true;
+    scenario.failedPractitioner = "P";
     expect(await load()).toEqual({ ok: false, error: "Availability could not be read." });
   });
 });
+it("removes held canonical starts without offering the end of a hold as a new start", async () => {
+  const date = "2026-10-05";
+  scenario.defaults = [{ ...openDay(1), close_time: "12:00" }];
+  const context = {
+    studioId: "studio-1", timezone: "UTC", publicBookingHorizonMonths: 3,
+    bufferMinutes: 0, serviceDurationMinutes: 30,
+  };
+  const admin = createAdminClient();
+  const baseline = await loadPublicSlotsByDate(admin, context, [date]);
+  expect(baseline.ok).toBe(true);
+  if (!baseline.ok) throw new Error("unreachable");
+  const starts = baseline.byDate[0]?.slots.map((slot) => slot.start);
+  expect(starts).toEqual(["2026-10-05T09:00:00.000Z", "2026-10-05T10:00:00.000Z", "2026-10-05T11:00:00.000Z"]);
+
+  const busy = await loadPublicSlotsByDate(admin, context, [date], new Date(), {
+    blockingHolds: [{
+      starts_at: "2026-10-05T09:00:00Z",
+      ends_at: "2026-10-05T09:30:00Z",
+      source_kind: "booking_hold",
+    }],
+  });
+  expect(busy.ok).toBe(true);
+  if (!busy.ok) throw new Error("unreachable");
+  expect(busy.byDate[0]?.slots.map((slot) => slot.start)).toEqual(starts?.slice(1));
+
+  const buffered = await loadPublicSlotsByDate(admin, { ...context, bufferMinutes: 15 }, [date], new Date(), {
+    blockingHolds: [{
+      starts_at: "2026-10-05T10:40:00Z",
+      ends_at: "2026-10-05T11:00:00Z",
+      source_kind: "booking_hold",
+    }],
+  });
+  expect(buffered.ok).toBe(true);
+  if (!buffered.ok) throw new Error("unreachable");
+  // The ten o'clock candidate runs until 10:45 with its buffer. The eleven
+  // o'clock candidate may start exactly at the end of the hold's buffer.
+  expect(buffered.byDate[0]?.slots.map((slot) => slot.start)).toEqual([
+    "2026-10-05T09:00:00.000Z", "2026-10-05T11:00:00.000Z",
+  ]);
+});
+
 describe("a studio with no open weekday is an ANSWER, a failed read is not", () => {
   const dates = range("2026-10-05", "2026-10-07");
   it("every weekday closed, with an active service: not ok, and named as no open days", async () => {
@@ -415,5 +529,89 @@ describe("a studio with no open weekday is an ANSWER, a failed read is not", () 
   it("an open week is unaffected", async () => {
     const r = await fetchPublicSlotsForDates({ slug: "studio-a", serviceId: "svc", dates });
     expect(r.ok).toBe(true);
+  });
+});
+
+describe("Any available at a capacity studio shows the union of eligible practitioners", () => {
+  const date = "2026-10-05";
+  const ctx = {
+    studioId: "studio-1", timezone: "America/Toronto", publicBookingHorizonMonths: 3,
+    bufferMinutes: 0, serviceDurationMinutes: 60, practitionerCapacityEnabled: true,
+    practitionerId: null, anyAvailableServiceId: "svc-1",
+  };
+  const personal = (row: Record<string, unknown>, practitioner_id: string) => ({ ...row, practitioner_id, studio_id: "studio-1" });
+  const starts = async (context: Record<string, unknown> = ctx) => {
+    const out = await loadPublicSlotsByDate(createAdminClient(), context as never, [date], new Date());
+    if (!out.ok) throw new Error(out.error);
+    return out.byDate[0]?.slots.map((s) => s.start) ?? [];
+  };
+  beforeEach(() => {
+    scenario.defaults = [];
+    scenario.overrides = [];
+    scenario.reservations = [];
+    scenario.practitioners = [{ id: "A", role: "owner" }, { id: "B", role: "practitioner" }, { id: "C", role: "assistant" }];
+    scenario.personalDefaults = [
+      personal({ ...openDay(1), open_time: "09:00", close_time: "11:00" }, "A"),
+      personal({ ...openDay(1), open_time: "14:00", close_time: "15:00" }, "B"),
+      personal({ ...openDay(1), open_time: "16:00", close_time: "17:00" }, "C"),
+    ];
+  });
+  it("offers each eligible practitioner's real hours and nothing outside them", async () => {
+    expect(await starts()).toEqual(["2026-10-05T13:00:00.000Z", "2026-10-05T14:00:00.000Z", "2026-10-05T18:00:00.000Z"]);
+  });
+  it("shares only studio reads within one search and sees new closures on the next", async () => {
+    expect(await starts()).toHaveLength(3);
+    expect(queries.filter((q) => q.op === "bulk")).toHaveLength(2);
+    expect(blockoutReads).toBe(1);
+    const reservations = scopedFilters.filter((q) => q.table === "studio_calendar_reservations");
+    expect(reservations.map((q) => q.filters)).toEqual([
+      [["studio_id", "studio-1"], ["resource_key", "A"]],
+      [["studio_id", "studio-1"], ["resource_key", "B"]],
+    ]);
+    scenario.blockouts = [{ starts_on: date, ends_on: date }];
+    expect(await starts()).toEqual([]);
+    expect(blockoutReads).toBe(2);
+    expect(queries.filter((q) => q.op === "bulk")).toHaveLength(4);
+  });
+  it.each(["studio", "personal", "blockout", "reservation"])(
+    "returns no partial union when a %s read fails",
+    async (source) => {
+      if (source === "studio") scenario.defaultsThrow = true;
+      if (source === "personal") scenario.failedPractitioner = "B";
+      if (source === "blockout") scenario.blockoutError = { code: "42501" };
+      if (source === "reservation") scenario.reservationError = { code: "42501" };
+      expect(await loadPublicSlotsByDate(createAdminClient(), ctx, [date])).toEqual({
+        ok: false, error: "Availability could not be read.",
+      });
+    },
+  );
+  it("drops a time once every eligible practitioner is booked, and keeps it while one is free", async () => {
+    scenario.reservations = [{ starts_at: "2026-10-05T18:00:00Z", ends_at: "2026-10-05T19:00:00Z", source_kind: "appointment", source_id: "x", resource_key: "B" }];
+    expect(await starts()).toEqual(["2026-10-05T13:00:00.000Z", "2026-10-05T14:00:00.000Z"]);
+    scenario.personalDefaults.push(personal({ ...openDay(1), open_time: "14:00", close_time: "15:00" }, "A"));
+    expect(await starts()).toContain("2026-10-05T18:00:00.000Z");
+  });
+  it("limits the union to the practitioners mapped to the service", async () => {
+    scenario.servicePractitioners = [{ practitioner_id: "B" }];
+    expect(await starts()).toEqual(["2026-10-05T18:00:00.000Z"]);
+  });
+  it("shows no time when no practitioner is eligible", async () => {
+    scenario.practitioners = [];
+    expect(await starts()).toEqual([]);
+    expect(queries.map((q) => q.table)).toEqual(["practitioners", "service_practitioners"]);
+  });
+  it("keeps studio-wide hours when capacity is off", async () => {
+    scenario.defaults = [openDay(1)];
+    expect((await starts({ ...ctx, practitionerCapacityEnabled: false })).length).toBe(8);
+    expect(queries.some((q) => q.table === "practitioners")).toBe(false);
+  });
+});
+
+describe("the Any available union follows the hold's own capacity-booking switch", () => {
+  it("offers the union only when capacity and capacity booking are both on", () => {
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true }, "svc")).toBe("svc");
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: false }, "svc")).toBeNull();
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: true }, "svc")).toBeNull();
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: false, practitioner_capacity_booking_enabled: true }, "svc")).toBeNull();
   });
 });

@@ -53,7 +53,7 @@ describe("dashboard wiring", () => {
 
   it("resolves the scope from the role and the URL, and filters the roster before anything reads it", () => {
     expect(page).toMatch(/resolveRosterScope\(sp\.who, \{ isOwner \}\)/);
-    expect(page).toMatch(/filterByRosterScope\(\s*dayAppointments\.filter\(/);
+    expect(page).toMatch(/const visibleAppointments = rosterVisits\(dayAppointments, rosterScope, practitioner\.id\)/);
   });
 
   it("the roster query itself is unchanged: studio and day only (the filter is presentation, never a wider read)", () => {

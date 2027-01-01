@@ -15,13 +15,22 @@ const ROWS: Record<string, unknown[]> = {
     },
   ],
   sessions: [{ id: "session-1", next_session_note: "Continue upper lip" }],
+  appointments: [{ id: "appointment-1" }],
+  clients: [{ id: "client-1" }],
+  record_keeping_sterile_items: [{ id: "sterile-1" }],
+  record_keeping_disinfectants: [{ id: "disinfectant-1" }],
+  payment_charge_attempts: [{ id: "attempt-1" }],
+  studio_availability_default: [{ is_open: true, open_time: "09:00", close_time: "17:00" }],
 };
+let availabilityFails = false;
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     if (clientFails) throw new Error("connection refused");
     return {
       from(table: string) {
-        const result = { data: ROWS[table] ?? [], count: 1, error: null };
+        const result = availabilityFails && table === "studio_availability_default"
+          ? { data: null, count: null, error: { code: "57014" } }
+          : { data: ROWS[table] ?? [], count: 1, error: null };
         const builder: Record<string, unknown> = {};
         for (const m of ["select", "eq", "is", "order", "limit"]) builder[m] = () => builder;
         builder.then = (resolve: (v: unknown) => unknown) => resolve(result);
@@ -31,7 +40,9 @@ vi.mock("@/lib/supabase/server", () => ({
   },
 }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-vi.mock("@/lib/booking/queries", () => ({ getActiveServices: async () => [{}] }));
+vi.mock("@/lib/booking/queries", () => ({ getActiveServices: async () => [
+  { name: "New Client Consultation", modality: "consultation", active: true, default_duration_minutes: 30 },
+] }));
 vi.mock("@/lib/consent/launch-readiness", () => ({
   CONSENT_SETTINGS_HREF: "/settings/consent",
   getTreatmentConsentReadiness: async () => consent,
@@ -43,6 +54,7 @@ const read = () => readGettingStartedComplete(STUDIO, "Synthetic", { viewerIsOwn
 
 beforeEach(() => {
   clientFails = false;
+  availabilityFails = false;
   consent = { ok: true, ready: true };
 });
 
@@ -58,6 +70,11 @@ describe("readGettingStartedComplete (HON-108 fail-safe)", () => {
 
   it("answers not complete when the live consent form is not ready", async () => {
     consent = { ok: true, ready: false };
+    expect(await read()).toBe(false);
+  });
+
+  it("answers not complete when the opening hours cannot be read", async () => {
+    availabilityFails = true;
     expect(await read()).toBe(false);
   });
 

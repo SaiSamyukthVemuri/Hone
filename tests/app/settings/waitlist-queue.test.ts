@@ -363,12 +363,8 @@ vi.mock("@/lib/supabase/server", () => ({
         limit: null,
         range: null,
       };
-      queries.push(shape);
-      // THENABLE AT EVERY LINK, not only at `.limit`. The page issues TWO
-      // shapes: the bounded entries read (terminal at `.limit`) and the
-      // invitation-window read (terminal at `.in`). A builder that resolves
-      // only on `.limit` cannot model the second, and every render would throw.
       const settle = () => {
+        queries.push(shape);
         const filterVal = (op: string, col: string) =>
           shape.filters.find((f) => f[0] === op && f[1] === col)?.[2];
 
@@ -414,7 +410,6 @@ vi.mock("@/lib/supabase/server", () => ({
           const rows = src.slice(0, Math.min(shape.limit ?? 1000, 1000));
           return { data: rows, count: shape.options.count === "exact" ? (scenario.declinedCount ?? src.length) : null, error: null };
         }
-        // The position read: a head-only exact count of the entries AHEAD of one entry in its section, answered from a per-entry seed.
         if (table === "new_client_waitlist_entries" && shape.options.head === true && shape.filters.some((f) => f[0] === "or")) {
           const orFilter = String(shape.filters.find((f) => f[0] === "or")?.[2] ?? "");
           const entryId = orFilter.match(/id\.lt\.([^)]+)\)/)?.[1] ?? "";
@@ -464,6 +459,9 @@ vi.mock("@/lib/supabase/server", () => ({
           typeof status === "string"
             ? scenario.rows.filter((r) => r.status === status)
             : scenario.rows;
+        if (shape.columns === "id" && shape.limit !== null) {
+          return { data: matching.slice(0, shape.limit).map(({ id }) => ({ id })), error: null };
+        }
         // Totals, in precedence order: an explicit per-section total, then the
         // legacy single `count` (older cases seed only waiting rows), then the
         // number actually seeded.
@@ -550,6 +548,8 @@ vi.mock("@/lib/supabase/server", () => ({
           shape.limit = n;
           return builder;
         },
+        abortSignal() { return builder; },
+        retry() { return builder; },
         range(from: number, to: number) {
           shape.range = [from, to];
           return builder;
@@ -1733,6 +1733,40 @@ describe("people who declined: the summary count and the declined view", () => {
     ];
   };
 
+  it.each([
+    { params: { tab: "responses" }, ids: [] },
+    { params: { view: "declined" }, ids: [] },
+    { params: { view: "declined", section: "invited" }, ids: [] },
+    { params: {}, ids: ["inv", "rel"] },
+    { params: { section: "invited" }, ids: ["inv"] },
+    { params: { tab: "history" }, ids: ["rel"] },
+  ])("loads row details only for rendered queue sections with $params", async ({ params, ids }) => {
+    seed();
+    scenario.rows = [
+      entry({ id: "inv", status: "invited" }),
+      entry({ id: "rel", status: "released" }),
+    ];
+    scenario.liveInvitations = [{ entry_id: "inv", expires_at: "2026-08-23T11:00:00Z" }];
+    const html = await render(params);
+    expect(html).toContain('data-testid="invitation-expiry-summary"');
+    expect(html).toContain("2 people have declined.");
+    if (params.view === "declined") expect(html).toContain("alex@example.invalid");
+    expect(["inv", "rel"].filter((id) => rowMarkup(html, id))).toEqual(ids);
+    if (!ids.length) {
+      const sections = queries.filter((q) => q.columns === ENTRY_COLUMNS && !q.options.head);
+      expect(sections).toHaveLength(params.section ? 1 : 5);
+    }
+
+    const reads = (columns: string) => queries
+      .filter((q) => q.columns === columns)
+      .map((q) => q.filters.find(([op, column]) => op === "in" && column === "entry_id")?.[2]);
+    const rowReads = ids.length ? [ids] : [];
+    expect(reads("entry_id,preference,confirmed_at")).toEqual(rowReads);
+    expect(reads("entry_id,expires_at,delivery_disposition")).toEqual(rowReads);
+    // The attention card always checks redeemed invitations for the invited group.
+    expect(reads("entry_id")).toEqual([["inv"], ...rowReads]);
+  });
+
   it("the summary counts PEOPLE (not invitations), links to the view, and carries no name or contact", async () => {
     seed();
     const html = await render();
@@ -1796,6 +1830,20 @@ describe("people who declined: the summary count and the declined view", () => {
     };
     const rowsIn = (html: string) => [...html.matchAll(/data-entry-id="(e\d+)" data-testid="declined-row"/g)].map((m) => m[1]!);
     const factIds = () => ((queries.find((q) => q.columns === "id,name,status,joined_at")!.filters.find((f) => f[0] === "in" && f[1] === "id")?.[2] ?? []) as string[]);
+
+    it("links across a queue page boundary with one owner read and keeps each scoped follow-up", async () => {
+      seed120();
+      scenario.rows = scenario.declineEntries.slice(1);
+      scenario.count = scenario.rows.length;
+      const html = await renderGated({ view: "declined", dpage: "3" });
+      const positions = queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns === "id");
+      expect(positions).toHaveLength(1);
+      expect(positions[0].clientId).toBe(entriesQuery().clientId);
+      expect(html).toContain('href="/waitlist?section=waiting#entry-e100"');
+      expect(html).toContain('href="/waitlist?section=waiting&amp;page=2#entry-e101"');
+      expect(html).toContain('href="/waitlist?section=waiting&amp;page=2#entry-e119"');
+      expect(followUp.scopedCalls).toEqual(ids.slice(100).map((id) => `i-${id}`));
+    });
 
     it("page 2 shows people 51-100 and page 3 the last 20: every recorded decline is reachable, with each one's date", async () => {
       seed120();

@@ -1,7 +1,9 @@
 "use client";
 
+import { prefetchCheckoutControls } from "@/components/load-checkout-controls";
 import { useState } from "react";
-import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
+import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
+import { buttonClasses } from "@/components/ui/button";
 
 export function CheckoutButton({
   appointmentId,
@@ -21,25 +23,22 @@ export function CheckoutButton({
 
   const cls =
     className ??
-    (variant === "compact"
-      ? "inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-3 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
-      : "inline-flex min-h-[44px] items-center justify-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900");
+    buttonClasses({ variant: variant === "compact" ? "secondary" : "primary" });
 
   return (
     <>
       <button
         type="button"
         data-testid="checkout-button"
+        onMouseEnter={prefetchCheckoutControls}
+        onFocus={prefetchCheckoutControls}
+        onTouchStart={prefetchCheckoutControls}
         onClick={() => setOpen(true)}
         className={cls}
       >
         {label}
       </button>
-      <QuickCheckoutModal
-        appointmentId={appointmentId}
-        open={open}
-        onClose={() => setOpen(false)}
-      />
+      {open && <CompletedVisitCheckout appointmentId={appointmentId} onClose={() => setOpen(false)} />}
     </>
   );
 }

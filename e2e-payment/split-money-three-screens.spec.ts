@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loginAsOwner } from "../e2e/helpers/flows";
-import { seedEligiblePaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
+import { seedClassicPaymentWithLogin, cleanupSplitPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout } from "./helpers/checkout-flow";
 
@@ -46,15 +46,13 @@ const connectLive = () => adminQuery(
 test.beforeEach(async () => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({ label: "money3", bookedService: { name: "Three Screens Service", priceCents: 22500 } });
+  seed = await seedClassicPaymentWithLogin({ label: "money3", bookedService: { name: "Three Screens Service", priceCents: 22500 } });
   await adminQuery(`update public.clients set email = $2 where id = $1`, [seed.clientId, `success+money3-${seed.scenario.runId}@harness.local`]);
   await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'split_payments' and mode = 'off'`);
   await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('split_payments', $1) on conflict do nothing`, [seed.studioId]);
 });
 test.afterEach(async () => {
-  await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = $1`, [seed.studioId]).catch(() => undefined);
-  await cleanupPaymentScenario(seed.studioId).catch(() => undefined);
-  cleanupFakeStripeLedger();
+  try { await cleanupSplitPaymentScenario(seed.studioId); } finally { cleanupFakeStripeLedger(); }
 });
 test.afterAll(async () => { await closePool(); });
 
@@ -384,7 +382,7 @@ test("(b) a studio that NEVER connected Stripe and takes only cash and transfers
 // ACCEPTANCE, studio 1: a TRIAL studio (test Stripe only). A $225 test charge, then $225 confirmed cash.
 test("ACCEPTANCE (trial studio): a $225 TEST charge then $225 cash reads $225 collected / $0 refunded / $225 net / $0 still to collect on the visit, the statement and analytics; the test charge is listed and labelled", async ({ page }) => {
   await loginAsOwner(page, seed);
-  const { modal, panel } = await openSplit(page);
+  const { panel } = await openSplit(page);
   await panel.getByLabel(/^Amount \(CAD\)/).fill("225.00");
   await panel.getByRole("button", { name: `Charge card ${money(22500)}`, exact: true }).click();
   await expect.poll(async () => (await adminQuery(`select status from public.payment_charge_attempts where appointment_id = $1`, [seed.appointmentId])).rows[0]?.status, { timeout: 30_000 }).toBe("succeeded");
@@ -401,8 +399,7 @@ test("ACCEPTANCE (trial studio): a $225 TEST charge then $225 cash reads $225 co
   await expect(p1.getByTestId("split-collectable")).toHaveText(money(0));
   await shots(page, "h2-trial-after-cash", m1);
   expect(Number((await adminQuery(`select outstanding_cents from public.visit_payment_position((select studio_id from public.visit_bills where appointment_id = $1 and superseded_at is null), $1)`, [seed.appointmentId])).rows[0].outstanding_cents)).toBe(0);
-  await markCardLive();   // statements and analytics read live money only; the cash is the only real money, so they must show $225 whether or not this is read
-  await adminQuery(`update public.payment_charge_attempts set stripe_livemode = false where appointment_id = $1`, [seed.appointmentId]);
+  expect((await adminQuery(`select stripe_livemode from public.payment_charge_attempts where appointment_id = $1`, [seed.appointmentId])).rows.map((r) => r.stripe_livemode)).toEqual([false]);
   await expectThreeScreensReal225(page, "h3-trial", true);
 });
 

@@ -38,17 +38,25 @@ const PAIRING: Array<[string, RegExp]> = [
   ["settlementLoad", /getAppointmentSettlements/],
   ["apptResult", /"session-chart\.appointment",readLinkedAppointment|"session-chart\.appointment", readLinkedAppointment/],
   ["electrolysisContext", /"session-chart\.electrolysis-context", readElectrolysisContext/],
-  ["[activePlansForClient,attachedPlan]", /getActiveTreatmentPlansForClient.*getTreatmentPlanWithCount/],
+  ["[activePlansForClient,attachedPlan]", /"session-chart\.plans", \(\) => Promise\.all\(\[ getActiveTreatmentPlansForClient\(studio\.id, id\), attachedPlanPromise,/],
   ["previousVisit", /"session-chart\.previous-note", readPreviousVisit/],
-  ["lastTreatment", /loadLastChartedTreatment/],
+  ["lastTreatmentResult", /loadLastChartedTreatment/],
   ["copyDescriptorResult", /"session-chart\.copy-descriptor", readCopyDescriptor/],
   ["checkoutSaleTax", /"session-chart\.sale-tax", \(\) => getAppointmentSaleTax/],
+  ["chartEdited", /"session-chart\.chart-edited", \(\) => chartEditedAfterCompletion\(session\.id/],
+  ["{visitBilled,billedLedger}", /isOwner && linkedAppointmentId \? timed\("session-chart\.visit-bill".*readBilledVisit\(linkedAppointmentId\)/],
+  ["visitAftercare", /linkedAppointmentId \? timed\("session-chart\.aftercare".*loadVisitAftercareView/],
+  ["chartingInitialView", /chartingViewForPage\(getRequestUserMetadata\)/],
+  ["pinned", /getPinnedNotesForClient\(studio.id, id\)/],
+  ["chartPaymentState", /isOwner && linkedAppointmentId \? timed\("session-chart\.payment-state".*getAppointmentPaymentStates/],
+  ["linkableVisits", /isOwner && !linkedAppointmentId && !isFinalized \? timed\("session-chart\.linkable-visits".*loadLinkableVisits/],
 ];
 describe("Records wave: each consumer gets its own result", () => {
   it("destructured names and wave elements are the same length and pair up one to one, in order", () => {
     const { names, elements } = wave();
     expect(names).toBe(PAIRING.map(([n]) => n).join(","));
     expect(elements.length).toBe(PAIRING.length);
+    expect(SRC).toMatch(/const attachedPlanPromise = session\.treatment_plan_id\s*\? getTreatmentPlanWithCount\(studio\.id, session\.treatment_plan_id\)\s*: null;/);
     PAIRING.forEach(([name, re], i) => expect(elements[i], `${name} must come from its own read`).toMatch(re));
   });
   it("each result is consumed where it belongs", () => {
@@ -65,19 +73,22 @@ describe("Records wave: each consumer gets its own result", () => {
     expect(SRC).toMatch(/const multiplexOffer = electrolysisContext\?\.multiplexOffer \?\? null;/);
   });
 });
-describe("Records wave: no read dropped, none duplicated (the 24 reads the page made before)", () => {
+describe("Records wave: no read dropped, none duplicated", () => {
   const CALLS = [
     "getClientById(", "getSessionForClient(", "signedSessionPhotos(", "getRecentEntryForClient(", "getLaserTreatmentCountsForClient(", "getSessionAudit(",
     "getClientTags(", "buildClinicalNoteSections(", "getSessionPaymentEligibility(", "getAuthoritativeSessionPaymentAmount(", "getAppointmentSettlements(",
     "getSessionWithBlocks(", "readingsForBlock(", "machinesByIds(", "loadMultiplexOffer(", "getProbeLotSuggestions(", "getProbeLotInventory(",
     "getActiveTreatmentPlansForClient(", "getTreatmentPlanWithCount(", "getSessionNumberForClient(", "getPriorLaserSessionCount(", "loadPreviousVisitNote(",
     "loadLastChartedTreatment(",
+    "visitIsBilled(", "loadVisitLedger(", "loadVisitAftercareView(", "getPinnedNotesForClient(",
+    "getAppointmentPaymentStates(", "loadLinkableVisits(",
   ];
   for (const call of CALLS) it(`${call} is called exactly once`, () => expect(count(call)).toBe(1));
   it("the appointment read, the copy-descriptor RPC and the rollout/auth read are each present once", () => {
     expect(count('.from("appointments")')).toBe(1);
     expect(count('.rpc("whole_session_copy_source_descriptor"')).toBe(1);
     expect(count("chartingViewForPage(")).toBe(1);
+    expect(count(".auth.getUser(")).toBe(0);
   });
   it("nothing that is a read is awaited serially after the wave any more", () => {
     const after = SRC.slice(SRC.indexOf("const sessionEntryIds"));

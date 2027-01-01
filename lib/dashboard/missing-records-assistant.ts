@@ -1,3 +1,5 @@
+import { unfinishedVisitHref } from "@/lib/dashboard/unfinished-visits";
+import { practitionerIntakeReviewHref } from "@/lib/dashboard/today-intake";
 import { TODO_DISCLOSURE_LIMIT } from "@/lib/dashboard/todo-model";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -6,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 export type MissingRecordType =
   | "unfinished"
   | "charting"
+  | "chart_open"
   | "aftercare"
   | "probe_lot"
   | "intake";
@@ -21,7 +24,7 @@ export type MissingRecordItem = {
   reason: string;
   date: string | null;
   href: string;
-  actionLabel: "Chart appointment" | "Review session" | "Open client" | "Finish visit";
+  actionLabel: "Chart appointment" | "Review session" | "Open intake" | "Finish visit" | "Open visit" | "Finish chart";
   chip: string;
   sessionId?: string | null;
   appointmentId?: string | null;
@@ -36,7 +39,7 @@ export type UnchartedAppointment = {
 
 export type UnfinishedAppointment = {
   appointmentId: string;
-  sessionId: string;
+  sessionId: string | null;
   clientId: string;
   clientName: string;
   startedAt: string;
@@ -50,6 +53,7 @@ export type RecordedSession = {
   hasTreatmentArea: boolean;
   aftercareMarked: boolean;
   probeLotMissing: boolean;
+  chartOpen?: boolean;
 };
 
 export type IncompleteIntake = {
@@ -101,8 +105,8 @@ export function buildMissingRecordsAssistant(
       clientName: a.clientName,
       reason: "Appointment is past but not marked finished.",
       date: a.startedAt,
-      href: `${clientHref(a.clientId)}/sessions/${a.sessionId}`,
-      actionLabel: "Finish visit",
+      href: unfinishedVisitHref(a),
+      actionLabel: a.sessionId ? "Finish visit" : "Open visit",
       chip: "Not finished",
       sessionId: a.sessionId,
       appointmentId: a.appointmentId,
@@ -128,6 +132,22 @@ export function buildMissingRecordsAssistant(
 
   for (const s of input.sessions) {
     const sessionHref = `${clientHref(s.clientId)}/sessions/${s.sessionId}`;
+    if (s.chartOpen) {
+      candidates.push({
+        id: `chart_open:${s.sessionId}`,
+        type: "chart_open",
+        priority: 2,
+        clientId: s.clientId,
+        clientName: s.clientName,
+        reason: "Treatment is charted but the chart is not finished.",
+        date: s.startedAt,
+        href: sessionHref,
+        actionLabel: "Finish chart",
+        chip: "Chart open",
+        sessionId: s.sessionId,
+        appointmentId: null,
+      });
+    }
     if (s.hasTreatmentArea && !s.aftercareMarked) {
       candidates.push({
         id: `aftercare:${s.sessionId}`,
@@ -171,8 +191,8 @@ export function buildMissingRecordsAssistant(
       clientName: i.clientName,
       reason: "Intake started but not submitted.",
       date: null,
-      href: clientHref(i.clientId),
-      actionLabel: "Open client",
+      href: practitionerIntakeReviewHref(i.clientId),
+      actionLabel: "Open intake",
       chip: "Intake incomplete",
       sessionId: null,
       appointmentId: null,
@@ -208,15 +228,31 @@ export function buildMissingRecordsAssistant(
   };
 }
 
+export const CHART_OPEN_GRACE_MS = 4 * 60 * 60 * 1000;
+
+export function chartIsOpen(
+  row: { started_at: string; chart_completed_at: string | null; chart_completion_tracked: boolean | null },
+  hasTreatmentArea: boolean,
+  nowMs: number,
+): boolean {
+  if (!row.chart_completion_tracked || row.chart_completed_at !== null || !hasTreatmentArea) return false;
+  const started = Date.parse(row.started_at);
+  return Number.isFinite(started) && started + CHART_OPEN_GRACE_MS <= nowMs;
+}
+
 const SESSION_SCAN_CAP = 120;
 const COMPLETED_APPT_CAP = 100;
 const COMPLETED_WINDOW_DAYS = 30;
 
 type SessionScanRow = {
+  modality: "laser" | "electrolysis";
+  laser_entries: Array<{ deleted_at: string | null }> | null;
   id: string;
   client_id: string;
   started_at: string;
   aftercare_and_risks_explained_at: string | null;
+  chart_completed_at: string | null;
+  chart_completion_tracked: boolean | null;
   client:
     | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }
     | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }[]
@@ -225,9 +261,6 @@ type SessionScanRow = {
 
 type BlockScanRow = {
   session_id: string;
-  primary_area: string | null;
-  block_name: string | null;
-  custom_area_detail: string | null;
   probe_lot_number: string | null;
 };
 
@@ -257,7 +290,7 @@ export async function getMissingRecordsAssistant(
         supabase
           .from("sessions")
           .select(
-            `id, client_id, started_at, aftercare_and_risks_explained_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
+            `id, client_id, started_at, aftercare_and_risks_explained_at, chart_completed_at, chart_completion_tracked, modality, laser_entries(deleted_at), client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
           )
           .eq("studio_id", studioId),
       )
@@ -270,23 +303,19 @@ export async function getMissingRecordsAssistant(
     const sessions = ((sessRows ?? []) as unknown as SessionScanRow[])
       .map((r) => ({ row: r, client: joinedClient(r.client) }))
       .filter((s) => s.client && !s.client.archived_at);
-    const sessionIds = sessions.map((s) => s.row.id);
     const scanClientIds = [...new Set(sessions.map((s) => s.row.client_id))];
 
     const loadBlocks = async () => {
-      const { data: blockRows, error: blocksError } =
-        sessionIds.length > 0
-          ? await supabase
-              .from("session_blocks")
-              .select(
-                "session_id, primary_area, block_name, custom_area_detail, probe_lot_number",
-              )
-              .eq("studio_id", studioId)
-              .in("session_id", sessionIds)
-              .is("deleted_at", null)
-          : { data: [] as BlockScanRow[], error: null };
-      if (blocksError) throw new Error("Failed to load missing records");
       const blocksBySession = new Map<string, BlockScanRow[]>();
+      if (sessions.every((s) => s.row.modality === "laser")) return blocksBySession;
+
+      const { data: blockRows, error: blocksError } = await supabase
+        .from("session_blocks")
+        .select("session_id, probe_lot_number")
+        .eq("studio_id", studioId)
+        .in("session_id", sessions.map((s) => s.row.id))
+        .is("deleted_at", null);
+      if (blocksError) throw new Error("Failed to load missing records");
       for (const b of (blockRows ?? []) as BlockScanRow[]) {
         const list = blocksBySession.get(b.session_id) ?? [];
         list.push(b);
@@ -385,7 +414,7 @@ export async function getMissingRecordsAssistant(
         supabase
           .from("appointments")
           .select(
-            `id, client_id, starts_at, ends_at, status, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions!inner(id, studio_id, deleted_at)`,
+            `id, client_id, starts_at, ends_at, status, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions(id, studio_id, deleted_at)`,
           )
           .eq("studio_id", studioId),
       )
@@ -402,12 +431,11 @@ export async function getMissingRecordsAssistant(
     const unfinishedAppointments: UnfinishedAppointment[] = [];
     for (const appt of (openRows ?? []) as unknown as OpenApptRow[]) {
       const sess = Array.isArray(appt.sessions) ? (appt.sessions[0] ?? null) : appt.sessions;
-      if (!sess) continue;
       const client = joinedClient(appt.client);
       if (!client || client.archived_at) continue;
       unfinishedAppointments.push({
         appointmentId: appt.id,
-        sessionId: sess.id,
+        sessionId: sess?.id ?? null,
         clientId: appt.client_id,
         clientName: clientDisplayName(client),
         startedAt: appt.starts_at,
@@ -432,16 +460,20 @@ export async function getMissingRecordsAssistant(
     }));
 
   const recordedSessions: RecordedSession[] = sessions.map((s) => {
-    const blocks = blocksBySession.get(s.row.id) ?? [];
+    const blocks = s.row.modality === "laser" ? [] : blocksBySession.get(s.row.id) ?? [];
+    const hasTreatmentArea = s.row.modality === "laser"
+      ? s.row.laser_entries?.some(entry => entry.deleted_at === null) === true
+      : blocks.length > 0;
     const lotsMissing = blocks.filter((b) => !b.probe_lot_number?.trim()).length;
     return {
       sessionId: s.row.id,
       clientId: s.row.client_id,
       clientName: s.client ? clientDisplayName(s.client) : "Client",
       startedAt: s.row.started_at,
-      hasTreatmentArea: blocks.length > 0,
+      hasTreatmentArea,
       aftercareMarked: s.row.aftercare_and_risks_explained_at != null,
       probeLotMissing: blocks.length > 0 && lotsMissing > 0,
+      chartOpen: chartIsOpen(s.row, hasTreatmentArea, Date.parse(nowUtcIso)),
     };
   });
 

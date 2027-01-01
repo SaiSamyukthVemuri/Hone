@@ -92,7 +92,7 @@ test.describe("iPhone 390px", () => {
   test("Blend: visual order, tab order and DB round-trip all follow the machine", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await test.step("new chart → exact machine order, visually and by keyboard", async () => {
@@ -163,7 +163,7 @@ test.describe("iPhone 390px", () => {
     });
   });
   test("Add another pass uses the same machine order", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await seedE2eChartedBlendBlockWithGalvanicIntensity(seed, sessionId, {
       primaryArea: "Chin",
@@ -190,7 +190,7 @@ test.describe("iPhone 390px", () => {
   test("pure Galvanic shows units of lye → duration → mA and NO thermolysis", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openAddForm(page, clientId, sessionId);
@@ -216,7 +216,7 @@ test.describe("iPhone 390px", () => {
   test("pure Thermolysis shows EL → duration → intensity → pulse and NO galvanic", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openAddForm(page, clientId, sessionId);
@@ -241,7 +241,7 @@ test.describe("iPhone 390px", () => {
     await expectNoHorizontalOverflow(page);
   });
   test("MultiBlend charts in the same order as PicoBlend", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openAddForm(page, clientId, sessionId);
@@ -257,7 +257,7 @@ test.describe("iPhone 390px", () => {
   test("OmniBlend keeps the order minus its absent thermolysis duration", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openAddForm(page, clientId, sessionId);
@@ -277,7 +277,7 @@ test.describe("iPhone 390px", () => {
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
   test("Blend keeps the machine order in the two-column desktop grid", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
     await openAddForm(page, clientId, sessionId);
@@ -294,7 +294,7 @@ test.describe("desktop", () => {
 test.describe("copy surfaces @390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("same-session Copy settings keeps the machine order", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await seedE2eChartedBlendBlockWithGalvanicIntensity(seed, sessionId, {
       primaryArea: "Chin",
@@ -324,7 +324,7 @@ test.describe("copy surfaces @390px", () => {
     await expectNoHorizontalOverflow(page);
   });
   test("whole-session copy preview card keeps the machine order", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);

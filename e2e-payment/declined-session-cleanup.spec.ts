@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import Stripe from "stripe";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -96,7 +96,7 @@ test.afterAll(async () => {
 test("a declined session payment: original intent cancelled once, replacement preparable and untouched, duplicate notice a no-op", async ({ page }) => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "declclean",
     bookedService: { name: "Declined Cleanup Service", priceCents: 22500 },
   });

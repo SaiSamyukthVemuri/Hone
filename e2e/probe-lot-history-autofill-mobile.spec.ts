@@ -33,7 +33,7 @@ async function openAddForm(page: import("@playwright/test").Page, clientId: stri
 test("zero inventory: the last CHARTED lot for the probe auto-fills, is never inventory-linked, and re-resolves per probe", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "HIST-F3",
@@ -91,7 +91,7 @@ test("zero inventory: the last CHARTED lot for the probe auto-fills, is never in
 test("legacy free-text history (no probe_key) still auto-fills via the normalized display label", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "LEGACY-LOT",
@@ -113,7 +113,7 @@ test("legacy free-text history (no probe_key) still auto-fills via the normalize
 test("an EXPIRED inventory lot is never auto-filled from history — the picker is shown instead", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "EXP-F3",
@@ -137,14 +137,14 @@ test("an EXPIRED inventory lot is never auto-filled from history — the picker 
   await expect(page.getByTestId("probe-lot-linked")).toHaveCount(0);
 });
 test("a lot charted in ANOTHER studio never auto-fills", async ({ page }) => {
-  const other = await seedE2eStudio();
+  const other = await seedE2eStudio(undefined, { chartingView: "current" });
   const otherSession = await seedE2eDraftElectrolysisSession(other);
   await seedE2eChartedProbeLot(other, otherSession.sessionId, {
     lotNumber: "OTHER-STUDIO-LOT",
     probeKey: F3_KEY,
     confirmed: true,
   });
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   await openAddForm(page, clientId, sessionId);
@@ -157,7 +157,7 @@ test("a lot charted in ANOTHER studio never auto-fills", async ({ page }) => {
 test("active INVENTORY outranks charted history, and a manual override is never replaced", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "HIST-F3",
