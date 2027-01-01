@@ -274,6 +274,7 @@ export function buildDashboardTodo(
         ? TODO_PRIORITY.supply_expiry
         : SUPPLY_EXPIRING_SOON_PRIORITY,
       occurredAt: s.expiry_date,
+      state: `${state}-${s.expiry_date}`,
       tone: expired ? "urgent" : "normal",
     });
   }
