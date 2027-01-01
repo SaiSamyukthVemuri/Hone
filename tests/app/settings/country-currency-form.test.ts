@@ -8,12 +8,14 @@ const h = vi.hoisted(() => ({
   result: { ok: true, saved: { country: "CA", currency: "cad" } } as unknown,
   posted: [] as Array<Record<string, string>>,
   refreshed: 0,
+  fail: false,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => { h.refreshed += 1; } }) }));
 vi.mock("@/components/settings/unsaved-changes", () => ({ useUnsavedChangesGuard: () => {} }));
 vi.mock("@/app/(app)/settings/payments/country-actions", () => ({
   saveStudioCountryAction: async (data: FormData) => {
     h.posted.push(Object.fromEntries([...data.entries()].map(([k, v]) => [k, String(v)])));
+    if (h.fail) throw new Error("network");
     return h.result;
   },
 }));
@@ -47,6 +49,7 @@ beforeEach(() => {
   h.result = { ok: true, saved: { country: "CA", currency: "cad" } };
   h.posted = [];
   h.refreshed = 0;
+  h.fail = false;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -91,6 +94,21 @@ describe("CountryCurrencyForm", () => {
     expect(h.refreshed).toBe(1);
   });
 
+  it("a tick given for one currency does not carry over to the other", async () => {
+    mount({ saved: null, hasPrices: true, blocked: null });
+    await choose("CA");
+    host!.querySelector<HTMLInputElement>("[name=prices_confirmed]")!.checked = true;
+    await choose("US");
+    expect(host!.querySelector<HTMLInputElement>("[name=prices_confirmed]")!.checked).toBe(false);
+  });
+
+  it("does not ask about prices while the saved country is still the one shown", async () => {
+    mount({ saved: { country: "CA", currency: "cad" }, hasPrices: true, blocked: null });
+    expect(host!.querySelector("[name=prices_confirmed]")).toBeNull();
+    await choose("US");
+    expect(host!.querySelector("[name=prices_confirmed]")).not.toBeNull();
+  });
+
   it("shows the saved pair, sends it as the expected country, and allows a change only to the other country", async () => {
     mount({ saved: { country: "CA", currency: "cad" }, hasPrices: false, blocked: null });
     expect(host!.querySelector("[data-testid=country-currency-saved]")!.textContent).toBe("Saved: Canada · Canadian dollars (CAD)");
@@ -114,7 +132,7 @@ describe("CountryCurrencyForm", () => {
   });
 
   it("a lost answer tells the owner to check before trying again", async () => {
-    h.result = Promise.reject(new Error("network"));
+    h.fail = true;
     mount({ saved: null, hasPrices: false, blocked: null });
     await choose("CA");
     await submit();

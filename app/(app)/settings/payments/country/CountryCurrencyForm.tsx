@@ -98,8 +98,8 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
             </select>
           </FieldLabel>
 
-          {view.hasPrices && target && (
-            <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
+          {view.hasPrices && target && dirty && (
+            <label key={target.currency} className="flex min-h-11 items-center gap-3 text-sm text-fg">
               <input type="checkbox" name="prices_confirmed" required className="shrink-0" />
               <span>
                 My existing prices and fees are in {currencyName(target.currency)}. Hone keeps the amounts as entered.

@@ -104,7 +104,7 @@ it("an unconfigured no-show is collapsed; unknown currency cannot save or enable
   await act(async () => get("late-cancel-fee-save").click());
   expect(h.save).not.toHaveBeenCalled();
   expect(box().disabled).toBe(true);
-  expect(host.textContent).toContain("Confirm your studio's payment currency");
+  expect(host.textContent).toContain("Set your studio's country and currency in Settings, under Country & currency");
 });
 it("saving a rule does not optimistically claim charging is active while server availability is unconfirmed", async () => {
   const { box, confirm, get } = await mount();

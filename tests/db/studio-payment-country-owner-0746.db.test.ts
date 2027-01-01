@@ -358,7 +358,7 @@ describe("0746 what main gained since: Books, the platform fee and plan payments
     expect((await save(s.userId, s.studioId, null, "CA")).out_result).toBe("initialized");
     await attempt(`last_activity_at = now()`);
     expect((await save(s.userId, s.studioId, "CA", "US")).out_result).toBe("changed");
-    await attempt(`held_at = now(), held_reason = 'seat_limit', last_activity_at = now() - interval '1 day'`);
+    await attempt(`held_at = now(), held_reason = 'seat_limit', held_invoice = 'in_${rid()}', customer_id = 'cus_${rid()}', subscription_id = 'sub_${rid()}', last_activity_at = now() - interval '1 day'`);
     expect((await save(s.userId, s.studioId, "US", "CA")).out_result).toBe("refused_needs_review");
   });
 });
