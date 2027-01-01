@@ -84,7 +84,7 @@ async function openStudio(label: string, name: string, timezone: string, country
     await adminQuery("select * from public.set_studio_payment_jurisdiction($1, 'US', 'usd', 'rehearsal', 'Rehearsal: a US studio', false, $2)", [s.studioId, `rehearsal:${s.studioId}`]);
   }
   await adminQuery(
-    `update public.studios set name = $2, slug = $3, timezone = $4, buffer_minutes = 0, practitioner_capacity_enabled = true,
+    `update public.studios set name = $2, slug = $3, timezone = $4, buffer_minutes = 0, practitioner_capacity_enabled = true, practitioner_capacity_booking_enabled = true,
             send_confirmation_sms = true, send_24h_sms_reminders = true, send_2h_sms_reminders = $5, send_waitlist_invitation_sms = true,
             send_24h_reminders = true, send_2h_reminders = true, booking_steps_v6_enabled = false
       where id = $1`,
@@ -138,7 +138,7 @@ export async function seedWorld(): Promise<World> {
   w.people.agreed_then_changed_phone = await addClient(w, { consented: true });
   w.people.agreed_then_changed_phone.phone = await changePhone(w.people.agreed_then_changed_phone.id);
   w.people.no_consent = await addClient(w, { consented: false });
-  for (const p of ["stopped", "stopped_then_started", "started_on_new", "stopped_in_the_gap", "stopped_on_new", "stopped_in_the_rollback", "changed_phone_after_the_apply"] as const) {
+  for (const p of ["stopped", "stopped_then_started", "started_on_new", "stopped_with_workers_running", "stopped_in_the_gap", "stopped_on_new", "stopped_in_the_rollback", "changed_phone_after_the_apply"] as const) {
     w.people[p] = await addClient(w, { consented: true });
   }
   await setAdmission(w, "waitlist");

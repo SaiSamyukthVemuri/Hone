@@ -31,9 +31,11 @@ export type Person =
   | "no_consent"
   | "stopped"
   | "stopped_then_started"
+  | "stopped_with_workers_running"
   | "stopped_in_the_gap"
   | "stopped_on_new"
   | "stopped_in_the_rollback"
+  | "booked_with_workers_running"
   | "agreed_in_the_gap"
   | "agreed_on_new"
   | "agreed_in_the_rollback"
@@ -44,18 +46,18 @@ const YES = 1;
 const NO = 0;
 type Row = Partial<Record<Person, number>>;
 
-const AFTER_THE_RELEASE: Row = { agreed: YES, agreed_no_email: YES, agreed_then_changed_phone: NO, no_consent: NO, stopped: NO, agreed_us_phone: NO, stopped_then_started: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: NO, agreed_in_the_gap: YES, agreed_on_new: YES, agreed_in_the_rollback: YES, changed_phone_after_the_apply: NO, started_on_new: NO };
+const AFTER_THE_RELEASE: Row = { agreed: YES, agreed_no_email: YES, agreed_then_changed_phone: NO, no_consent: NO, stopped: NO, agreed_us_phone: NO, stopped_then_started: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: NO, agreed_in_the_gap: YES, agreed_on_new: YES, agreed_in_the_rollback: YES, changed_phone_after_the_apply: NO, started_on_new: NO };
 const ALWAYS: Row = { agreed: YES, agreed_no_email: YES, agreed_then_changed_phone: YES, no_consent: NO, stopped: NO };
 
 // Texts of each kind a person gets for one appointment. 1 is sent once, 0 is not sent.
 // Constraint: a START lifts only a sender stop and cannot establish a client's phone agreement.
 export const EXPECTED: Record<Exclude<Stage, "6-failures">, Row> = {
-  "1-today": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_in_the_gap: YES, stopped_on_new: YES, stopped_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
+  "1-today": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_with_workers_running: YES, stopped_in_the_gap: YES, stopped_on_new: YES, stopped_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
   // Before anyone agrees again: today's application still goes by the mark on the client.
-  "1b-today-workers-running": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_in_the_gap: YES, stopped_on_new: YES, stopped_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
-  "2-today-after-migrations": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_in_the_gap: NO, stopped_on_new: YES, stopped_in_the_rollback: YES, agreed_in_the_gap: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
-  "3-new": { ...ALWAYS, agreed_then_changed_phone: NO, agreed_us_phone: NO, stopped_then_started: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: YES, agreed_in_the_gap: YES, agreed_on_new: YES, changed_phone_after_the_apply: NO, started_on_new: NO },
-  "4-rolled-back": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: NO, agreed_in_the_gap: YES, agreed_on_new: YES, agreed_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
+  "1b-today-workers-running": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_with_workers_running: NO, stopped_in_the_gap: YES, stopped_on_new: YES, stopped_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
+  "2-today-after-migrations": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: YES, stopped_in_the_rollback: YES, agreed_in_the_gap: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
+  "3-new": { ...ALWAYS, agreed_then_changed_phone: NO, agreed_us_phone: NO, stopped_then_started: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: YES, agreed_in_the_gap: YES, agreed_on_new: YES, changed_phone_after_the_apply: NO, started_on_new: NO },
+  "4-rolled-back": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_with_workers_running: NO, stopped_in_the_gap: NO, stopped_on_new: NO, stopped_in_the_rollback: NO, agreed_in_the_gap: YES, agreed_on_new: YES, agreed_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
   "5-forward-again": AFTER_THE_RELEASE,
   "7-us-account-present": AFTER_THE_RELEASE,
   "8-us-account-on": AFTER_THE_RELEASE,

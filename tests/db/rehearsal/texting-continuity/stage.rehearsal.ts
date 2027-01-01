@@ -132,7 +132,7 @@ async function report(callback: string, sid: string, status: string, error?: str
 }
 
 // The booking form as a client's browser submits it to this release.
-async function agreeOnTheBookingForm(name: Person) {
+async function bookOnTheForm(name: Person, agrees: boolean) {
   const email = `rehearsal-${name.replace(/_/g, "-")}@harness.local`;
   const spare = await addClient(w, { consented: false, email: false });
   await adminQuery("delete from public.clients where id = $1", [spare.id]);
@@ -143,8 +143,8 @@ async function agreeOnTheBookingForm(name: Person) {
   const day = await slots.fetchPublicSlotsAction({ slug, serviceId: w.serviceId, date: next.date });
   if (!day.ok || !day.slots[0]) throw new Error(`no open time: ${JSON.stringify(day)}`);
   const form = new FormData();
-  const fields: Record<string, string> = { slug, service_id: w.serviceId, starts_at: new Date(day.slots[0].start).toISOString(), client_type: "new", name: "Rehearsal Booker", email, phone: spare.phone, sms_consent: "true" };
-  if (RELEASE_NOW !== "today") {
+  const fields: Record<string, string> = { slug, service_id: w.serviceId, starts_at: new Date(day.slots[0].start).toISOString(), client_type: "new", name: "Rehearsal Booker", email, phone: spare.phone, ...(agrees ? { sms_consent: "true" } : {}) };
+  if (agrees && RELEASE_NOW !== "today") {
     const copy = (await import("@/lib/sms/appointment-sms-copy")) as unknown as Record<string, string>;
     fields[copy.APPOINTMENT_SMS_CONSENT_VERSION_FIELD!] = `${copy.APPOINTMENT_SMS_CONSENT_VERSION_V2} Text me appointment confirmations and reminders from Hone on behalf of Cedar Lane Studio.`;
   }
@@ -155,8 +155,40 @@ async function agreeOnTheBookingForm(name: Person) {
   expect(booked).toMatchObject({ ok: true });
   const row = (await adminQuery("select id, phone from public.clients where studio_id = $1 and coalesce(email, pending_email) = $2", [w.studio.studioId, email])).rows[0]!;
   w.people[name] = { id: String(row.id), phone: spare.phone, email };
-  const { texts } = provider.take();
-  return { booked, confirmations: tally("confirmation", texts) };
+  const { texts, emails } = provider.take();
+  return { booked, confirmations: tally("confirmation", texts), emailed: emails.includes(email) };
+}
+const agreeOnTheBookingForm = (name: Person) => bookOnTheForm(name, true);
+
+// What staff do with today's application between two parts of the release: move one visit and cancel another.
+async function staffMoveAndCancel() {
+  const { moveAppointmentAction } = await import("@/app/(app)/calendar/move-appointment-actions");
+  const { cancelAppointmentAction } = await import("@/app/(app)/calendar/actions");
+  const moved = await book(w, person("agreed").id, "in_36_hours");
+  const cancelled = await book(w, person("agreed").id, "24h");
+  const to = new Date(Math.floor((Date.now() + 24 * 60 * 60_000) / 60_000) * 60_000);
+  const local = new Intl.DateTimeFormat("sv-SE", { timeZone: w.timezone, dateStyle: "short", timeStyle: "short" }).format(to).split(" ");
+  const move = await moveAppointmentAction({
+    appointmentId: moved.id, expectedStartsAt: moved.startsAt.toISOString(), expectedEndsAt: new Date(moved.startsAt.getTime() + 30 * 60_000).toISOString(),
+    localDate: local[0]!, localTime: local[1]!, mode: "custom_time", outsideAvailabilityConfirmed: true,
+  });
+  const afterMove = provider.take();
+  const form = new FormData();
+  form.set("appointment_id", cancelled.id);
+  const cancel = await cancelAppointmentAction(form);
+  const afterCancel = provider.take();
+  const saved = (await adminQuery("select id, status, starts_at from public.appointments where id = any($1::uuid[])", [[moved.id, cancelled.id]])).rows;
+  const row = (id: string) => saved.find((r) => r.id === id)!;
+  const reminded = (await runReminders()).texts;
+  found.staff = {
+    move: [move.ok, row(moved.id).status, new Date(String(row(moved.id).starts_at)).toISOString() === to.toISOString()],
+    cancel: [cancel.ok, row(cancelled.id).status],
+    emails: [afterMove.emails.includes(person("agreed").email!), afterCancel.emails.includes(person("agreed").email!)],
+    texts: afterMove.texts.length + afterCancel.texts.length,
+    reminded: tally("24h", reminded),
+  };
+  // One reminder: for the moved visit at its new time, none for the cancelled one.
+  expect(found.staff, JSON.stringify([move, cancel])).toEqual({ move: [true, "confirmed", true], cancel: [true, "cancelled"], emails: [true, true], texts: 0, reminded: { agreed: 1 } });
 }
 
 async function everyone(expected: Partial<Record<Person, number>>) {
@@ -249,7 +281,7 @@ async function recordStop(phone: string, sid: string) {
   return adminQuery("select public.record_sms_keyword(null, $1, 'stop', $2, $3::jsonb, $4, $5::text[])", [phone, sid, JSON.stringify(keyed.args.p_phone_hashes), keyed.args.p_active_key_id, keyed.args.p_key_ids]);
 }
 
-async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_: Person) {
+async function recoverWhatTheOlderReleaseTook(from: string, to: string, people: Person[]) {
   const count = async () => (await adminQuery(runbookSql(RECOVERY.count))).rows as { row_kind: string; stamps_with_no_ledger_stop: string }[];
   const missing = async () => Number((await count()).find((r) => r.row_kind === "client")!.stamps_with_no_ledger_stop);
   const before = await missing();
@@ -257,8 +289,9 @@ async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_:
   const steps: unknown[] = [];
   for (const sid of ids) {
     const held = (await adminQuery(runbookSql(RECOVERY.hold, { MessageSid: sid }))).rows[0]!.rows_held;
-    const recorded = (await recordStop(person(person_).phone, sid)).rows[0]!;
-    steps.push({ held: Number(held), recorded: Object.values(recorded)[0] });
+    const phone = provider.received.find((m) => m.sid === sid)!.from;
+    const recorded = (await recordStop(phone, sid)).rows[0]!;
+    steps.push({ who: nameFor(phone), held: Number(held), recorded: Object.values(recorded)[0] });
   }
   const args = ["--studio", w.studio.studioId, "--from", from, "--to", to];
   const dry = script("sms-consent-gap.mjs", args);
@@ -269,7 +302,7 @@ async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_:
   const result = { stops_missing_before: before, message_ids: ids.length, steps, stops_missing_after: await missing(), consents: [dry, repeated].map((r) => (r.code === 0 ? JSON.parse(r.out) : r)) };
   found.recovery = result;
   expect(result).toMatchObject({
-    stops_missing_before: 1, message_ids: 1, steps: [{ held: 1, recorded: "recorded" }], stops_missing_after: 0,
+    stops_missing_before: people.length, message_ids: people.length, steps: people.map((who) => ({ who, held: 1, recorded: "recorded" })), stops_missing_after: 0,
     consents: [{ missing_from_the_ledger: 1, copied: 0 }, { missing_from_the_ledger: 1, copied: 0 }],
   });
 }
@@ -347,11 +380,11 @@ const stages: Record<Stage, () => Promise<void>> = {
     expect(w.before).toMatchObject({
       country: "CA",
       switches: { confirmations: true, reminder_24h: true, reminder_2h: TWO_HOUR_TEXTS, waitlist: true },
-      textable: { confirmations: 7, reminders: 7, united_states: 1, without_email: 1 },
+      textable: { confirmations: 8, reminders: 8, united_states: 1, without_email: 1 },
       waitlist: { sendable: 2, recorded_by_studio: 1 },
-      // The two-hour reminders are the two in 36 hours and the seven people whose 24-hour reminder just went.
+      // The two-hour reminders are the two in 36 hours and the eight people whose 24-hour reminder just went.
       due_48h: TWO_HOUR_TEXTS
-        ? { reminder_24h: 2, reminder_2h: 9, united_states: 2, without_email: 2 }
+        ? { reminder_24h: 2, reminder_2h: 10, united_states: 2, without_email: 2 }
         : { reminder_24h: 2, reminder_2h: 0, united_states: 1, without_email: 1 },
       last_7_days: { failed: REFUSED_US_TEXTS },
     });
@@ -361,6 +394,10 @@ const stages: Record<Stage, () => Promise<void>> = {
   },
   "1b-today-workers-running": async () => {
     await acrossTheSwitch({ agreed: 1 });
+    found.replies = { STOP: await inbound(person("stopped_with_workers_running").phone, "STOP") };
+    const form = await bookOnTheForm("booked_with_workers_running", false);
+    expect(form).toMatchObject({ confirmations: {}, emailed: true });
+    await staffMoveAndCancel();
     await everyone(EXPECTED[STAGE as "1b-today-workers-running"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "1b-today-workers-running"]);
     await leaveOneReminderUnsent("agreed");
@@ -383,9 +420,10 @@ const stages: Record<Stage, () => Promise<void>> = {
     });
     expect(lines.filter((l) => !l.startsWith("same: ")).map((l) => l.split(" ").slice(0, 2).join(" ")).sort()).toEqual([
       "STOP: due_48h.reminder_24h", ...(TWO_HOUR_TEXTS ? ["STOP: due_48h.reminder_2h"] : []),
-      "STOP: due_48h.without_email", "STOP: textable.confirmations", "STOP: textable.reminders", "STOP: textable.without_email",
+      "STOP: due_48h.without_email", "STOP: not_textable.stopped", "STOP: textable.confirmations", "STOP: textable.reminders", "STOP: textable.without_email",
       "STOP: waitlist", "STOP: waitlist.sendable", "expected: due_48h.united_states", "expected: textable.united_states",
     ]);
+    expect(lines, "one more stopped client: the STOP between the two parts").toContainEqual(expect.stringMatching(/^STOP: not_textable\.stopped was 3, is 4/));
     for (const name of ["agreed", "agreed_no_email", "agreed_us_phone", "changed_phone_after_the_apply",
       "stopped_on_new", "stopped_in_the_rollback"] as const) await agreePersonally(name);
     await acrossTheSwitch({ agreed: 1 });
@@ -393,6 +431,7 @@ const stages: Record<Stage, () => Promise<void>> = {
     await inbound(person("stopped_in_the_gap").phone, "STOP");
     const form = await agreeOnTheBookingForm("agreed_in_the_gap");
     expect(form.confirmations).toEqual({ agreed_in_the_gap: 1 });
+    await staffMoveAndCancel();
     await everyone(EXPECTED[STAGE as "2-today-after-migrations"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "2-today-after-migrations"]);
     await leaveOneReminderUnsent("agreed", "agreed_in_the_gap");
@@ -400,7 +439,7 @@ const stages: Record<Stage, () => Promise<void>> = {
   "3-new": async () => {
     // Constraint: a gap stamp stays silent until the client personally reconfirms this number.
     await acrossTheSwitch({ agreed: 1 });
-    await recoverWhatTheOlderReleaseTook(w.times["2-today-after-migrations start"]!, w.times["3-new start"]!, "stopped_in_the_gap");
+    await recoverWhatTheOlderReleaseTook(w.times["1b-today-workers-running start"]!, w.times["3-new start"]!, ["stopped_with_workers_running", "stopped_in_the_gap"]);
     await reconfirmGap("agreed_in_the_gap");
 
     const registered = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER]);
@@ -432,7 +471,7 @@ const stages: Record<Stage, () => Promise<void>> = {
   },
   "5-forward-again": async () => {
     await acrossTheSwitch({ agreed: 1 });
-    await recoverWhatTheOlderReleaseTook(w.times["4-rolled-back start"]!, w.times["5-forward-again start"]!, "stopped_in_the_rollback");
+    await recoverWhatTheOlderReleaseTook(w.times["4-rolled-back start"]!, w.times["5-forward-again start"]!, ["stopped_in_the_rollback"]);
     await reconfirmGap("agreed_in_the_rollback");
     await everyone(EXPECTED[STAGE as "5-forward-again"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "5-forward-again"]);
@@ -485,7 +524,8 @@ async function settingsPage() {
 async function failures() {
   await acrossTheSwitch({});
   const gate = (env: Record<string, string>) => {
-    const r = script("check-production-env-gates.mjs", [], { VERCEL_ENV: "production", UPSTASH_REDIS_REST_URL: "https://x.invalid", UPSTASH_REDIS_REST_TOKEN: "x", OPS_ALERT_EMAILS: "ops@harness.local", TWILIO_FROM_NUMBER: SHARED_NUMBER, ...env });
+    const r = script("check-production-env-gates.mjs", [], { VERCEL_ENV: "production", UPSTASH_REDIS_REST_URL: "https://x.invalid", UPSTASH_REDIS_REST_TOKEN: "x", OPS_ALERT_EMAILS: "ops@harness.local", TWILIO_FROM_NUMBER: SHARED_NUMBER,
+      SMS_PHONE_HASH_KEYS: JSON.stringify({ first: randomBytes(32).toString("base64") }), SMS_PHONE_HASH_ACTIVE_KEY: "first", ...env });
     return r.code;
   };
   found.build_check = {

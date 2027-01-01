@@ -80,7 +80,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 
 **One release (rows 10 to 21v).** These rows ship together from one head, in this one order. It has two parts, so that the reminder workers stand still for four files only.
 
-1. **With the workers running, apply 31 files:** `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0449`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576`, `0650`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722`, `0723`, `0730`, `0731`, `0732`, `0733`, `0734`, `0735` and `0736`. Today's application keeps booking, reminding and taking STOPs after them. Stop here as long as you need, but first read *What changes for studios* below.
+1. **With the workers running, apply 31 files:** `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0449`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576`, `0650`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722`, `0723`, `0730`, `0731`, `0732`, `0733`, `0734`, `0735` and `0736`. Today's application keeps booking, reminding and taking STOPs after them, and staff can still move and cancel visits (rehearsed, §9). Stop here as long as you need, but first read *What changes for studios* below.
 2. **Pause both reminder workers and wait until a run that has started is done.** Both are one job outside this repository, the one that calls `/api/cron/appointment-reminders` every 15 minutes. Turn that job off.
 3. **With the workers paused, apply 4 files:** `0507`, `0737`, `0738` and `0740`. `0737`, `0738` and `0740` need `0507` or each other, so none of them can go earlier.
 4. Read the 35 versions back, post the signed `hone/production-apply` status on the same commit and edit the PR description, which starts a new `production apply evidence` check. No other check runs again. Merge, and wait until the production deployment is live.
@@ -952,7 +952,10 @@ E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continu
 
 The database must have the migrations production has and none of this release's. The run seeds one Canadian studio on the shared number,
 drives both applications against a fake Twilio, and stops at the first difference from `tests/db/rehearsal/texting-continuity/expected.ts`.
-It applies the release in the two parts of *One release* and checks today's application after each part.
+It applies the release in the two parts of *One release* and checks today's application after each part: a booking on the public form,
+confirmation, reminder and waitlist texts, a STOP, and a visit that staff move and one that they cancel, each with its email to the client.
+After the move and the cancellation only the moved visit gets a reminder, at its new time. The STOPs of both parts are then recovered as in §6.
+The run calls the application's own actions inside one process, signed in as the studio's owner. It does not press the buttons in a browser.
 `REHEARSAL_TWO_HOUR_TEXTS=off` gives that studio no two-hour texts; `REHEARSAL_HOLD_UNTIL=YYYY-MM-DD` sets the shared number's day.
 It also runs that studio beside a US studio with its own approved number while the commercial account is present, on, and failing.
 `--previous <checkout of the release before this one>` ends the run by going back to that release.
