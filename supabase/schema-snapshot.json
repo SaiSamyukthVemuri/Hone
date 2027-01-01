@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 396,
-    "last": "0731_personal_sms_renewal.sql",
-    "sha256": "2b9a1310839057b10e3161ac0478af5a182f6eee3957273756863ef6aab070dc"
+    "count": 397,
+    "last": "0750_waitlist_declined_at_write_once.sql",
+    "sha256": "18ce71ce407f84043a989e92fa5a64b73d7b35af64f2c64d0aec28aeec70febf"
   },
   "public": {
     "tables": [
