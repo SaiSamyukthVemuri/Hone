@@ -1,0 +1,10 @@
+{
+  "pr": 2806,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0750_waitlist_declined_at_write_once.sql"
+  ],
+  "release_receipt": "01-ops/2806-release-receipt.json",
+  "deploy_before_apply": "safe",
+  "deploy_before_apply_reason": "No application code reads or writes declined_at, so the application behaves the same before and after the apply."
+}
