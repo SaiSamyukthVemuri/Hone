@@ -63,6 +63,7 @@ describe("0750 waitlist decline time is write-once", () => {
     for (const sql of [UP, DOWN].map(stripComments)) {
       expect(sql.match(/create\s+(or\s+replace\s+)?function/gi)).toHaveLength(1);
       expect(sql).not.toMatch(/create\s+(constraint\s+)?trigger|alter\s+table|\bgrant\b/i);
+      expect(sql).toMatch(/\breturns trigger\nlanguage plpgsql\nset search_path = pg_catalog, pg_temp\nas \$\$/);
       expect(sql).not.toMatch(BLANKET_FUNCTION_GRANT);
       expect(revokedRoles(sql, FN, "")).toEqual(REQUIRED_REVOKES);
       expect(grantedRoles(sql, FN, "")).toEqual([]);

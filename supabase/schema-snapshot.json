@@ -3,7 +3,7 @@
   "migrations": {
     "count": 397,
     "last": "0750_waitlist_declined_at_write_once.sql",
-    "sha256": "18ce71ce407f84043a989e92fa5a64b73d7b35af64f2c64d0aec28aeec70febf"
+    "sha256": "c1bb0824c6458cfcb0e2d5abf6ea48c3680a2c5bf4f0f5c050fbab1154fd2b66"
   },
   "public": {
     "tables": [

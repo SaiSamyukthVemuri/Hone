@@ -1,4 +1,4 @@
--- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)
+-- ORDER: app-independent (no app code writes declined_at; pages that read it see the same values before and after)
 -- A declined waitlist invitation keeps its decline time: declined_at is set once and never changed or cleared, by any role (HON-170).
 -- The live guard body (0200) is carried over unchanged with one check added. No row, table, trigger or grant changes.
 begin;
