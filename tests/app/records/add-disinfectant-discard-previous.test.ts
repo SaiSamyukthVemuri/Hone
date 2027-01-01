@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   candidates: [] as Array<Record<string, unknown>>,
   updated: null as Array<{ id: string }> | null,
   updateError: null as unknown,
+  updateResults: null as Array<Array<{ id: string }>> | null,
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -29,7 +30,7 @@ vi.mock("@/lib/supabase/server", () => ({
               return (resolve: (v: unknown) => unknown) => {
                 let result: unknown = { data: null, error: null };
                 if (chain.op === "insert") result = { data: null, error: state.insertError };
-                else if (chain.op === "update") result = { data: state.updated ?? [], error: state.updateError };
+                else if (chain.op === "update") result = { data: state.updateResults?.shift() ?? state.updated ?? [], error: state.updateError };
                 else if (chain.op === "select") result = { data: state.candidates, error: null };
                 return Promise.resolve(result).then(resolve);
               };
@@ -173,6 +174,15 @@ describe("HON-304 add a batch, optionally discarding the previous one", () => {
     const res = await addDisinfectantRecordAction(form({ discard_previous_id: "prev-1" }));
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.warning).toMatch(/new batch was saved/i);
+  });
+
+  it("says only some were marked when one of two earlier batches could not be marked", async () => {
+    state.candidates = [prev(), prev({ id: "prev-2", date_prepared: "2026-12-02" })];
+    state.updateResults = [[{ id: "prev-1" }], []];
+    const res = await addDisinfectantRecordAction(form({ discard_previous_id: ["prev-1", "prev-2"] }));
+    state.updateResults = null;
+    expect(updates()).toHaveLength(2);
+    expect(res.ok && res.warning).toMatch(/only some of the earlier batches were marked/i);
   });
 
   it("does not discard anything when the new batch fails to save", async () => {

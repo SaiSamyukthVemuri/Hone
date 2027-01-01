@@ -8,7 +8,7 @@ import { useChartingView } from "@/components/charting-view-context";
 import type { RecordActionResult } from "./actions";
 import { PROBE_OPTIONS } from "@/lib/probes";
 import {
-  previousBatchOffers,
+  DISCARD_PREVIOUS_LIMIT, earlierOpenBatches,
   type OpenDisinfectantBatch,
 } from "@/lib/record-keeping/disinfectant-batch-line";
 
@@ -546,14 +546,18 @@ export function AddDisinfectantForm({
   staff,
   currentPractitionerId,
   openBatches = [],
+  openBatchesUnavailable = false,
 }: {
   action: Action;
   staff: OperatorOption[];
   currentPractitionerId: string;
   openBatches?: ReadonlyArray<OpenDisinfectantBatch>;
+  openBatchesUnavailable?: boolean;
 }) {
   const [line, setLine] = useState({ disinfectant_name: "", concentration: "", date_prepared: "" });
-  const offers = previousBatchOffers(openBatches, line);
+  const earlier = earlierOpenBatches(openBatches, line);
+  const offers = earlier.slice(0, DISCARD_PREVIOUS_LIMIT);
+  const unlisted = earlier.length - offers.length;
   return (
     <AddRecordForm
       action={action}
@@ -598,7 +602,17 @@ export function AddDisinfectantForm({
                 </span>
               </label>
             ))}
+            {unlisted > 0 && (
+              <p className="text-xs text-neutral-500">
+                {unlisted} older open {unlisted === 1 ? "batch is" : "batches are"} not listed here. Mark {unlisted === 1 ? "it" : "them"} discarded from the logbook.
+              </p>
+            )}
           </div>
+        )}
+        {openBatchesUnavailable && (
+          <p role="status" className="text-sm text-neutral-600 sm:col-span-2 dark:text-neutral-400">
+            Could not check for earlier open batches just now. You can still save this batch, then mark an earlier one discarded from the logbook.
+          </p>
         )}
         <NotesField />
       </RecordFields>

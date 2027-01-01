@@ -15,6 +15,7 @@ import { SuccessCheck } from "@/components/ui/success-check";
 import { dismissAttentionAction, restoreAttentionAction } from "./attention-actions";
 
 export const NEEDS_ATTENTION_COMPACT_COUNT = 4;
+export const DISINFECTANT_COMPACT_COUNT = 5;
 
 function joinChecks(checks: ReadonlyArray<string>): string {
   if (checks.length <= 1) return checks.join("");
@@ -93,10 +94,12 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
 }
 
 function StudioCard({ items, api }: { items: ReadonlyArray<DashboardTodoItem>; api: DismissApi }) {
+  const [allBatches, setAllBatches] = useState(false);
+  const later = new Set(items.filter((item) => item.kind === "disinfectant_due").slice(DISINFECTANT_COMPACT_COUNT));
   return (
     <li data-attention-studio className="px-4 py-3">
       <ul className="flex flex-col gap-3">
-        {items.map((item) => (
+        {items.filter((item) => allBatches || !later.has(item)).map((item) => (
           <li key={item.id} data-todo-id={item.id} data-todo-kind={item.kind} className="flex min-w-0 flex-wrap items-end justify-between gap-2">
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 break-words text-sm text-fg">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -115,6 +118,17 @@ function StudioCard({ items, api }: { items: ReadonlyArray<DashboardTodoItem>; a
           </li>
         ))}
       </ul>
+      {later.size > 0 && (
+        <button
+          type="button"
+          data-testid="attention-more-disinfectants"
+          aria-expanded={allBatches}
+          onClick={() => setAllBatches((v) => !v)}
+          className={buttonClasses({ variant: "quiet", size: "sm", className: "-ml-3 mt-2" })}
+        >
+          {allBatches ? "Show fewer disinfectant batches" : `Show ${later.size} more disinfectant ${later.size === 1 ? "batch" : "batches"}`}
+        </button>
+      )}
     </li>
   );
 }

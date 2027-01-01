@@ -169,6 +169,8 @@ export async function addDisinfectantRecordAction(
 
 const DISCARD_PREVIOUS_WARNING =
   "The new batch was saved, but the earlier batch was not marked discarded. Open it from the logbook to mark it.";
+const DISCARD_PREVIOUS_PARTIAL_WARNING =
+  "The new batch was saved, but only some of the earlier batches were marked discarded. Check the others in the logbook.";
 
 // Constraint: session client only, so the 0086 audit trigger records the signed-in member as who discarded it.
 async function discardPreviousDisinfectantBatches(
@@ -186,7 +188,7 @@ async function discardPreviousDisinfectantBatches(
   if (lookupError) return DISCARD_PREVIOUS_WARNING;
   const eligible = previousBatchOffers((candidates ?? []) as OpenDisinfectantBatch[], next);
   if (eligible.length !== ids.length) return DISCARD_PREVIOUS_WARNING;
-  let failed = false;
+  let marked = 0;
   for (const batch of eligible) {
     let write = supabase
       .from("record_keeping_disinfectants")
@@ -198,9 +200,10 @@ async function discardPreviousDisinfectantBatches(
       .eq("date_prepared", batch.date_prepared);
     write = batch.concentration == null ? write.is("concentration", null) : write.eq("concentration", batch.concentration);
     const { data: updated, error } = await write.select("id");
-    if (error || !updated || updated.length !== 1) failed = true;
+    if (!error && updated?.length === 1) marked += 1;
   }
-  return failed ? DISCARD_PREVIOUS_WARNING : undefined;
+  if (marked === eligible.length) return undefined;
+  return marked === 0 ? DISCARD_PREVIOUS_WARNING : DISCARD_PREVIOUS_PARTIAL_WARNING;
 }
 
 export async function addExposureIncidentRecordAction(

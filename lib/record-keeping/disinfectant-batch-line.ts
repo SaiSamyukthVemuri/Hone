@@ -23,7 +23,7 @@ export function isSameDisinfectantLine(a: DisinfectantLine, b: DisinfectantLine)
   return name === normalise(b.disinfectant_name) && normalise(a.concentration) === normalise(b.concentration);
 }
 
-export function previousBatchOffers(
+export function earlierOpenBatches(
   batches: ReadonlyArray<OpenDisinfectantBatch>,
   next: DisinfectantLine & { date_prepared: string },
 ): OpenDisinfectantBatch[] {
@@ -35,8 +35,14 @@ export function previousBatchOffers(
         isSameDisinfectantLine(next, b) &&
         (!preparedBy || b.date_prepared.slice(0, 10) <= preparedBy),
     )
-    .sort((x, y) => (x.date_prepared < y.date_prepared ? 1 : x.date_prepared > y.date_prepared ? -1 : x.id.localeCompare(y.id)))
-    .slice(0, DISCARD_PREVIOUS_LIMIT);
+    .sort((x, y) => (x.date_prepared < y.date_prepared ? 1 : x.date_prepared > y.date_prepared ? -1 : x.id.localeCompare(y.id)));
+}
+
+export function previousBatchOffers(
+  batches: ReadonlyArray<OpenDisinfectantBatch>,
+  next: DisinfectantLine & { date_prepared: string },
+): OpenDisinfectantBatch[] {
+  return earlierOpenBatches(batches, next).slice(0, DISCARD_PREVIOUS_LIMIT);
 }
 
 export function disinfectantBatchReference(

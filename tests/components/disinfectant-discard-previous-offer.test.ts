@@ -30,7 +30,7 @@ afterEach(() => {
   action.fn.mockReset();
 });
 
-function mount() {
+function mount(over: { openBatches?: typeof OPEN; openBatchesUnavailable?: boolean } = {}) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   mounts.push(host);
@@ -41,6 +41,7 @@ function mount() {
         staff: [{ id: "p1", name: "Member A" }],
         currentPractitionerId: "p1",
         openBatches: OPEN,
+        ...over,
       }),
     ),
   );
@@ -84,6 +85,21 @@ describe("HON-304: offer to discard the previous batch", () => {
     expect(labels[0]).not.toBe(labels[1]);
     expect(labels.join("|")).toContain("Ref AAAAAA");
     expect(labels.join("|")).toContain("Logged Dec 10, 2026, 4:15 PM");
+  });
+
+  it("says how many older open batches are not listed", () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...OPEN[0], id: `b${i}`, date_prepared: `2026-12-0${i + 1}` }));
+    const host = mount({ openBatches: many });
+    type(host, "date_prepared", "2026-12-17");
+    type(host, "disinfectant_name", "Synthetic Spray");
+    type(host, "concentration", "1:10");
+    expect(offers(host)).toHaveLength(5);
+    expect(host.textContent).toContain("2 older open batches are not listed here");
+  });
+
+  it("says when earlier batches could not be checked, and only then", () => {
+    expect(mount({ openBatches: [], openBatchesUnavailable: true }).textContent).toContain("Could not check for earlier open batches");
+    expect(mount({ openBatches: [] }).textContent).not.toContain("Could not check for earlier open batches");
   });
 
   it("never offers a different disinfectant", () => {

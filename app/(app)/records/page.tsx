@@ -61,6 +61,7 @@ import {
 } from "./record-forms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
+import { safeLog } from "@/lib/logging/safe-log";
 import { recoverRecordsRead } from "@/lib/record-keeping/section-recovery";
 import {
   disinfectantRecordAnchor,
@@ -608,7 +609,12 @@ async function DisinfectantsSection({
 }) {
   const domain = startPerfSpan("records.domain");
   const staffRead = getPractitionersForStudio(studioId);
-  const batchesRead = adding ? getOpenDisinfectantBatches(studioId).catch(() => []) : getDisinfectantRecords(studioId);
+  const batchesRead = adding
+    ? getOpenDisinfectantBatches(studioId).catch(() => {
+        safeLog.warn(JSON.stringify({ event: "open_disinfectant_batches_read_failed", studio_id: studioId }));
+        return null;
+      })
+    : getDisinfectantRecords(studioId);
   // Constraint: handle early batch rejections without masking a staff failure.
   batchesRead.catch(() => undefined);
   const staff = (await staffRead).map((p) => ({
@@ -616,7 +622,8 @@ async function DisinfectantsSection({
     name: p.display_name?.trim() || p.email,
   }));
   if (adding) {
-    const openBatches = (await batchesRead)
+    const open = await batchesRead;
+    const openBatches = (open ?? [])
       .filter((r) => r.date_discarded == null)
       .map((r) => ({
         id: r.id,
@@ -630,11 +637,11 @@ async function DisinfectantsSection({
     return (
       <section className="rounded-xl border border-line p-4 sm:p-6">
         <p className="mb-5 text-sm text-fg-muted">Record the preparation and replacement dates. Add the actual discard date when the batch is discarded.</p>
-        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} openBatches={openBatches} />
+        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} openBatches={openBatches} openBatchesUnavailable={open === null} />
       </section>
     );
   }
-  const newest = await batchesRead;
+  const newest = (await batchesRead) ?? [];
   const records =
     focusRecordId && !newest.some((r) => r.id === focusRecordId)
       ? placeFocusedRecord(
