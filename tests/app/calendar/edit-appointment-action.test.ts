@@ -551,6 +551,11 @@ describe("editAppointmentAction dates and clock changes", () => {
     expect(await loadEditSlotsAction({ ...ask, localDate: "2099-02-30" })).toMatchObject({ ok: false });
     expect(tableReads).toEqual([]);
   });
+  it("accepts every length a service can have when it lists open times", async () => {
+    const ask = { appointmentId: APPT, localDate: "2099-01-02", practitionerId: ME };
+    expect(await loadEditSlotsAction({ ...ask, durationMinutes: 480 })).toMatchObject({ ok: true });
+    expect(await loadEditSlotsAction({ ...ask, durationMinutes: 481 })).toEqual({ ok: false, error: "Invalid request." });
+  });
   it("gives an archived client's visit no new time and no longer length, and still saves any other change", async () => {
     state.archivedAt = "2098-01-01T00:00:00.000Z";
     expect(await editAppointmentAction({ ...input, localTime: "14:00" })).toEqual({ ok: false, code: "invalid", error: "This client is archived. Unarchive them first." });

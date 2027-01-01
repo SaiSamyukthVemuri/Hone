@@ -224,7 +224,7 @@ export async function loadEditSlotsAction(input: {
   if (!UUID_RE.test(appointmentId) || !isRealLocalDate(localDate) || (practitionerId !== null && !UUID_RE.test(practitionerId))) {
     return { ok: false, error: "Invalid request." };
   }
-  if (!Number.isInteger(duration) || duration < 5 || duration > 360) return { ok: false, error: "Invalid request." };
+  if (!Number.isInteger(duration) || duration < 5 || duration > 480) return { ok: false, error: "Invalid request." };
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" && practitionerId !== practitioner.id) {
