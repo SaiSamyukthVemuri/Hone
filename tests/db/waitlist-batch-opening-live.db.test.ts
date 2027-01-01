@@ -77,8 +77,8 @@ describe("the live send-time opening read, as the real service role", () => {
     expect([...h.mailed].sort()).toEqual([...open.ids].sort());
     expect(await states(closed.ids)).toEqual(Array(2).fill({ state: "skipped", reason_class: "opening_filled" }));
     const own = h.studioReads.filter((s) => s.includes("select=slug,timezone,buffer_minutes"));
-    expect(own).toHaveLength(2);
-    expect(own.every((s) => s.includes(`id=eq.${closed.studioId}`) || s.includes(`id=eq.${open.studioId}`))).toBe(true);
+    expect([closed, open].map((f) => own.filter((s) => s.includes(`id=eq.${f.studioId}`)).length)).toEqual([2, 2]);
+    expect(own).toHaveLength(4);
   });
 
   it("the owner's confirm-time round reads no opening and still sends when the week is full", async () => {
