@@ -25,6 +25,7 @@ export default defineConfig({
     include: ["tests/db/**/*.db.test.ts"],
     exclude: ["node_modules/**", ".next/**"],
     pool: "forks",
+    execArgv: ["--require", path.resolve(__dirname, "./tests/setup/node-compile-cache.cjs")],
     // The suites share one local database; run files serially so
     // seeded fixtures and pool teardown cannot interleave.
     fileParallelism: false,
