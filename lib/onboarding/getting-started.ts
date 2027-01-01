@@ -441,7 +441,7 @@ export async function getGettingStartedSignals(
     notesRes,
     availability,
   ] = await Promise.all([
-    getActiveServices(studio.id),
+    getActiveServices(studio.id, "readiness"),
     firstRow("appointments"),
     firstRow("clients"),
     firstRow("record_keeping_sterile_items"),

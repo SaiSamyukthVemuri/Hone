@@ -6,6 +6,8 @@ const state = vi.hoisted(() => ({
   fail: new Set<string>(),
   active: 0,
   teamReads: [] as URL[],
+  onboardingV2: false,
+  serviceReads: [] as URL[],
   appt: null as Record<string, unknown> | null,
 }));
 vi.mock("next/headers", () => ({
@@ -13,9 +15,13 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   draftMode: async () => ({ isEnabled: false }),
 }));
-const rosterClient = createClient("https://example.test", "fixture-key", {
+const dashboardClient = createClient("https://example.test", "fixture-key", {
   global: { fetch: async (url) => {
     const request = new URL(String(url));
+    if (request.pathname.endsWith("/services")) {
+      state.serviceReads.push(request);
+      return Response.json([{ active: true, name: "Consultation", modality: null, default_duration_minutes: 30 }]);
+    }
     state.teamReads.push(request);
     if (state.fail.has("practitioners")) return Response.json({ code: "57014", message: "down" }, { status: 400 });
     const people = [
@@ -60,7 +66,8 @@ function fakeClient() {
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     const db = fakeClient();
-    return { ...db, from: (table: string) => table === "practitioners" ? rosterClient.from(table) : db.from(table) };
+    return { ...db, from: (table: string) =>
+      table === "practitioners" || table === "services" ? dashboardClient.from(table) : db.from(table) };
   },
 }));
 vi.mock("@/lib/supabase/admin-server", async (orig) => ({
@@ -71,7 +78,8 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/supabase/queries")>()),
   requirePractitionerWithStudio: async () => ({
     practitioner: { id: "prac-1", role: "owner", display_name: "Owner", email: "owner@example.test" },
-    studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false },
+    studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false,
+      onboarding_v2_enabled: state.onboardingV2 },
   }),
 }));
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
@@ -109,6 +117,8 @@ beforeEach(() => {
   state.fail = new Set();
   state.active = 0;
   state.teamReads = [];
+  state.onboardingV2 = false;
+  state.serviceReads = [];
   const now = new Date();
   const at = (h: number) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, 30)).toISOString();
@@ -119,6 +129,14 @@ beforeEach(() => {
     service: { id: "svc-1", name: "Service", modality: "electrolysis" },
     practitioner: { id: "prac-1", display_name: "Owner", color: null },
   };
+});
+it.each([true, false])("setup and attention use one distinct active service URL with onboarding v2=%s", async enabled => {
+  state.onboardingV2 = enabled;
+  const [, count] = await attentionSources();
+  expect(count).toBe(1);
+  expect(state.serviceReads.length).toBeGreaterThan(1);
+  expect(new Set(state.serviceReads.map(url => url.href)).size).toBe(1);
+  expect(state.serviceReads[0].searchParams.get("select")).toBe("active,name,modality,default_duration_minutes");
 });
 describe("dashboard roster switch", () => {
   function expectTeamRead() {
