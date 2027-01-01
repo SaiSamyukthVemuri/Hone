@@ -26,6 +26,10 @@ describe("readers of recorded payments", () => {
     ]);
   });
   it.each(readers.filter((f) => f !== HISTORY && f !== LIST_ONLY))("%s counts live records only", (file) => {
-    expect(readFileSync(file, "utf8")).toContain('.is("superseded_at", null)');
+    const source = readFileSync(file, "utf8");
+    expect(source).toContain('.is("superseded_at", null)');
+    for (const read of source.split('.from("appointment_settlements")').slice(1)) {
+      expect(read.split(".from(")[0]).toContain('.is("superseded_at", null)');
+    }
   });
 });
