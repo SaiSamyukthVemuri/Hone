@@ -88,6 +88,11 @@ beforeEach(() => {
 });
 
 const OPTS_OUT = [
+  "No I don't\nStop",
+  "I never signed up\nStop texting me",
+  "I don't want texts\nplease stop",
+  "I don't want\nany more texts",
+  "Hi\r\nStop",
   "Don't cancel my appointment but stop texting me",
   "I don't want to cancel my visit just stop the texts",
   "Did you cancel my visit? I said stop texting me",
@@ -222,6 +227,9 @@ const SENT_BY_HONE = (() => {
 })();
 
 const KEEPS_TEXTS = [
+  "Please don't\nstop texting me",
+  "Do not\r\nunsubscribe me",
+  "I don\u2019t want you to\nstop the reminders",
   "Can you stop sending the reminders by email and text me instead",
   "Stop sending me appointment reminders by email",
   "No more reminders by email please",

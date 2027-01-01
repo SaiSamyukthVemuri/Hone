@@ -1,4 +1,6 @@
 const CLAUSE_BREAKS = /[.!?,;:\n]+/;
+// Constraint: a line that ends in a negation runs on, unless the next line is a STOP by itself.
+const RUN_ON_LINE = /\b((?:do|did|would)(?:n['\u2018\u2019]?t| not)|never)((?: want| ask| wish| like| need)?(?: you| u)?(?: to)?)[ \t]*[\r\n]+(?!\s*stop\W*(?:[\r\n]|$))/gi;
 
 function plainWords(text: string): string {
   return text
@@ -77,7 +79,7 @@ const STILL_WANTS_TEXTS = new RegExp(
 
 // Constraint: a phone's reaction quotes Hone's own "Reply STOP to opt out" back, and that is not a request.
 export function isFreeTextOptOut(body: string): boolean {
-  const clauses = body.split(CLAUSE_BREAKS).map(plainWords);
+  const clauses = body.replace(RUN_ON_LINE, "$1$2 ").split(CLAUSE_BREAKS).map(plainWords);
   if (clauses.some((clause) => STILL_WANTS_TEXTS.test(clause))) return false;
   return clauses.some((clause) => {
     const rest = NOT_A_REQUEST.reduce((words, r) => words.replace(r, "|"), clause);
