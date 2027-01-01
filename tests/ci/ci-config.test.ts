@@ -1719,6 +1719,20 @@ describe("nightly / manual full matrix", () => {
     }
   });
 
+  it("runs every US texting config in a lane of its own, which gives each one a fresh stack", () => {
+    type Lane = { command: string; needs_supabase: boolean; needs_browsers: boolean; timeout: number };
+    const doc = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: Lane[] } } }> };
+    const lanes = Object.values(doc.jobs).flatMap((j) => j.strategy?.matrix?.include ?? []);
+    const configs = readdirSync(".").filter((name) => /^playwright\.(managed|sponsored)-us.*\.config\.ts$/.test(name));
+    expect(configs).toHaveLength(4);
+    for (const config of configs) {
+      const own = lanes.filter((l) => l.command.includes(config));
+      expect(own, config).toHaveLength(1);
+      expect(own[0], config).toMatchObject({ command: `npx playwright test --config ${config}`, needs_supabase: true, needs_browsers: true });
+      expect(own[0].timeout, config).toBeGreaterThanOrEqual(10.1 + 2 + 6 + 1);
+    }
+  });
+
   it("does not fail fast — one broken lane must not hide the others", () => {
     expect(NIGHTLY).toMatch(/fail-fast: false/);
   });

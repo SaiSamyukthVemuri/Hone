@@ -143,6 +143,34 @@ jobs:
             needs_browsers: true
             timeout: 18
             timing_artifact: junit-nightly-playwright-google
+          # US TEXTING: four scenarios with their own configs, against fake providers.
+          # One lane each, because every one needs its own fresh stack: the decision
+          # journal is append-only. Each ran in under 2 min of tests; 10.1 min of slow
+          # nightly setup + 2 + the 6 min install ceiling + 1 = 19.1, so 20.
+          - lane: "us texting e2e (own number)"
+            command: "npx playwright test --config playwright.managed-us.config.ts"
+            needs_supabase: true
+            needs_browsers: true
+            timeout: 20
+            timing_artifact: junit-nightly-playwright-us-own-number
+          - lane: "us texting e2e (own number, no plan)"
+            command: "npx playwright test --config playwright.managed-us.pilot.config.ts"
+            needs_supabase: true
+            needs_browsers: true
+            timeout: 20
+            timing_artifact: junit-nightly-playwright-us-no-plan
+          - lane: "us texting e2e (sponsored)"
+            command: "npx playwright test --config playwright.sponsored-us.config.ts"
+            needs_supabase: true
+            needs_browsers: true
+            timeout: 20
+            timing_artifact: junit-nightly-playwright-us-sponsored
+          - lane: "us texting e2e (sponsored booking)"
+            command: "npx playwright test --config playwright.sponsored-us.booking.config.ts"
+            needs_supabase: true
+            needs_browsers: true
+            timeout: 20
+            timing_artifact: junit-nightly-playwright-us-sponsored-booking
 
     env:
       # TEST-PORT-01: pin the historical port so the nightly matrix is unaffected
