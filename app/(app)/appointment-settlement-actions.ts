@@ -26,6 +26,11 @@ const JURISDICTION_MISSING =
 
 const METHOD_UNAVAILABLE = `E-transfer is not used for a US studio, so nothing was recorded. Choose "${SETTLEMENT_ACTION_LABEL.paid_other_external}" instead.`;
 
+const UNDO_NOT_AVAILABLE = "Undoing a payment record is not available yet, so nothing was changed.";
+const UNDO_REASON_MISSING = "Enter a reason of up to 500 characters. Nothing was changed.";
+const UNDO_UNCONFIRMED =
+  "We could not confirm whether the payment record was undone. Reload to check. Trying again is safe.";
+
 export type SettlementActionResult =
   | { ok: true; code: SettlementResultCode; message: string; settlementId: string | null }
   | {
@@ -416,4 +421,48 @@ export async function supersedeAppointmentSettlementAction(
     };
   }
   return failure(code);
+}
+
+export async function undoRecordedPaymentAction(formData: FormData): Promise<SettlementActionResult> {
+  let studioId: string;
+  let isOwner: boolean;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    studioId = studio.id;
+    isOwner = practitioner.role === "owner";
+  } catch {
+    return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
+  }
+  if (!isOwner) return failure("not_owner");
+
+  const settlementId = String(formData.get("settlement_id") ?? "");
+  if (!settlementId) return failure("not_found");
+  const reason = parseNote(formData.get("reason"));
+  if (!reason) return { ok: false, code: "invalid_input", message: UNDO_REASON_MISSING };
+
+  const unconfirmed: SettlementActionResult = { ok: false, code: "unavailable", message: UNDO_UNCONFIRMED };
+  try {
+    const { data, error } = await (await createClient()).rpc("undo_recorded_payment", {
+      p_studio_id: studioId,
+      p_settlement_id: settlementId,
+      p_reason: reason,
+      p_livemode: inferStripeLivemode(),
+    });
+    // Constraint: before migration 0744 is applied the command does not exist, so nothing can have changed.
+    if (error?.code === "PGRST202" || error?.code === "42883") {
+      return { ok: false, code: "unavailable", message: UNDO_NOT_AVAILABLE };
+    }
+    const code = error ? null : readCode(data);
+    if (!code) {
+      safeLog.error(JSON.stringify({ event: "undo_recorded_payment_failed", dbCode: dbErrorCode(error) }));
+      return unconfirmed;
+    }
+    if (code === "undone" || code === "already_undone") {
+      await refresh();
+      return { ok: true, code, message: SETTLEMENT_RESULT_MESSAGE[code], settlementId: readId(data) };
+    }
+    return failure(code);
+  } catch {
+    return unconfirmed;
+  }
 }

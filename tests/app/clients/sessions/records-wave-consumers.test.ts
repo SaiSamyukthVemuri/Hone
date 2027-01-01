@@ -36,6 +36,7 @@ const PAIRING: Array<[string, RegExp]> = [
   ["sessionPaymentEligibility", /getSessionPaymentEligibility/],
   ["pricedForPage", /getAuthoritativeSessionPaymentAmount/],
   ["settlementLoad", /getAppointmentSettlements/],
+  ["undonePayments", /getUndonePayments/],
   ["apptResult", /"session-chart\.appointment",readLinkedAppointment|"session-chart\.appointment", readLinkedAppointment/],
   ["electrolysisContext", /"session-chart\.electrolysis-context", readElectrolysisContext/],
   ["[activePlansForClient,attachedPlan]", /"session-chart\.plans", \(\) => Promise\.all\(\[ getActiveTreatmentPlansForClient\(studio\.id, id\), attachedPlanPromise,/],

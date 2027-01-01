@@ -151,6 +151,7 @@ describe("SESSION-START-01 2A: the eight independent reads are issued together",
       "session-chart.payment-eligibility",
       "session-chart.payment-amount",
       "session-chart.settlements",
+      "session-chart.undone-payments",
     ]) {
       expect(wave).toContain(span);
     }

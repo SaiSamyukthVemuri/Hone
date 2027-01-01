@@ -5,6 +5,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     waiveAppointmentFeeAction: "staff",
     finishVisitAndWaiveFeeAction: "owner(self)",
     supersedeAppointmentSettlementAction: "staff",
+    undoRecordedPaymentAction: "staff",
   },
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
@@ -1103,6 +1104,7 @@ export const RPC_NAMES: readonly string[] = [
   "suppress_waitlist_prospects",
   "sync_machine_profile_contract",
   "sync_studio_account_status",
+  "undo_recorded_payment",
   "update_block_with_entry",
   "update_client_profile_if_unchanged",
   "update_own_practitioner_profile",
@@ -1442,6 +1444,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   suppress_waitlist_prospects: "--sD",
   sync_machine_profile_contract: "--sD",
   sync_studio_account_status: "--sD",
+  undo_recorded_payment: "-u-D",
   update_block_with_entry: "-u-D",
   update_client_profile_if_unchanged: "-u-I",
   update_own_practitioner_profile: "-u-D",

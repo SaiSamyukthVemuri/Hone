@@ -20,6 +20,7 @@ import {
   openCheckoutChartAction,
   type QuickCheckoutContextResult,
 } from "@/app/(app)/quick-checkout-actions";
+import { UndonePaymentsNote } from "@/components/undone-payments-note";
 import { ChargeAgainOffer } from "@/components/charge-again-offer";
 import { splitOfferFor } from "@/lib/billing/charge-again";
 import {
@@ -382,6 +383,8 @@ export function QuickCheckoutModal({
             />
           </div>
         )}
+
+        {!loading && <UndonePaymentsNote undone={ctx?.settlement?.undone} />}
       </div>
     </div>
   );
