@@ -48,7 +48,7 @@ const REQUESTS = [
 
 const ASK = `(?:stop|quit|cease|cancel|end|turn off|no more|(?:${DO_NOT}|no longer) (?:want|wish|need|send|keep sending)) ${DETAIL}`;
 
-// Each match is cut out of its clause, so it cancels only the words it covers.
+// Constraint: each match is cut out of its clause, so it cancels only the words it covers.
 const NOT_A_REQUEST = [
   `\\b${ASK}(?:messages|msgs|messaging|reminders|notifications|communications?)(?: me| us)? (?:by|via|through|over|on|in) (?:my |your )?e ?mails?\\b(?! (?:and|or|nor) (?:by |via )?(?:text|txt|sms)(?! me))`,
   `\\b${ASK}(?:contacting|${TEXTS})(?: me| us)? (?:again )?(?:${AT_TIMES}|so (?:much|often|many|late|early))\\b`,
