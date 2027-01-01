@@ -663,7 +663,7 @@ async function DisinfectantsSection({
       {nextDue && activeFilter !== "discarded" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           <div>
-            <h3 className="font-semibold">{disinfectantDueStatus(nextDue, today) === "due_soon" ? "Upcoming batch replacement" : "Batch needs replacement"}</h3>
+            <h3 className="font-semibold">{dateOnly(nextDue.discard_due_date)! > today ? "Upcoming batch replacement" : "Batch needs replacement"}</h3>
             <p className="mt-1 text-sm">{nextDue.disinfectant_name} · Replace by {dateOnly(nextDue.discard_due_date)}</p>
           </div>
           <PendingLink href={`/records?section=disinfectants&record=${encodeURIComponent(nextDue.id)}#${disinfectantRecordAnchor(nextDue.id)}`} className={cx("inline-flex min-h-11 items-center text-sm font-semibold underline decoration-1 underline-offset-4 hover:decoration-2", TEXT_LINK_FEEDBACK)}>Review batch</PendingLink>

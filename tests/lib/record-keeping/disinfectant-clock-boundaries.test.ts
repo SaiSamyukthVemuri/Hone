@@ -18,7 +18,8 @@ describe("the day edges, around a fixed studio today", () => {
   it.each([
     ["2026-03-09", "overdue"],
     ["2026-03-10", "due_today"],
-    ["2026-03-11", "due_soon"],
+    ["2026-03-11", "due_tomorrow"],
+    ["2026-03-12", "due_soon"],
     ["2026-03-17", "due_soon"],
     ["2026-03-18", "scheduled"],
     ["2026-01-01", "overdue"],
@@ -28,7 +29,7 @@ describe("the day edges, around a fixed studio today", () => {
     expect(disinfectantDueStatus(rec(due), TODAY)).toBe(expected);
   });
   it("month, year and leap-day boundaries count whole days (no off-by-one across them)", () => {
-    expect(disinfectantDueStatus(rec("2026-03-01"), "2026-02-28")).toBe("due_soon");
+    expect(disinfectantDueStatus(rec("2026-03-01"), "2026-02-28")).toBe("due_tomorrow");
     expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-22")).toBe("due_soon");
     expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-21")).toBe("scheduled");
     expect(disinfectantDueStatus(rec("2027-01-02"), "2026-12-26")).toBe("due_soon");
@@ -61,12 +62,12 @@ describe("the studio-timezone midnight edge, where the clock actually enters", (
 describe("the notice is derived, deduplicated by record, and ordered deterministically", () => {
   const TODAY = "2026-03-10";
   const row = (id: string, due: string | null, discarded: string | null = null) => ({ id, disinfectant_name: "X", discard_due_date: due, date_discarded: discarded });
-  it("most overdue first, ties by record id, then 'due today' (HON-304); 'due soon' never raises a notice", () => {
-    const out = computeDisinfectantNotices([row("z", "2026-03-09"), row("m", "2026-03-01"), row("a", "2026-03-09"), row("d", "2026-03-10"), row("s", "2026-03-12")], TODAY);
-    expect(out.map((a) => a.recordId)).toEqual(["m", "a", "z", "d"]);
-    expect(out[0].statusText).toBe("9 days overdue");
-    expect(out[1].statusText).toBe("1 day overdue");
-    expect(out[3].statusText).toBe("Due today");
+  it("most overdue first, ties by record id, then 'due today', then 'due tomorrow' (HON-304); 'due soon' never raises a notice", () => {
+    const out = computeDisinfectantNotices([row("z", "2026-03-09"), row("m", "2026-03-01"), row("a", "2026-03-09"), row("t", "2026-03-11"), row("d", "2026-03-10"), row("s", "2026-03-12")], TODAY);
+    expect(out.map((a) => a.recordId)).toEqual(["m", "a", "z", "d", "t"]);
+    expect(out[0].title).toBe("Disinfectant replacement overdue by 9 days.");
+    expect(out[1].title).toBe("Disinfectant replacement overdue by 1 day.");
+    expect(out[3].title).toBe("Disinfectant replacement due today.");
   });
 });
 describe("a failed read is 'unavailable', never 'nothing overdue'", () => {

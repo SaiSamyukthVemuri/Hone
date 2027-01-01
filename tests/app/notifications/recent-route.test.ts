@@ -23,7 +23,7 @@ beforeEach(() => {
   user = { id: "u" };
   role = "owner";
   result = { data: [], error: null };
-  overdue = { status: "ok", alerts: [{ id: "d", contextLabel: "Jar", statusText: "2 days overdue", href: "/records?record=1" }] };
+  overdue = { status: "ok", alerts: [{ id: "d", contextLabel: "Jar", title: "Disinfectant replacement overdue by 2 days.", href: "/records?record=1" }] };
 });
 
 describe("GET /api/notifications/recent", () => {
@@ -33,7 +33,7 @@ describe("GET /api/notifications/recent", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store, private");
     expect(await res.json()).toEqual({
       items: [{ id: "a", title: "New", body: "b", created_at: "t2" }],
-      alerts: [{ id: "d", text: "Jar: 2 days overdue", href: "/records?record=1" }],
+      alerts: [{ id: "d", text: "Jar: Disinfectant replacement overdue by 2 days.", href: "/records?record=1" }],
     });
     expect(calls).toContainEqual(["eq", "studio_id", STUDIO]);
     expect(calls).toContainEqual(["is", "read_at", null]);

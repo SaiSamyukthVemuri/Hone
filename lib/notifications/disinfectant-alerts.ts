@@ -1,5 +1,6 @@
 import "server-only";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
+import { addDays } from "@/lib/booking/tz";
 import { safeLog } from "@/lib/logging/safe-log";
 import type { createClient } from "@/lib/supabase/server";
 import {
@@ -10,19 +11,28 @@ import { disinfectantNoticeHref } from "@/lib/record-keeping/disinfectant-focus"
 
 export const DISINFECTANT_NOTICE_LIMIT = 500;
 
-export type DisinfectantNoticeState = "due_today" | "overdue";
+export type DisinfectantNoticeState = "due_tomorrow" | "due_today" | "overdue";
+
+const STAGES: Record<DisinfectantNoticeState, { tone: "info" | "warning" | "danger"; stage: string; title: (daysOverdue: number) => string }> = {
+  due_tomorrow: { tone: "info", stage: "Due tomorrow", title: () => "Disinfectant replacement due tomorrow." },
+  due_today: { tone: "warning", stage: "Due today", title: () => "Disinfectant replacement due today." },
+  overdue: {
+    tone: "danger",
+    stage: "Overdue",
+    title: (days) => `Disinfectant replacement overdue by ${days} ${days === 1 ? "day" : "days"}.`,
+  },
+};
 
 export type DisinfectantNotice = {
   id: string;
   recordId: string;
   state: DisinfectantNoticeState;
-  tone: "warning" | "danger";
+  tone: "info" | "warning" | "danger";
+  stage: string;
   title: string;
-  body: string;
   contextLabel: string;
   dueDate: string;
   daysOverdue: number;
-  statusText: string;
   href: string;
   actionLabel: string;
 };
@@ -41,37 +51,27 @@ export function computeDisinfectantNotices(
   const today = todayYmd.slice(0, 10);
   const notices: DisinfectantNotice[] = [];
   for (const r of records) {
-    const status = disinfectantDueStatus(r, today);
-    if (status !== "overdue" && status !== "due_today") continue;
+    const state = disinfectantDueStatus(r, today);
+    if (state !== "overdue" && state !== "due_today" && state !== "due_tomorrow") continue;
     const dueDate = (r.discard_due_date ?? "").slice(0, 10);
-    const daysOverdue = status === "overdue" ? daysBetween(dueDate, today) : 0;
-    const overdue = status === "overdue";
+    const daysOverdue = Math.max(0, daysBetween(dueDate, today));
+    const { tone, stage, title } = STAGES[state];
     notices.push({
       id: `disinfectant:${r.id}`,
       recordId: r.id,
-      state: status,
-      tone: overdue ? "danger" : "warning",
-      title: overdue ? "Replace disinfectant now" : "Disinfectant replacement due today.",
-      body: overdue
-        ? "A disinfectant record is overdue for replacement."
-        : "A disinfectant record is due for replacement today.",
+      state,
+      tone,
+      stage,
+      title: title(daysOverdue),
       contextLabel: r.disinfectant_name?.trim() || "Disinfectant",
       dueDate,
       daysOverdue,
-      statusText: !overdue
-        ? "Due today"
-        : daysOverdue === 1
-          ? "1 day overdue"
-          : `${daysOverdue} days overdue`,
       href: disinfectantNoticeHref(r.id),
       actionLabel: "Review disinfectant records",
     });
   }
-  notices.sort(
-    (a, b) =>
-      b.daysOverdue - a.daysOverdue ||
-      (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0),
-  );
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  notices.sort((a, b) => order(a.dueDate, b.dueDate) || order(a.recordId, b.recordId));
   return notices;
 }
 
@@ -92,7 +92,7 @@ export async function checkDisinfectantNotices(
       .eq("studio_id", studioId)
       .is("date_discarded", null)
       .not("discard_due_date", "is", null)
-      .lte("discard_due_date", todayYmd.slice(0, 10))
+      .lte("discard_due_date", addDays(todayYmd.slice(0, 10), 1))
       .order("discard_due_date", { ascending: true })
       .limit(limit);
     if (error) {

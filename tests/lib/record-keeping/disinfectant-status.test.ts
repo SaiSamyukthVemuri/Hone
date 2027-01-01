@@ -62,9 +62,10 @@ describe("disinfectantDueStatus", () => {
   });
 });
 describe("isDisinfectantAlert / labels", () => {
-  it("only overdue/due_today/due_soon are alerts", () => {
+  it("only overdue/due_today/due_tomorrow/due_soon are alerts", () => {
     expect(isDisinfectantAlert("overdue")).toBe(true);
     expect(isDisinfectantAlert("due_today")).toBe(true);
+    expect(isDisinfectantAlert("due_tomorrow")).toBe(true);
     expect(isDisinfectantAlert("due_soon")).toBe(true);
     expect(isDisinfectantAlert("scheduled")).toBe(false);
     expect(isDisinfectantAlert("replaced")).toBe(false);
@@ -74,6 +75,7 @@ describe("isDisinfectantAlert / labels", () => {
     expect(disinfectantStatusLabel("overdue")).toMatch(/overdue/i);
     expect(disinfectantStatusLabel("overdue")).toBe("Overdue: replace now");
     expect(disinfectantStatusLabel("due_today")).toBe("Due today");
+    expect(disinfectantStatusLabel("due_tomorrow")).toBe("Due tomorrow");
     expect(disinfectantStatusLabel("due_soon")).toBe("Due soon");
     expect(disinfectantStatusLabel("scheduled")).toBe("");
   });

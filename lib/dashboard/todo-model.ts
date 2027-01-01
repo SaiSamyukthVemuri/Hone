@@ -41,6 +41,7 @@ export type DashboardTodoItem = {
   occurredAt: string | null;
   state?: string;
   tone: "urgent" | "normal";
+  status?: { label: string; tone: DisinfectantNotice["tone"] };
 };
 
 export const TODO_PRIORITY: Record<TodoKind, number> = {
@@ -58,7 +59,11 @@ export const TODO_PRIORITY: Record<TodoKind, number> = {
 };
 
 const SUPPLY_EXPIRING_SOON_PRIORITY = 31;
-const DISINFECTANT_DUE_TODAY_PRIORITY = 13;
+const DISINFECTANT_PRIORITY: Record<DisinfectantNotice["state"], number> = {
+  overdue: TODO_PRIORITY.disinfectant_due,
+  due_today: 13,
+  due_tomorrow: 14,
+};
 
 function newerFirst(a: string | null, b: string | null): number {
   if (a === b) return 0;
@@ -274,18 +279,18 @@ export function buildDashboardTodo(
   }
 
   for (const d of input.disinfectants ?? []) {
-    const overdue = d.state === "overdue";
     items.push({
       id: `disinfectant_due:${d.recordId}`,
       kind: "disinfectant_due",
       subject: { kind: "supply", id: d.recordId, label: d.contextLabel },
-      reason: overdue ? d.statusText : "Replacement due today",
-      detail: `Disinfectant · replace by ${d.dueDate}`,
+      reason: d.title,
+      detail: `Replace by ${d.dueDate}`,
       action: { href: d.href, label: "Open record" },
-      priority: overdue ? TODO_PRIORITY.disinfectant_due : DISINFECTANT_DUE_TODAY_PRIORITY,
+      priority: DISINFECTANT_PRIORITY[d.state],
       occurredAt: d.dueDate,
       state: `${d.state}-${d.dueDate}`,
-      tone: overdue ? "urgent" : "normal",
+      tone: d.state === "overdue" ? "urgent" : "normal",
+      status: { label: d.stage, tone: d.tone },
     });
   }
 

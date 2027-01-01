@@ -45,7 +45,7 @@ describe("computeDisinfectantNotices — eligibility", () => {
     );
     expect(alerts).toHaveLength(1);
     expect(alerts[0].daysOverdue).toBe(1);
-    expect(alerts[0].statusText).toBe("1 day overdue");
+    expect(alerts[0].title).toBe("Disinfectant replacement overdue by 1 day.");
   });
   it("emits one alert for a record many days overdue with correct text", () => {
     const alerts = computeDisinfectantNotices(
@@ -54,7 +54,7 @@ describe("computeDisinfectantNotices — eligibility", () => {
     );
     expect(alerts).toHaveLength(1);
     expect(alerts[0].daysOverdue).toBe(12);
-    expect(alerts[0].statusText).toBe("12 days overdue");
+    expect(alerts[0].title).toBe("Disinfectant replacement overdue by 12 days.");
   });
 });
 
@@ -82,8 +82,7 @@ describe("computeDisinfectantNotices — identity / severity / action / privacy"
     // HON-12: the notice opens THE overdue record's own edit action, not just the section.
     expect(alert.href).toBe("/records?section=disinfectants&record=rec-1#disinfectant-rec-1");
     expect(alert.actionLabel).toBe("Review disinfectant records");
-    expect(alert.title).toBe("Replace disinfectant now");
-    expect(alert.body).toBe("A disinfectant record is overdue for replacement.");
+    expect(alert.title).toBe("Disinfectant replacement overdue by 12 days.");
   });
   it("HON-12: each alert deep-links to its OWN record, so two overdue batches open two different rows", () => {
     const alerts = computeDisinfectantNotices(
@@ -98,13 +97,13 @@ describe("computeDisinfectantNotices — identity / severity / action / privacy"
       "/records?section=disinfectants&record=newer#disinfectant-newer",
     ]);
   });
-  it("carries only non-sensitive operational context — no client/PHI/db-id in title or body", () => {
+  it("carries only non-sensitive operational context — no client/PHI/db-id in displayed copy", () => {
     const [alert] = computeDisinfectantNotices(
       [rec({ id: "rec-secret-uuid", disinfectant_name: "Cavicide", discard_due_date: "2026-07-01" })],
       TODAY,
     );
     // The record id is the dedup key only; it must never appear in displayed copy.
-    for (const text of [alert.title, alert.body, alert.contextLabel, alert.statusText]) {
+    for (const text of [alert.title, alert.stage, alert.contextLabel]) {
       expect(text).not.toContain("rec-secret-uuid");
     }
     expect(alert.contextLabel).toBe("Cavicide");

@@ -129,36 +129,32 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   );
 }
 
+const NOTICE_SURFACE: Record<DisinfectantNotice["tone"], string> = {
+  info: "border-info-fg/25 bg-info-surface/60 text-info-fg",
+  warning: "border-warning-fg/25 bg-warning-surface/60 text-warning-fg",
+  danger: "border-danger-fg/25 bg-danger-surface/60 text-danger-fg",
+};
+
 function DisinfectantNoticeCard({ notice }: { notice: DisinfectantNotice }) {
-  const overdue = notice.state === "overdue";
   return (
     <li
       data-testid="disinfectant-notice"
       data-notice-state={notice.state}
-      className={cx(
-        "relative overflow-hidden rounded-lg border",
-        overdue ? "border-danger-fg/25 bg-danger-surface/60" : "border-warning-fg/25 bg-warning-surface/60",
-      )}
+      className={cx("relative flex flex-col gap-1.5 overflow-hidden rounded-lg border px-4 py-3", NOTICE_SURFACE[notice.tone])}
     >
-      <div className={cx("flex flex-col gap-1.5 px-4 py-3", overdue ? "text-danger-fg" : "text-warning-fg")}>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            <StatusPill tone={notice.tone}>{overdue ? "Overdue" : "Due today"}</StatusPill>
-            {notice.title}
-          </p>
-          <p className="text-[11px] uppercase tracking-wider">Operational alert</p>
-        </div>
-        <p className="text-sm">{notice.body}</p>
-        <p className="break-words text-xs">
-          {notice.contextLabel} · Replace by {notice.dueDate} · {notice.statusText}
-        </p>
-        <Link
-          href={notice.href}
-          className="mt-1 inline-flex after:absolute after:inset-0 min-h-[44px] items-center self-start rounded-md border border-current/30 bg-white px-3 text-sm font-medium hover:bg-neutral-50"
-        >
-          {notice.actionLabel}
-        </Link>
-      </div>
+      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+        <StatusPill tone={notice.tone} className="font-semibold!">{notice.stage}</StatusPill>
+        {notice.title}
+      </p>
+      <p className="break-words text-sm">
+        {notice.contextLabel} · Replace by {notice.dueDate}
+      </p>
+      <Link
+        href={notice.href}
+        className="mt-1 inline-flex min-h-[44px] items-center self-start rounded-md border border-current/30 bg-surface px-3 text-sm font-medium after:absolute after:inset-0 hover:bg-surface-sunken"
+      >
+        {notice.actionLabel}
+      </Link>
     </li>
   );
 }

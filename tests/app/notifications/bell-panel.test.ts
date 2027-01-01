@@ -193,7 +193,7 @@ it("safety alerts stand apart, open their record, and stay when everything is re
   const safety = panel()!.querySelector('section[aria-label="Safety alerts"]')!;
   expect([...safety.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
     ["Jar 1: 1 days overdue", "/records?record=1"], ["Jar 2: 2 days overdue", "/records?record=2"], ["Jar 3: 3 days overdue", "/records?record=3"],
-    ["2 more disinfectant dates are overdue", "/notifications"],
+    ["2 more disinfectant dates need attention", "/notifications"],
   ]);
   expect(safety.querySelector("button"), "nothing marks an alert read").toBeNull();
   expect(count(), "the badge still counts them").toBe("Notifications, 5 unread");
@@ -204,7 +204,7 @@ it("safety alerts stay visible when they cannot be listed", async () => {
   overdue = 1;
   render();
   await open();
-  expect(panel()!.textContent).toContain("1 disinfectant date is overdue");
+  expect(panel()!.textContent).toContain("1 disinfectant date needs attention");
   expect(panel()!.textContent).not.toContain("more");
 });
 

@@ -29,7 +29,7 @@ export async function GET() {
     if (error) return json(500, { error: "unavailable" });
     const feed: BellFeed = {
       items: (data ?? []) as BellFeed["items"],
-      alerts: disinfectants.status === "ok" ? disinfectants.alerts.map((a) => ({ id: a.id, text: `${a.contextLabel}: ${a.statusText}`, href: a.href })) : null,
+      alerts: disinfectants.status === "ok" ? disinfectants.alerts.map((a) => ({ id: a.id, text: `${a.contextLabel}: ${a.title}`, href: a.href })) : null,
     };
     return json(200, feed);
   } catch {

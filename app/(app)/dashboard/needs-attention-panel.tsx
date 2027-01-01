@@ -101,9 +101,7 @@ function StudioCard({ items, api }: { items: ReadonlyArray<DashboardTodoItem>; a
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 break-words text-sm text-fg">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="min-w-0 text-base font-medium">{item.subject.label}</span>
-                {item.kind === "disinfectant_due" && (
-                  <StatusPill tone={item.tone === "urgent" ? "danger" : "warning"}>{item.tone === "urgent" ? "Overdue" : "Due today"}</StatusPill>
-                )}
+                {item.status && <StatusPill tone={item.status.tone}>{item.status.label}</StatusPill>}
               </span>
               <span>{item.reason}</span>
               {item.detail && <span className="text-fg-muted">{item.detail}</span>}
