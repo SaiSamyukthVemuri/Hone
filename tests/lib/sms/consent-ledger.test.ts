@@ -13,7 +13,8 @@ import {
   type SenderKeywordFacts,
   type SmsPermissionFacts,
 } from "@/lib/sms/consent-ledger";
-import { FREE_TEXT_STOP_PHRASES, isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
+import { FREE_TEXT_STOP_PHRASES } from "@/lib/sms/keywords";
+import { isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 const A = "+16045550100";
 const B = "+16045550200";
 const P = "+16475551234";
@@ -235,9 +236,10 @@ describe("inbound keyword parsing", () => {
     for (const w of ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "REVOKE"]) {
       for (const body of [w, w.toLowerCase(), `  ${w}\n`, `${w}.`, `${w}!`, `${w}!!`]) expect(isStopKeyword(body), body).toBe(true);
     }
-    for (const body of ["stop everything", "STOPP", "S T O P", "", null, undefined, ".STOP"]) {
+    for (const body of ["STOPP", "S T O P", "", null, undefined]) {
       expect(isStopKeyword(body as string), String(body)).toBe(false);
     }
+    for (const body of ["stop everything", ".STOP"]) expect(isStopKeyword(body), body).toBe(true);
   });
   it("free-text opt-outs (owner decision, 4 Dec 2026): the thirteen phrases, whole message or first clause, any case, punctuation, apostrophes", () => {
     const positives = [

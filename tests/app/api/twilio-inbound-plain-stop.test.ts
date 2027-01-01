@@ -1,0 +1,361 @@
+import { createHmac } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as copy from "@/lib/sms/appointment-sms-copy";
+import { FREE_TEXT_CLAUSE_BREAKS, FREE_TEXT_STOP_PHRASES } from "@/lib/sms/keywords";
+import { isFreeTextOptOut } from "@/lib/sms/plain-stop";
+import {
+  build24hReminderSms,
+  build2hReminderSms,
+  buildBookingConfirmationSms,
+  buildWaitlistInvitationSms,
+  buildWaitlistJoinAckSms,
+} from "@/lib/sms/templates";
+
+const h = { signed: [] as Array<Record<string, unknown>>, recorded: true };
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    rpc(fn: string, args: Record<string, unknown>) {
+      if (fn !== "record_signed_sms_keyword") throw new Error(`unexpected ${fn}`);
+      h.signed.push(args);
+      return Promise.resolve({
+        data: h.recorded
+          ? { result: "recorded", assigned: true, held: 0, clients: 1, prospects: 1, audit_failed: false }
+          : { result: "held", assigned: true, held: 2, clients: 1, prospects: 1, audit_failed: false, phone_held: true },
+        error: null,
+      });
+    },
+  }),
+}));
+vi.mock("@/lib/sms/webhook-account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sms/webhook-account")>()),
+  webhookNumberOwner: async () => "same",
+}));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined), recordOpsAlertDurably: vi.fn(async () => true) }));
+const { POST } = await import("@/app/api/twilio/inbound-sms/route");
+
+const URL_ = "https://hone.care/api/twilio/inbound-sms";
+const TOKEN = "token";
+function say(text: string, signedText = text) {
+  const form = (Body: string): Record<string, string> => ({ Body, From: "+16475551234", MessageSid: "SM1", To: "+15550001111" });
+  const signed = form(signedText);
+  const payload = URL_ + Object.keys(signed).sort().map((k) => k + signed[k]).join("");
+  return POST(
+    new Request(URL_, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-twilio-signature": createHmac("sha1", TOKEN).update(payload).digest("base64"),
+      },
+      body: new URLSearchParams(form(text)).toString(),
+    }),
+  );
+}
+beforeEach(() => {
+  process.env.TWILIO_AUTH_TOKEN = TOKEN;
+  delete process.env.TWILIO_WEBHOOK_BASE_URL;
+  h.signed = [];
+  h.recorded = true;
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+const OPTS_OUT = [
+  "Please stop texting me, email appointment reminders are fine",
+  "Stop texting me. E-mail reminders are fine",
+  "Stop texting me, reminders are fine by email",
+  "No more texts please, emailed reminders are ok",
+  "You don't remove me from your list",
+  "Why don't you remove me from your list",
+  "I don't want these, remove me from your list",
+  "Je ne veux plus de textos, désabonnez-moi",
+  "please stop texting me",
+  "Please stop texting me",
+  "PLEASE STOP TEXTING ME!!!",
+  "  please   stop\ntexting me  ",
+  "Hi, can you please stop texting me? Thank you",
+  "I already told you to stop texting me",
+  "Stop texting me I have a meeting",
+  "I can't get you to stop texting me",
+  "Why won't you stop texting me",
+  "stop texting",
+  "stop texting me",
+  "quit texting me",
+  "stop messaging me",
+  "stop contacting me",
+  "please stop sending me messages",
+  "stop sending me these",
+  "Stop sending me appointment reminders",
+  "Stop all messages",
+  "stop the texts",
+  "stop my reminders please",
+  "stop calling and texting me",
+  "how do I stop these texts",
+  "I want to stop receiving texts",
+  "stop text messages",
+  "cancel these texts",
+  "stop spamming me",
+  "please stop texting me, email is fine",
+  "stop texting me, email reminders are fine",
+  "Stop.",
+  "STOP!",
+  "stop \u{1F64F}",
+  "STOP STOP STOP",
+  "please stop",
+  "stop please",
+  "Please stop, thank you",
+  "can you please stop",
+  "I said stop!",
+  "Please stop. You have the wrong person",
+  "Don't! Stop texting me",
+  "stop it",
+  "Stop all",
+  "Don't text me",
+  "Don\u2019t text me. Thanks",
+  "DONT TEXT ME",
+  "do not text me again.",
+  "please do not text me anymore",
+  "Don't text me at this number",
+  "never text me again",
+  "I asked you not to text me",
+  "I don't want these texts",
+  "I don't want to receive any more text messages",
+  "I do not want to be texted",
+  "I don\u2019t want you to text me",
+  "no more texts",
+  "No more texts please",
+  "no more messages!",
+  "No texts please",
+  "unsubscribe me",
+  "Unsubscribe.",
+  "please unsubscribe",
+  "How do I unsubscribe?",
+  "opt out",
+  "Opt me out",
+  "I want to opt out",
+  "I'd like to opt out of text messages",
+  "remove me",
+  "Remove me from your list",
+  "take me off this texting list please",
+  "delete my number",
+  "Arr\u00eat",
+  "arret",
+  "arr\u00eatez svp",
+  "Arre\u0302tez de m\u2019envoyer des textos",
+  "arr\u00eatez de me texter",
+  "Arr\u00eatez les messages s'il vous pla\u00eet",
+  "Ne m'envoyez plus de messages",
+  "ne me textez plus",
+  "Je ne veux plus recevoir de textos",
+  "Je ne veux plus de vos messages",
+  "plus de textos svp",
+  "Please don't send me any more messages",
+  "dont send me reminders",
+  "Please stop sending me reminder texts",
+  "please stop w the texts",
+  "Please stop all communication",
+  "stop text me",
+  "Cancel text reminders",
+  "turn off text notifications",
+  "Please remove me from text messages",
+  "remove this number",
+  "I don't consent to these texts",
+  "I revoke my consent",
+  "revoke",
+  "optout",
+  "Leave me alone",
+  "arr\u00eatez d'envoyer des textos",
+  "Je ne souhaite plus recevoir de messages",
+  "D\u00e9sinscription",
+  "D\u00e9sabonnez-moi",
+  "d\u00e9sabonner",
+];
+
+const SENT_BY_HONE = (() => {
+  const startsAt = new Date("2027-01-05T19:00:00.000Z");
+  const common = { studioName: "Studio", startsAt, timezone: "America/Toronto", intakeUrl: "https://hone.care/i/x", manageUrl: "https://hone.care/m/x" };
+  return [
+    ...(["legacy", "managed"] as const).flatMap((replyPolicy) => [
+      buildBookingConfirmationSms({ ...common, replyPolicy }),
+      build24hReminderSms({ ...common, replyPolicy }),
+      build2hReminderSms({ ...common, replyPolicy }),
+    ]),
+    buildWaitlistInvitationSms({ studioName: "Studio", invitationUrl: "https://hone.care/w/x", expiresAtLabel: "January 6 at 2:00 PM EST" }),
+    buildWaitlistJoinAckSms({ studioName: "Studio" }),
+    copy.APPOINTMENT_SMS_HELP_REPLY,
+    copy.OLDER_ACCOUNT_HELP_REPLY,
+    copy.FRENCH_SMS_HELP_REPLY,
+    copy.appointmentSmsHelpReply({ studioName: "Studio", contact: null }),
+    copy.appointmentSmsHelpReply({ studioName: "Studio", contact: null }, "fr"),
+    copy.freeTextStopReply("(604) 555-0100"),
+    copy.FREE_TEXT_STOP_EMAIL_REPLY,
+    copy.START_RESUMED_REPLY,
+    copy.START_STILL_BLOCKED_REPLY,
+    copy.startWaitlistResumedReply("Studio"),
+    copy.startBothResumedReply("Studio"),
+    copy.startEmailOnlyKeptReply("Studio"),
+  ];
+})();
+
+const KEEPS_TEXTS = [
+  "Please don't remove me from your list",
+  "Do not delete my number",
+  "Don't take me off your list",
+  "I don't want you to remove me from your list",
+  "I don't want to be removed from your list",
+  "I didn't ask you to delete my number",
+  "Please don't turn off my reminders",
+  "Don't revoke my consent",
+  "Ne me désabonnez pas",
+  "Je ne veux pas me désabonner",
+  "Ne cessez pas les messages",
+  "Stop messages by email, reminders are fine",
+  "No more texts about sales please, appointment reminders are fine",
+  "I'll stop by at 3",
+  "can you stop by",
+  "can you stop by?",
+  "please stop by at 3",
+  "stop by the front desk",
+  "I will stop in at 3",
+  "I can stop by and text you when I'm there",
+  "I'm at the bus stop text me when you're ready",
+  "one more stop!",
+  "bus stop",
+  "can you stop the 2pm appointment",
+  "is it ok to stop the cream before?",
+  "Should I stop using retinol before my visit?",
+  "can I stop?",
+  "please cancel my appointment",
+  "Can I cancel tomorrow?",
+  "cancel my 3pm please",
+  "I need to cancel, sorry",
+  "I want to cancel and rebook",
+  "cancel my appointment and text me a new time",
+  "can you cancel the appointment and text me",
+  "Can you cancel my appointment text",
+  "stop my appointment and text me a new time",
+  "I revoke my consent for the photos",
+  "in the end texts are easier",
+  "At the end text me",
+  "I won't stop texting you lol",
+  "I can't stop texting about how great it was",
+  "I don't like texting, call me",
+  "I'm not getting reminders",
+  "I stopped getting texts",
+  "You stopped texting me",
+  "don't forget to text me",
+  "How do I stop the redness",
+  "I want to stop treatment",
+  "arr\u00eater mes rendez-vous",
+  "don't stop texting me",
+  "Please don\u2019t stop",
+  "never stop sending reminders",
+  "I don't want you to stop texting me",
+  "I didn't ask you to stop texting me",
+  "did you stop texting me?",
+  "Why did you guys stop sending reminders?",
+  "no more texts about parking, but reminders are fine",
+  "text me later",
+  "I don't text much",
+  "you don't text me anymore",
+  "don't text me until 5",
+  "Please don't text me before 9am, I'm asleep",
+  "I got no more texts after Monday",
+  "I didn't get any texts",
+  "I don't want to miss your texts",
+  "No texts yet",
+  "I did not mean to unsubscribe",
+  "please don't unsubscribe me",
+  "unsubscribe me from the newsletter emails",
+  "stop sending me emails",
+  "can I opt out of the numbing cream",
+  "remove me from the 2pm slot",
+  "remove me from the waitlist",
+  "take me off Tuesday and put me on Friday",
+  "the appointment will end at 4?",
+  "in the end I can make it",
+  "I quit my job so mornings work",
+  "je suis \u00e0 l'arr\u00eat de bus",
+  "en arr\u00eat maladie",
+  "n'arr\u00eatez pas de m'envoyer des textos",
+  "je n'ai plus de questions",
+  "annuler mon rendez-vous svp",
+  "START",
+  "UNSTOP",
+  "YES",
+  "thanks",
+  "",
+  ...SENT_BY_HONE,
+  ...SENT_BY_HONE.map((text) => `Liked \u201c${text}\u201d`),
+  ...SENT_BY_HONE.map((text) => `A aim\u00e9 \u00ab ${text} \u00bb`),
+  ...SENT_BY_HONE.map((text) => `\u{1F44D} to \u201c${text}\u201d`),
+];
+
+// The rule of 4 December 2026, kept here so the phrases it caught can never be lost.
+function caughtByTheFirstList(body: string): boolean {
+  const words = (text: string) => text.toLowerCase().replace(/[\u2018\u2019'`]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  return [body, body.split(/[.!?,;\n]/, 1)[0]!].some((part) => FREE_TEXT_STOP_PHRASES.includes(words(part)));
+}
+
+const STOPPED = [expect.objectContaining({ p_kind: "stop", p_message_sid: "SM1", p_phone: "+16475551234" })];
+
+describe("a plain-language request opts the client out exactly as STOP does", () => {
+  it.each(OPTS_OUT.map((text) => [text]))("%j", async (text) => {
+    const res = await say(text);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<Response></Response>");
+    expect(h.signed).toEqual(STOPPED);
+  });
+});
+
+describe("a message that is not a request to stop texts writes nothing", () => {
+  it.each(KEEPS_TEXTS.map((text) => [text]))("%j", async (text) => {
+    const res = await say(text);
+    expect(res.status).toBe(200);
+    expect(h.signed.filter((args) => args.p_kind === "stop")).toEqual([]);
+  });
+});
+
+describe("every message the first list caught still opts out", () => {
+  it("in any case, spacing and punctuation, whatever follows the first break", () => {
+    const lost: string[] = [];
+    let caught = 0;
+    for (const phrase of FREE_TEXT_STOP_PHRASES) {
+      for (const space of [" ", "  ", "-", ". ", ", ", ": ", "\n", "/"]) {
+        for (const start of ["", " ", "...", "\u{1F64F} "]) {
+          for (const end of ["", " \u{1F64F}", ":)", ...FREE_TEXT_CLAUSE_BREAKS.flatMap(({ char }) => [char, `${char} thanks`, `${char} Texts are fine from Bob`, `${char} don't stop`])]) {
+            const text = `${start}${phrase.replaceAll(" ", space)}${end}`;
+            for (const body of [text, text.toUpperCase(), text.replace("dont", "don\u2019t")]) {
+              if (!caughtByTheFirstList(body)) continue;
+              caught += 1;
+              if (!isFreeTextOptOut(body)) lost.push(body);
+            }
+          }
+        }
+      }
+    }
+    expect(caught).toBeGreaterThan(5000);
+    expect(lost).toEqual([]);
+  });
+});
+
+describe("the plain-language path keeps the STOP route's guarantees", () => {
+  it("a STOP that could not be recorded returns 500, so Twilio retries", async () => {
+    h.recorded = false;
+    expect((await say("please stop texting me")).status).toBe(500);
+  });
+  it("a body that was changed after signing is refused and writes nothing", async () => {
+    expect((await say("please stop texting me", "see you at 3")).status).toBe(403);
+    expect(h.signed).toEqual([]);
+  });
+  it("HELP is still answered with the help text and writes nothing", async () => {
+    expect(await (await say("HELP")).text()).toContain("<Message>");
+    expect(h.signed).toEqual([]);
+  });
+  it("the longest text Twilio delivers is judged without a slow match", async () => {
+    const started = performance.now();
+    for (const unit of ["stop the ", "dont want ", "please ", "no more ", "ne "]) {
+      await say(unit.repeat(1600 / unit.length));
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});

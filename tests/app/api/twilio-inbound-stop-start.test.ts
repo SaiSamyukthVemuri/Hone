@@ -545,8 +545,8 @@ describe("both accounts honour the same opt-outs and keep their own replies", ()
   });
 });
 describe("free-text opt-outs get Hone's own confirmation; keywords do not", () => {
-  it("'stop texting me' on a known sender with no legacy STOP: the 'Reply START' line", async () => {
-    const xml = await (await say("stop texting me")).text();
+  it.each(["stop texting me", "can you please stop sending me reminders"])("%j on a known sender with no legacy STOP: the 'Reply START' line", async (request) => {
+    const xml = await (await say(request)).text();
     expect(xml).toContain(`<Message>${freeTextStopReply("(604) 555-0100")}</Message>`);
     expect(xml).toContain("Reply START to (604) 555-0100 to resubscribe.");
   });

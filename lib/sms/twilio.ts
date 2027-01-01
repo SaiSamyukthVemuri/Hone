@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { listedMessageKind } from "./inbound-history";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
 import { sendingCredentials } from "./account-credentials";
+import { isFreeTextOptOut } from "./plain-stop";
 import { isTollFreeNumber } from "./sender-status";
 import { forgetSubaccountKey } from "./subaccount-key";
 import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
@@ -9,8 +10,6 @@ import { reserveText, scopedTextStillPermitted } from "./texting-limits";
 import type { AppointmentChangePurpose, AppointmentSmsPurpose } from "./delivery-ledger";
 import { LEGACY_ACCOUNT, sendingOpen, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
 import {
-  FREE_TEXT_CLAUSE_BREAKS,
-  FREE_TEXT_STOP_PHRASES,
   SMS_HELP_KEYWORDS,
   SMS_OPT_OUT_KEYWORDS,
   SMS_START_KEYWORDS,
@@ -19,7 +18,6 @@ import {
 
 
 export { normalizePhoneForMatch, normalizePhoneForSms };
-export { FREE_TEXT_STOP_PHRASES };
 
 
 export type SendSmsAttempt = "none" | "refused" | "ambiguous";
@@ -337,27 +335,6 @@ function keywordOf(body: string | null | undefined): string | null {
   return upper.slice(0, end).trim();
 }
 
-const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
-const FREE_TEXT_CLAUSE_SPLIT = new RegExp(
-  `[${FREE_TEXT_CLAUSE_BREAKS.map((b) => b.char.replace(/[\\\]\[^-]/g, "\\$&")).join("")}]`,
-);
-
-function plainWords(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[\u2018\u2019'`]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export function isFreeTextOptOut(body: string | null | undefined): boolean {
-  if (typeof body !== "string") return false;
-  const whole = plainWords(body);
-  const firstClause = plainWords(body.split(FREE_TEXT_CLAUSE_SPLIT, 1)[0] ?? "");
-  return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
-}
-
 export function isOptOutKeyword(body: string | null | undefined): boolean {
   const k = keywordOf(body);
   if (k === null) return false;
@@ -365,7 +342,7 @@ export function isOptOutKeyword(body: string | null | undefined): boolean {
 }
 
 export function isStopKeyword(body: string | null | undefined): boolean {
-  return isOptOutKeyword(body) || isFreeTextOptOut(body);
+  return isOptOutKeyword(body) || (typeof body === "string" && isFreeTextOptOut(body));
 }
 
 export function isStartKeyword(body: string | null | undefined): boolean {

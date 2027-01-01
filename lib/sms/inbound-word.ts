@@ -1,6 +1,7 @@
 import { SMS_HELP_KEYWORDS } from "./keywords";
+import { isFreeTextOptOut } from "./plain-stop";
 import type { TwilioAccount } from "./twilio-account";
-import { isFreeTextOptOut, isFrenchHelpKeyword, isHelpKeyword, isOptOutKeyword, isStartKeyword } from "./twilio";
+import { isFrenchHelpKeyword, isHelpKeyword, isOptOutKeyword, isStartKeyword } from "./twilio";
 
 export type InboundWord = "help" | "start" | "stop" | "plain_stop" | null;
 
