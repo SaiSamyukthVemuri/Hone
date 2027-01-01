@@ -8,14 +8,21 @@ import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { loadOpenHold } from "@/lib/booking/holds";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { finishBooking } from "@/lib/booking/finish-booking";
+import { ALREADY_BOOKED_MESSAGE, visitAlreadyBooked } from "@/lib/booking/already-booked";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { verifyIntakeToken } from "@/lib/intake/tokens";
 import { INTAKE_CONFLICT } from "@/lib/intake/revision";
 import { submitBookingIntakeAction } from "@/app/intake/[token]/actions";
 import { bookAnotherAppointmentAction, type PortalRebookResult } from "@/app/portal/rebook-actions";
 
-export type FinishBookingResult = PortalRebookResult | { ok: false; error: string; intakeSaved?: boolean };
+export type FinishBookingResult = PortalRebookResult | { ok: false; error: string; intakeSaved?: boolean; alreadyBooked?: true };
 
+const ALREADY_BOOKED = {
+  ok: false,
+  alreadyBooked: true,
+  error: ALREADY_BOOKED_MESSAGE,
+} as const;
+const BOOKED_UNREADABLE = "We couldn't check your booking just now. Please press the same button again.";
 const EXPIRED = "Your session has ended. Please sign in again to finish booking.";
 
 function clientIp(h: Headers): string | null {
@@ -36,10 +43,16 @@ function parseResponses(raw: FormDataEntryValue | null): Record<string, unknown>
 export async function finishBookingAction(formData: FormData): Promise<FinishBookingResult> {
   const holdId = (formData.get("holdId") ?? "").toString().trim();
   const access = await requireBookingAccessForAction(EXPIRED, holdId);
-  if (!access.ok) return { ok: false, error: access.error };
+  // Constraint: an answer can get lost after the visit was booked, so check that first.
+  const ended = async (error: string, owner: { studioId: string; clientId: string } | null): Promise<FinishBookingResult> => {
+    const answer = await visitAlreadyBooked(createAdminClient(), holdId, owner);
+    if (answer === "booked") return ALREADY_BOOKED;
+    return { ok: false, error: answer === "unknown" ? BOOKED_UNREADABLE : error };
+  };
+  if (!access.ok) return ended(access.error, null);
   const { studioId, clientId } = access.session;
 
-  if (access.session.kind === "first_visit" && holdId !== access.session.holdId) return { ok: false, error: EXPIRED };
+  if (access.session.kind === "first_visit" && holdId !== access.session.holdId) return ended(EXPIRED, null);
   const typedName = (formData.get("signature_name") ?? "").toString().trim();
   if (formData.get("policy_accepted") !== "true" || formData.get("accuracy_confirmed") !== "true") {
     return { ok: false, error: "Please check each box before you confirm." };
@@ -48,7 +61,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
   const admin = createAdminClient();
   const held = await loadOpenHold(admin, { studioId, clientId, holdId });
   if (!held.ok) return { ok: false, error: "We couldn't check your reserved time. Please try again." };
-  if (!held.hold) return { ok: false, error: "Your reserved time has ended. Please choose a time again." };
+  if (!held.hold) return ended("Your reserved time has ended. Please choose a time again.", { studioId, clientId });
 
   const offered = new Map(
     formData.getAll("template").flatMap((v) => {
@@ -100,7 +113,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         }
         return { ok: true };
       },
-      book: () => {
+      book: async (): Promise<FinishBookingResult> => {
         const book = new FormData();
         book.set("holdId", holdId);
         book.set("policy_accepted", "true");
@@ -111,7 +124,11 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
           const value = formData.get(field);
           if (typeof value === "string") book.set(field, value);
         }
-        return bookAnotherAppointmentAction(book);
+        const result = await bookAnotherAppointmentAction(book);
+        // Constraint: an overlapping press may have booked while this one waited.
+        return !result.ok && (result.code === "hold_expired" || result.code === "session_expired")
+          ? ended(result.error, { studioId, clientId })
+          : result;
       },
     },
   );
