@@ -32,6 +32,7 @@ import {
   sendBookingNotificationToPractitioner,
   sendCancellationEmail,
   sendPostcareToClient,
+  type EmailSendFailure,
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
@@ -438,10 +439,10 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
   });
 
   let clientEmail: ClientEmailProblem | null = null;
-  const reportUnsentEmail = (problem: ClientEmailProblem, error = "unknown") => {
+  const reportUnsentEmail = (problem: ClientEmailProblem, failure: EmailSendFailure = "unknown") => {
     clientEmail = problem;
     if (problem === "closed") return;
-    logEmailFailure({ appointmentId, emailType: "cancellation", error, retryable: false, attemptNumber: 1, studioId: studio.id });
+    logEmailFailure({ appointmentId, emailType: "cancellation", error: failure, retryable: false, attemptNumber: 1, studioId: studio.id });
   };
   const supabase = await createClient();
   const { data: appt } = await supabase
