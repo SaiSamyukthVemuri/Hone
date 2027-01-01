@@ -16,7 +16,7 @@ import {
   type TimeFormat,
 } from "@/lib/booking/tz";
 import { maxPublicBookingHorizonDays } from "@/lib/booking/horizon";
-import { checkOutsideHours, type SavedHoursResult } from "@/lib/booking/outside-hours";
+import { checkOutsideHours, type SavedDays, type SavedHoursResult } from "@/lib/booking/outside-hours";
 import { blockRangeFromLocal } from "@/lib/booking/local-time-policy";
 import type { Practitioner, Studio } from "@/lib/types/database";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
@@ -199,8 +199,8 @@ async function resolveBlockEditor(): Promise<{
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-async function savedHours(studio: Studio, practitionerId: string | null): Promise<SavedHoursResult> {
-  return { ok: true, outsideHours: await checkOutsideHours(createClient(), studio, practitionerId) };
+async function savedHours(studio: Studio, practitionerId: string | null, saved: SavedDays): Promise<SavedHoursResult> {
+  return { ok: true, outsideHours: await checkOutsideHours(createClient(), studio, practitionerId, saved) };
 }
 
 export async function upsertDayDefaultAction(formData: FormData): Promise<SavedHoursResult> {
@@ -240,7 +240,7 @@ export async function upsertDayDefaultAction(formData: FormData): Promise<SavedH
     return actionFailed("Could not save these hours. Try again, and contact support if it keeps happening.");
   }
   revalidatePath("/settings/availability");
-  return savedHours(owner.studio, null);
+  return savedHours(owner.studio, null, { weekday: dow });
 }
 
 export async function saveWeeklyDefaultsAction(formData: FormData): Promise<SavedHoursResult> {
@@ -288,7 +288,7 @@ export async function saveWeeklyDefaultsAction(formData: FormData): Promise<Save
     return actionFailed("Could not save these hours. Try again, and contact support if it keeps happening.");
   }
   revalidatePath("/settings/availability");
-  return savedHours(owner.studio, null);
+  return savedHours(owner.studio, null, "week");
 }
 
 export async function upsertOverrideAction(formData: FormData): Promise<SavedHoursResult> {
@@ -325,7 +325,7 @@ export async function upsertOverrideAction(formData: FormData): Promise<SavedHou
     return actionFailed("Could not save this date. Try again, and contact support if it keeps happening.");
   }
   revalidatePath("/settings/availability");
-  return savedHours(owner.studio, null);
+  return savedHours(owner.studio, null, { date: effectiveDate });
 }
 
 export async function deleteOverrideAction(formData: FormData): Promise<SavedHoursResult> {
@@ -333,6 +333,7 @@ export async function deleteOverrideAction(formData: FormData): Promise<SavedHou
   if (!owner.ok) return owner;
   const { studioId, practitionerId } = owner;
   const id = trimmed(formData.get("id"));
+  const removedDate = trimmed(formData.get("effective_date"));
   if (!id) return actionFailed("That date could not be found. Reload the page and try again.");
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("delete_availability_override_locked", {
@@ -347,7 +348,7 @@ export async function deleteOverrideAction(formData: FormData): Promise<SavedHou
     return actionFailed("Could not remove this date. Try again, and contact support if it keeps happening.");
   }
   revalidatePath("/settings/availability");
-  return savedHours(owner.studio, null);
+  return savedHours(owner.studio, null, removedDate ? { date: removedDate } : "week");
 }
 
 export type AvailabilityActionResult = SavedHoursResult;
@@ -422,7 +423,7 @@ export async function upsertScopedDayDefaultAction(
   });
   if (error || data !== "ok") return { ok: false, error: "Could not save these hours." };
   revalidatePath("/settings/availability");
-  return savedHours(studio, scope.practitionerId);
+  return savedHours(studio, scope.practitionerId, { weekday: dow });
 }
 
 export async function resetPractitionerDayAction(
@@ -446,7 +447,7 @@ export async function resetPractitionerDayAction(
   });
   if (error || data !== "ok") return { ok: false, error: "Could not reset this day." };
   revalidatePath("/settings/availability");
-  return savedHours(studio, scope.practitionerId);
+  return savedHours(studio, scope.practitionerId, { weekday: dow });
 }
 
 export async function customizePractitionerWeekAction(
@@ -493,7 +494,7 @@ export async function customizePractitionerWeekAction(
   });
   if (error || data !== "ok") return { ok: false, error: "Could not customize the week." };
   revalidatePath("/settings/availability");
-  return savedHours(studio, scope.practitionerId);
+  return savedHours(studio, scope.practitionerId, "week");
 }
 
 export async function resetPractitionerWeekAction(
@@ -514,7 +515,7 @@ export async function resetPractitionerWeekAction(
   });
   if (error || data !== "ok") return { ok: false, error: "Could not reset the week." };
   revalidatePath("/settings/availability");
-  return savedHours(studio, scope.practitionerId);
+  return savedHours(studio, scope.practitionerId, "week");
 }
 
 export async function upsertScopedOverrideAction(
@@ -547,7 +548,7 @@ export async function upsertScopedOverrideAction(
   });
   if (error || data !== "ok") return { ok: false, error: "Could not save this date override." };
   revalidatePath("/settings/availability");
-  return savedHours(studio, scope.practitionerId);
+  return savedHours(studio, scope.practitionerId, { date: effectiveDate });
 }
 
 export async function resetPractitionerOverrideAction(
@@ -572,7 +573,7 @@ export async function resetPractitionerOverrideAction(
   });
   if (error || data !== "ok") return { ok: false, error: "Could not reset this date override." };
   revalidatePath("/settings/availability");
-  return savedHours(studio, scope.practitionerId);
+  return savedHours(studio, scope.practitionerId, { date: effectiveDate });
 }
 
 export async function createBlockoutAction(

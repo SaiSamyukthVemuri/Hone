@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { withTimeout } from "@/lib/clients/communication-name-loader";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import type { Studio } from "@/lib/types/database";
@@ -10,6 +11,7 @@ import {
   type EffectiveOverride,
 } from "./practitioner-availability";
 import {
+  addDays,
   formatTimeForStudio,
   localDateString,
   localDayOfWeek,
@@ -23,6 +25,7 @@ import {
 
 export type OutsideHoursVisit = { id: string; when: string; client: string; practitioner: string | null };
 export type OutsideHoursCheck = { checked: true; visits: OutsideHoursVisit[] } | { checked: false };
+export type SavedDays = { date: string } | { weekday: number } | "week";
 export type SavedHoursResult = { ok: true; outsideHours?: OutsideHoursCheck } | { ok: false; error: string };
 
 type StudioClock = Pick<Studio, "id" | "timezone" | "practitioner_capacity_enabled" | "time_format_preference">;
@@ -37,6 +40,13 @@ type BookedVisit = {
 };
 
 const PAGE_SIZE = 500;
+export const OUTSIDE_HOURS_CHECK_LIMIT_MS = 5_000;
+
+function startsOnSavedDay(visit: BookedVisit, saved: SavedDays, tz: string): boolean {
+  if (saved === "week") return true;
+  const start = new Date(visit.starts_at);
+  return "date" in saved ? localDateString(start, tz) === saved.date : localDayOfWeek(start, tz) === saved.weekday;
+}
 
 function isOutside(visit: BookedVisit, hours: Hours, tz: string): boolean {
   const start = new Date(visit.starts_at);
@@ -52,12 +62,18 @@ function isOutside(visit: BookedVisit, hours: Hours, tz: string): boolean {
   );
 }
 
-async function readUpcomingVisits(client: SupabaseClient, studioId: string, practitionerId: string | null): Promise<BookedVisit[]> {
+async function readUpcomingVisits(
+  client: SupabaseClient,
+  studioId: string,
+  practitionerId: string | null,
+  saved: SavedDays,
+): Promise<BookedVisit[]> {
   const nowIso = new Date().toISOString();
   const visits: BookedVisit[] = [];
+  let afterId: string | null = null;
   for (;;) {
     const { data, error } = await readWithPreferredName((withPreferred) => {
-      const confirmed = client
+      let query = client
         .from("appointments")
         .select(
           `id, starts_at, ends_at, practitioner_id, client:clients(${preferredNameColumn(withPreferred)}name), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)`,
@@ -65,20 +81,34 @@ async function readUpcomingVisits(client: SupabaseClient, studioId: string, prac
         .eq("studio_id", studioId)
         .eq("status", "confirmed")
         .gt("starts_at", nowIso);
-      const scoped = practitionerId ? confirmed.eq("practitioner_id", practitionerId) : confirmed;
-      return scoped.order("starts_at").order("id").range(visits.length, visits.length + PAGE_SIZE - 1);
+      if (practitionerId) query = query.eq("practitioner_id", practitionerId);
+      // Constraint: a local date is at most 14 hours away from the same UTC date, so this only narrows the read.
+      if (typeof saved === "object" && "date" in saved) {
+        query = query
+          .gte("starts_at", `${addDays(saved.date, -1)}T00:00:00Z`)
+          .lt("starts_at", `${addDays(saved.date, 2)}T00:00:00Z`);
+      }
+      if (afterId !== null) query = query.gt("id", afterId);
+      return query.order("id").range(0, PAGE_SIZE - 1);
     });
     if (error) throw new Error("outside_hours_visits_read_failed");
     const page = (data ?? []) as unknown as BookedVisit[];
     visits.push(...page);
     if (page.length < PAGE_SIZE) break;
+    afterId = page[page.length - 1].id;
   }
   return visits.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
 }
 
-async function findOutsideHours(client: SupabaseClient, studio: StudioClock, practitionerId: string | null): Promise<OutsideHoursVisit[]> {
+async function findOutsideHours(
+  client: SupabaseClient,
+  studio: StudioClock,
+  practitionerId: string | null,
+  saved: SavedDays,
+): Promise<OutsideHoursVisit[]> {
   const tz = studio.timezone;
-  const visits = await readUpcomingVisits(client, studio.id, practitionerId);
+  const upcoming = await readUpcomingVisits(client, studio.id, practitionerId, saved);
+  const visits = upcoming.filter((v) => startsOnSavedDay(v, saved, tz));
   if (visits.length === 0) return [];
 
   const lastDate = localDateString(new Date(visits[visits.length - 1].starts_at), tz);
@@ -109,16 +139,18 @@ async function findOutsideHours(client: SupabaseClient, studio: StudioClock, pra
     });
 }
 
-// Constraint: the hours are already saved, so this never throws and never reports a failed read as "no visits".
+// Constraint: the hours are already saved, so this always answers and never shows a failed read as "no visits".
 export async function checkOutsideHours(
   client: SupabaseClient | Promise<SupabaseClient>,
   studio: StudioClock,
   practitionerId: string | null,
+  saved: SavedDays,
 ): Promise<OutsideHoursCheck> {
-  try {
-    return { checked: true, visits: await findOutsideHours(await client, studio, practitionerId) };
-  } catch {
-    console.error("outside_hours_check_failed");
-    return { checked: false };
-  }
+  const check = async (): Promise<OutsideHoursCheck> => ({
+    checked: true,
+    visits: await findOutsideHours(await client, studio, practitionerId, saved),
+  });
+  const result = await withTimeout(check(), { checked: false }, OUTSIDE_HOURS_CHECK_LIMIT_MS);
+  if (!result.checked) console.error("outside_hours_check_failed");
+  return result;
 }

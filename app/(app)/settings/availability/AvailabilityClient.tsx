@@ -847,9 +847,10 @@ function TimeField({
   );
 }
 
-function RemoveRowForm({ action, id, onRemoved }: {
+function RemoveRowForm({ action, id, effectiveDate, onRemoved }: {
   action: (fd: FormData) => Promise<SavedHoursResult>;
   id: string;
+  effectiveDate?: string;
   onRemoved?: (check: OutsideHoursCheck | undefined) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -878,6 +879,7 @@ function RemoveRowForm({ action, id, onRemoved }: {
       className="flex flex-col items-end gap-1"
     >
       <input type="hidden" name="id" value={id} />
+      {effectiveDate ? <input type="hidden" name="effective_date" value={effectiveDate} /> : null}
       <PendingButton variant="secondary" size="sm" pending={pending}>
         Remove
       </PendingButton>
@@ -950,7 +952,7 @@ const OverridesSection = memo(function OverridesSection({
                   {o.note ? ` · ${o.note}` : ""}
                 </span>
               </div>
-              <RemoveRowForm action={deleteOverrideAction} id={o.id} onRemoved={onSaved} />
+              <RemoveRowForm action={deleteOverrideAction} id={o.id} effectiveDate={o.effective_date} onRemoved={onSaved} />
             </li>
           ))}
         </ul>
