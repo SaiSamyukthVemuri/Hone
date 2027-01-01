@@ -265,14 +265,18 @@ describe("0745 edit_appointment", () => {
       `insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, recorded_by_practitioner_id) values ($1,$2,$3,5000,$4)`,
       [B.studioId, a.id, method, owner().practitionerId],
     );
-    for (const [i, method] of ["paid_cash", "paid_e_transfer", "paid_other_external", "waived"].entries()) {
-      const a = await seedAppt(P(1), T(`${10 + i}:00`));
-      await settle(a, method);
-      await refusesShape(a, "protected_settled");
+    try {
+      for (const [i, method] of ["paid_cash", "paid_e_transfer", "paid_other_external", "waived"].entries()) {
+        const a = await seedAppt(P(1), T(`${10 + i}:00`));
+        await settle(a, method);
+        await refusesShape(a, "protected_settled");
+      }
+      const owes = await seedAppt(P(1), T("15:00"));
+      await settle(owes, "still_owes");
+      expect(await edit(owes, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result: "edited" } });
+    } finally {
+      await plant(`delete from public.appointment_settlements where studio_id = $1`, [B.studioId]);
     }
-    const owes = await seedAppt(P(1), T("15:00"));
-    await settle(owes, "still_owes");
-    expect(await edit(owes, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result: "edited" } });
   });
 
   it("protects completed, cancelled and started appointments", async () => {
