@@ -386,7 +386,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
                 >
                   {!serviceId && <option value="">Choose a service…</option>}
                   {ctx.services.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
+                    <option key={s.id} value={s.id}>{s.staffOnly ? `${s.name} · Staff only` : s.name}</option>
                   ))}
                 </select>
               </FieldLabel>

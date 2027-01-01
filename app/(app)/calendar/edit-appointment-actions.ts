@@ -38,6 +38,7 @@ function isInstant(s: unknown): s is string {
 export type EditServiceOption = {
   id: string;
   name: string;
+  staffOnly: boolean;
   defaultDurationMinutes: number;
   priceCents: number | null;
   practitionerIds: string[] | null;
@@ -156,7 +157,8 @@ export async function loadEditAppointmentAction(input: { appointmentId: string; 
     .sort((a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100) || a.name.localeCompare(b.name))
     .map((s) => ({
       id: s.id,
-      name: s.staff_booking === "enabled" ? `${s.name} · Staff only` : s.name,
+      name: s.name,
+      staffOnly: s.staff_booking === "enabled",
       defaultDurationMinutes: s.default_duration_minutes,
       priceCents: withPrices ? s.price_cents : null,
       practitionerIds: links ? links.filter((l) => l.service_id === s.id).map((l) => l.practitioner_id) : null,
