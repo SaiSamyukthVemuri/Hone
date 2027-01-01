@@ -124,6 +124,26 @@ $$;
 revoke all on function public.record_sms_keyword(text, text, text, text, jsonb, text, text[]) from public, anon, authenticated, service_role;
 grant execute on function public.record_sms_keyword(text, text, text, text, jsonb, text, text[]) to service_role;
 
+-- 0737 copies only STOPs already in the ledger. A hold names no phone, so a STOP held during a studio's move is copied here, once the
+-- ledger learns its phone. The margin covers a hold written while the approval waited to read the ledger.
+-- The ledger insert and 0737's copy exclude each other, so one of the two always sees the STOP and the move.
+create function public.carry_held_sms_stop() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  insert into public.sms_keyword_events (sender_e164, phone_e164, phone_hash, hash_key_id, kind, source, message_sid, occurred_at)
+  select distinct c.sender_e164, new.phone_e164, new.phone_hash, new.hash_key_id, 'stop', 'carried_from_shared', null::text, new.occurred_at
+    from public.sms_shared_stop_carries c
+   where c.sender_e164 <> new.sender_e164
+     and c.created_at > (select min(h.created_at) from public.sms_stop_holds h where h.message_sid = new.message_sid) - interval '5 minutes'
+     and exists (select 1 from public.sms_platform_numbers n where n.phone_e164 = new.sender_e164);
+  return null;
+end;
+$$;
+revoke all on function public.carry_held_sms_stop() from public, anon, authenticated, service_role;
+create trigger sms_keyword_events_carry_held_stop after insert on public.sms_keyword_events
+  for each row when (new.kind = 'stop' and new.message_sid is not null and new.sender_e164 is not null)
+  execute function public.carry_held_sms_stop();
+
 -- The phone component is the application's 0423 HMAC, never a digest of a raw phone.
 -- Each digest includes only its own locked row, the assignment and both original counts.
 -- Even a return to the same contact after an edit cannot re-create the original tuple.
@@ -422,7 +442,8 @@ begin
       'public.record_signed_sms_keyword(text,text,text,text,text,text,boolean,jsonb,text,text[])'::regprocedure,
       'public.record_sms_keyword(text,text,text,text,jsonb,text,text[])'::regprocedure,
       'public.record_sms_keyword_0423(text,text,text,text,jsonb,text,text[])'::regprocedure,
-      'public.sms_stop_hold_proof(text,bytea,jsonb,timestamptz,uuid,uuid)'::regprocedure
+      'public.sms_stop_hold_proof(text,bytea,jsonb,timestamptz,uuid,uuid)'::regprocedure,
+      'public.carry_held_sms_stop()'::regprocedure
     ] loop
       if has_function_privilege(r, f, 'execute') is distinct from (
         r = 'service_role' and f in ('public.record_signed_sms_keyword(text,text,text,text,text,text,boolean,jsonb,text,text[])'::regprocedure,

@@ -72,6 +72,8 @@ begin
   end if;
 end;
 $reader$;
+drop trigger sms_keyword_events_carry_held_stop on public.sms_keyword_events;
+drop function public.carry_held_sms_stop();
 drop function public.record_signed_sms_keyword(text, text, text, text, text, text, boolean, jsonb, text, text[]);
 drop function public.sms_stop_hold_proof(text, bytea, jsonb, timestamptz, uuid, uuid);
 drop function public.record_sms_keyword(text, text, text, text, jsonb, text, text[]);

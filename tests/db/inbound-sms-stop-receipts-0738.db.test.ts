@@ -497,6 +497,69 @@ describe("0738 · the signed STOP transaction", () => {
     expect((await q("select count(*)::int n from public.sms_consent_events where client_id=$1", [id])).rows[0]!.n).toBe(2);
   }));
 
+  async function approveOwnNumber(q: UserQuery, studio: SeededStudio) {
+    const sender = phone();
+    const hex = randomUUID().replaceAll("-", "");
+    const id = (await q(`insert into public.studio_sms_senders
+      (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid, messaging_service_sid,
+       provisioning_claim_key, provisioning_claim_at, provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+      values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1,now(),now()) returning id`,
+    [studio.studioId, sender, "PN" + hex, "MG" + hex, "hone-sms-" + hex, studio.practitionerId])).rows[0]!.id;
+    await q(`insert into public.studio_sms_sender_campaign_bindings
+      (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+      values ($1,$2,$3,$4,$5,'verified','evidence',now(),now())`, [studio.studioId, id, sender, "MG" + hex, "QE" + "9".repeat(32)]);
+    expect((await q("select 1 from public.sms_shared_stop_carries where sender_id=$1", [id])).rows).toHaveLength(1);
+    return sender;
+  }
+  const blocks = async (q: UserQuery, id: string, to: string, sender: string) => {
+    const read = await facts(q, id, to);
+    return smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender, rowStopAt: read.stamp });
+  };
+  const agree = (q: UserQuery, id: string, to: string) => q(`select public.record_sms_consent($1,$2,$3,
+    '{appointment_confirmations,appointment_reminders}'::public.sms_consent_purpose[],
+    'Synthetic studio confirms appointment and reminder texts. Reply STOP to opt out.','appointment_sms_consent_v2','public_booking')`,
+  [first.studioId, id, to]);
+
+  it.each(["signed", "older"])("a STOP held while the studio moved to its own number still blocks that number once the %s writer records it", writer =>
+    inRolledBackTx(async (q) => {
+      const from = phone();
+      const s = await shared(q);
+      const settled = await approveOwnNumber(q, second);
+      const id = await client(q, from);
+      await agree(q, id, from);
+      const message = sid();
+      if (writer === "signed") expect((await signed(q, s, from, "hold", message)).held).toBe(1);
+      else {
+        const at = (await q("update public.clients set sms_opted_out_at=clock_timestamp(), sms_opt_out_source='twilio_stop' where id=$1 returning sms_opted_out_at::text as at", [id])).rows[0]!.at;
+        await q("select public.record_sms_stop_holds($1,$2,$3::uuid[],'{}'::uuid[])", [message, at, [id]]);
+      }
+      // The second studio moved long before this STOP, so the shared number's later STOPs are not its own.
+      await q("set local session_replication_role = replica");
+      await q("update public.sms_shared_stop_carries set created_at = created_at - interval '1 day' where sender_e164=$1", [settled]);
+      await q("set local session_replication_role = origin");
+      const own = await approveOwnNumber(q, first);
+      expect(await blocks(q, id, from, own)).toMatchObject({ ok: false });
+      if (writer === "signed") expect((await signed(q, s, from, "stop", message)).result).toBe("recorded");
+      else expect((await q("select public.record_sms_keyword($1,$2,'stop',$3,$4::jsonb,$5,$6::text[]) as r", [s.sender, from, message, ...ring(from)])).rows[0]!.r).toBe("recorded");
+      expect(await blocks(q, id, from, own)).toMatchObject({ ok: false, reason: "stopped" });
+      expect(await blocks(q, id, from, s.sender!)).toMatchObject({ ok: false, reason: "stopped" });
+      const copies = (await q("select sender_e164 from public.sms_keyword_events where source='carried_from_shared' and sender_e164 = any($1::text[])", [[own, settled]])).rows;
+      expect(copies).toEqual([{ sender_e164: own }]);
+      expect((await signed(q, s, from, "start")).result).toBe("restored");
+      expect(await blocks(q, id, from, own)).toMatchObject({ ok: false, reason: "stopped" });
+    }));
+
+  it("a STOP that was never held stays on the shared number it was sent to", () => inRolledBackTx(async (q) => {
+    const from = phone();
+    const s = await shared(q);
+    const id = await client(q, from);
+    await agree(q, id, from);
+    const own = await approveOwnNumber(q, first);
+    expect((await signed(q, s, from, "stop")).result).toBe("recorded");
+    expect(await blocks(q, id, from, s.sender!)).toMatchObject({ ok: false, reason: "stopped" });
+    expect((await q("select 1 from public.sms_keyword_events where sender_e164=$1", [own])).rows).toHaveLength(0);
+  }));
+
   it("an empty rollback restores the prior service-only writer and drops only the additive evidence", () => inRolledBackTx(async (q) => {
     await q(down);
     const row = (await q(`select md5(prosrc) as body, has_function_privilege('service_role',oid,'execute') ok,
