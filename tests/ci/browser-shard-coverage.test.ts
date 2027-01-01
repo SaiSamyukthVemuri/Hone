@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS, EXTENDED_SHARDS, BROWSER_WORKERS } from "../../scripts/browser-groups.mjs";
@@ -37,6 +38,7 @@ const shardArgs = (total: number) => Array.from({ length: total }, (_, i) => `${
 // COST: a handful of `--list` invocations, no browser launched, no webServer started.
 
 const ROOT = path.resolve(__dirname, "../..");
+const PLAYWRIGHT_CLI = createRequire(import.meta.url).resolve("@playwright/test/cli");
 
 /** The spec set the workflow would select for the diff that breached the cap. */
 function targetedSpecs(): string[] {
@@ -85,10 +87,10 @@ function localOnlyEnv(): NodeJS.ProcessEnv {
 
 /** Every test id Playwright would run for `specs`, optionally sharded. */
 function listTests(specs: string[], shard?: string, extraArgs: string[] = []): string[] {
-  const args = ["playwright", "test", ...specs, "--list", "--reporter=list"];
+  const args = [PLAYWRIGHT_CLI, "test", ...specs, "--list", "--reporter=list"];
   if (shard) args.push(`--shard=${shard}`);
   args.push(...extraArgs);
-  const out = execFileSync("npx", args, {
+  const out = execFileSync(process.execPath, args, {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
@@ -382,7 +384,11 @@ describe("the step that emits the matrix actually RUNS", () => {
       expect(js, "only booleans and operators remain").toMatch(/^[\s()|&!truefals]*$/);
       return Function(`return (${js})`)() as boolean;
     };
+    const outputsByFiles = new Map<string, Record<string, string>>();
     const outputsFor = (files: string[]) => {
+      const key = JSON.stringify(files);
+      const cached = outputsByFiles.get(key);
+      if (cached) return cached;
       const dir = makeTmpDir("hone-ci-step-");
       const outFile = path.join(dir, "github_output");
       try {
@@ -396,6 +402,7 @@ describe("the step that emits the matrix actually RUNS", () => {
         );
         const c = classify(files) as Record<string, unknown>;
         for (const k of ["full_matrix_required", "payment", "database", "storage_photos", "webkit_surface"]) o[k] = String(c[k]);
+        outputsByFiles.set(key, o);
         return o;
       } finally {
         rmSync(dir, { recursive: true, force: true });
