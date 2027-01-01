@@ -15,7 +15,8 @@ const FULL_ROW = {
 };
 const clients = vi.fn(() => [FULL_ROW]);
 const earlier = Array.from({ length: 25 }, (_, i) => ({ ...FULL_ROW, id: `other-${i}`, preferred_name: "Ana" }));
-let unavailable: "appointments" | "client_intake_forms" | undefined;
+const LAST_VISIT = "2026-01-01T10:00:00Z";
+let unavailable: "appointments" | "client_intake_forms" | "last visits" | undefined;
 beforeEach(() => { unavailable = undefined; });
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
@@ -29,8 +30,20 @@ vi.mock("@/lib/supabase/server", () => ({
       let afterColumn: string | undefined;
       let clientIds: string[] | undefined;
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "neq", "is", "not", "lte", "gte", "lt", "order"]) q[m] = () => q;
-      q.in = (column: string, ids: string[]) => { if (column === "client_id") clientIds = ids; return q; };
+      let inWindow = true;
+      for (const m of ["select", "limit", "eq", "neq", "is", "not", "lte", "order"]) q[m] = () => q;
+      q.gte = (_: string, from: string) => { inWindow = LAST_VISIT >= from; return q; };
+      q.lt = (_: string, before: string) => { inWindow = LAST_VISIT < before; return q; };
+      q.in = (column: string, ids: string[]) => {
+        if (column === "client_id") clientIds = ids;
+        if (column === "id") {
+          q.then = (resolve: (r: unknown) => unknown) => Promise.resolve(unavailable === "last visits" ? { data: null, error: { code: "unavailable" } } : {
+            data: ids.map((id) => ({ id, session: id === "c1" && inWindow ? [{ started_at: LAST_VISIT }] : [], appointment: [] })),
+            error: null,
+          }).then(resolve);
+        }
+        return q;
+      };
       q.gt = (column: string) => { afterColumn = column; return q; };
       q.range = async () => {
         if (table === unavailable) return { data: null, error: { code: "unavailable" } };
@@ -41,7 +54,7 @@ vi.mock("@/lib/supabase/server", () => ({
         if (table === "client_intake_forms") {
           return { count: 1, data: [{ client_id: "c1", status: "submitted", created_at: "2026-01-01T10:00:00Z" }], error: null };
         }
-        if (table === "sessions") return { data: [{ client_id: "c1", started_at: "2026-01-01T10:00:00Z" }], error: null };
+        if (table === "sessions") return { data: [{ client_id: "c1", started_at: LAST_VISIT }], error: null };
         return { data: table === "clients" && !afterColumn ? clients() : [], error: null };
       };
       return q;
@@ -74,6 +87,7 @@ describe("DAT-001 /clients hands its components only what it renders", () => {
     expect(results).not.toBeNull();
     const data = results!.props.data as { rows: Array<Record<string, unknown>>; total: number };
     expect(data.total).toBe(1);
+    expect(results!.props.lastVisits).toEqual(new Map([["c1", LAST_VISIT]]));
     expect(Object.keys(data.rows[0]).sort()).toEqual([
       "archivedAt", "displayName", "email", "id", "intake", "next", "phone", "pronouns",
     ]);
@@ -101,6 +115,13 @@ describe("DAT-001 /clients hands its components only what it renders", () => {
       }],
     });
   });
+  it("shows the last visit as unavailable, never as no visit, when its read fails", async () => {
+    unavailable = "last visits";
+    const tree = await ClientsPage({ searchParams: Promise.resolve({ client: "c1" }) });
+    expect(findElement(tree, DirectoryResults)?.props).toMatchObject({ lastVisits: null, data: { total: 1 } });
+    const overview = findElement(findElement(tree, DirectoryResults)?.props.overview as ReactNode, ClientOverview);
+    expect(overview?.props.lastVisit).toEqual({ kind: "unavailable" });
+  });
   it("loads an off-page overview without adding the client to the page or exposing search names", async () => {
     clients.mockReturnValueOnce([FULL_ROW, ...earlier]);
     const tree = await ClientsPage({ searchParams: Promise.resolve({ client: "c1" }) });
@@ -110,7 +131,7 @@ describe("DAT-001 /clients hands its components only what it renders", () => {
     const overview = findElement(tree, ClientOverview);
     expect(overview?.props).toMatchObject({
       row: { id: "c1", next: { state: "scheduled" }, intake: "awaiting_review" },
-      lastVisit: { kind: "at", iso: "2026-01-01T10:00:00Z" },
+      lastVisit: { kind: "at", iso: LAST_VISIT },
     });
     expect(overview?.props.row).not.toHaveProperty("searchNames");
   });
