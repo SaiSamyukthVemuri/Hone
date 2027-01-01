@@ -1,8 +1,11 @@
 -- Rollback for 0743. Refuses, deleting nothing, while
 --   * a timed block overlaps a recurring break copy on the same resource (the previous exclusion constraint
 --     cannot hold then), or
---   * any break copy differs from its occurrence's range or is missing (the previous writers re-copy every
---     occurrence at full range and would fail on the next practitioner or calendar change).
+--   * a break that has not ended has a copy that is trimmed or missing (the previous writers would fail on it, or
+--     leave its time open), or
+--   * an ended break has one and something the previous rebuild copies again is still in its way: a visit still
+--     confirmed (not completed, cancelled or no-show), a block, a closure or another break. That rebuild runs on
+--     the next practitioner or calendar change and would fail. A completed visit is not copied again, so it does not count.
 -- Otherwise it restores the previous constraint and the eight previous function bodies; rematerialize gets the body
 -- 0743 recorded as live before it (0384, or 0137 where 0384 was not applied). The application needs
 -- no rollback: the cron falls back to materialize_recurring_break_rule.
@@ -38,13 +41,28 @@ begin
       select occ.id, occ.starts_at, occ.ends_at, pr.id
         from occ join public.practitioners pr on pr.studio_id = occ.studio_id
        where occ.practitioner_id is null and occ.cap_on
+    ),
+    short as materialized (
+      select e.* from expected e
+      where not exists (
+        select 1 from public.studio_calendar_reservations r
+        where r.source_kind = 'recurring_break_occurrence' and r.source_id = e.id and r.resource_key = e.rk
+          and r.starts_at = e.starts_at and r.ends_at = e.ends_at
+      )
     )
-    select 1 from expected e
-    where not exists (
-      select 1 from public.studio_calendar_reservations r
-      where r.source_kind = 'recurring_break_occurrence' and r.source_id = e.id and r.resource_key = e.rk
-        and r.starts_at = e.starts_at and r.ends_at = e.ends_at
-    )
+    select 1 from short s
+    where s.ends_at > now()
+       or exists (
+         select 1 from public.studio_calendar_reservations r
+         left join public.appointments a on r.source_kind = 'appointment' and a.id = r.source_id
+         where r.resource_key = s.rk and r.source_id <> s.id
+           and tstzrange(r.starts_at, r.ends_at, '[)') && tstzrange(s.starts_at, s.ends_at, '[)')
+           and (r.source_kind <> 'appointment' or public.appointment_participates_in_capacity(a.status, a.blocked_ends_at))
+       )
+       or exists (
+         select 1 from expected e
+         where e.rk = s.rk and e.id <> s.id and e.starts_at < s.ends_at and e.ends_at > s.starts_at
+       )
   ) then
     raise exception '0743 rollback refused: a recurring break copy is trimmed around a booking; resolve it first' using errcode = 'check_violation';
   end if;

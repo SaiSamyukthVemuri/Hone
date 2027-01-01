@@ -465,6 +465,11 @@ begin
     set capacity_enabled = v_enabled
     where studio_id = p_studio_id and capacity_enabled is distinct from v_enabled;
 
+  -- A no-show can be rewriting a break that is still going on, without the lock above.
+  perform 1 from public.studio_recurring_break_occurrences o
+   where o.studio_id = p_studio_id and o.ends_at > now()
+   order by o.id
+   for update;
   delete from public.studio_calendar_reservations where studio_id = p_studio_id;
 
   insert into public.studio_calendar_reservations
@@ -533,8 +538,26 @@ as $$
 declare
   v_rk     uuid;
   v_old_rk uuid;
+  v_undone boolean := false;
+  v_released boolean := false;
   r        record;
 begin
+  if tg_op <> 'INSERT' and old.status in ('confirmed', 'completed') then
+    v_released := tg_op = 'DELETE' or new.status not in ('confirmed', 'completed')
+      or (new.studio_id, new.practitioner_id, new.starts_at, new.ends_at)
+         is distinct from (old.studio_id, old.practitioner_id, old.starts_at, old.ends_at);
+  end if;
+  -- Some appointment writers hold no studio lock. The studio share lock (the foreign keys need it anyway) and then the breaks come before the visit's time is freed.
+  if v_released then
+    perform 1 from public.studios s where s.id = old.studio_id for key share;
+    perform 1 from public.studio_recurring_break_occurrences o
+     where o.studio_id = old.studio_id
+       and o.starts_at < old.ends_at and o.ends_at > old.starts_at
+       and o.ends_at > now()
+     order by o.id
+     for update;
+  end if;
+
   if tg_op = 'DELETE' then
     delete from public.studio_calendar_reservations
       where source_kind = 'appointment' and source_id = old.id;
@@ -543,6 +566,24 @@ begin
       v_rk := new.practitioner_id;
     else
       v_rk := new.studio_id;
+    end if;
+
+    -- An undone cancel or no-show takes its old place back from a break that was there while the visit was. A newer break keeps its time.
+    if tg_op = 'UPDATE' and old.status not in ('confirmed', 'completed')
+       and (new.studio_id, new.practitioner_id, new.starts_at, new.ends_at)
+           is not distinct from (old.studio_id, old.practitioner_id, old.starts_at, old.ends_at) then
+      for r in
+        select o.id from public.studio_recurring_break_occurrences o
+        where o.studio_id = new.studio_id
+          and o.starts_at < new.ends_at and o.ends_at > new.starts_at
+          and o.created_at <= coalesce(old.cancelled_at, old.ends_at)
+        order by o.id
+        for update
+      loop
+        delete from public.studio_calendar_reservations b
+         where b.source_kind = 'recurring_break_occurrence' and b.source_id = r.id and b.resource_key = v_rk;
+        v_undone := true;
+      end loop;
     end if;
 
     insert into public.studio_calendar_reservations
@@ -564,24 +605,13 @@ begin
       where source_kind = 'appointment' and source_id = new.id;
   end if;
 
-  -- No lock is taken here: some appointment writers hold no studio lock, so the exclusion constraint decides.
-  if tg_op = 'INSERT' then
-    return null;
-  end if;
-  if tg_op = 'UPDATE' then
-    if new.status in ('confirmed', 'completed')
-       and (new.studio_id, new.practitioner_id, new.starts_at, new.ends_at)
-           is not distinct from (old.studio_id, old.practitioner_id, old.starts_at, old.ends_at) then
-      return null;
-    end if;
-  end if;
-  if old.status in ('confirmed', 'completed') then
+  if v_released or v_undone then
     v_old_rk := case when public.studio_capacity_enabled(old.studio_id) then old.practitioner_id else old.studio_id end;
     for r in
       select o.id from public.studio_recurring_break_occurrences o
       where o.studio_id = old.studio_id
         and o.starts_at < old.ends_at and o.ends_at > old.starts_at
-        and o.ends_at > now()
+        and (v_undone or o.ends_at > now())
       order by o.id
     loop
       perform public.write_break_reservations(r.id, v_old_rk);
@@ -698,6 +728,11 @@ begin
     v_start := (new.starts_on::timestamp) at time zone v_tz;
     v_end   := ((new.ends_on + 1)::timestamp) at time zone v_tz;
 
+    perform 1 from public.studio_recurring_break_occurrences o
+     where o.studio_id = new.studio_id
+       and o.starts_at < v_end and o.ends_at > v_start and o.ends_at > now()
+     order by o.id
+     for update;
     -- Begun and completed breaks are history; one inside the closure still refuses it.
     delete from public.studio_recurring_break_occurrences o
      where o.studio_id = new.studio_id
@@ -734,7 +769,7 @@ revoke execute on function public.sync_blockout_to_calendar_reservation() from p
 revoke execute on function public.sync_blockout_to_calendar_reservation() from anon;
 revoke execute on function public.sync_blockout_to_calendar_reservation() from authenticated;
 
--- The 0220 body, except for the lock order: a cancel that held only the visit row deadlocked with a closure save.
+-- The 0220 body, except for the locks: a cancel that held only the visit row deadlocked with a closure save.
 create or replace function public.cancel_appointment_core(
   p_actor_kind     text,
   p_appointment_id uuid,
@@ -771,6 +806,15 @@ begin
     v_role := 'receptionist';
   else
     return 'not_authorized';
+  end if;
+
+  -- A started visit is answered before any lock: marking it complete or no-show holds the visit row and then needs the studio row.
+  if exists (
+    select 1 from public.appointments a
+     where a.id = p_appointment_id and a.studio_id = p_studio_id
+       and a.status = 'confirmed' and a.starts_at <= now()
+  ) then
+    return 'not_cancelable';
   end if;
 
   -- Studio row, capacity lock, visit row: the order every other visit command uses.
