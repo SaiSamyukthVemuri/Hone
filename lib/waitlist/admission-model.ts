@@ -15,7 +15,7 @@ export const STATUS_LABEL: Record<WaitlistEntryStatus, string> = {
   claimed: "Ready to invite",
   invited: "Invited",
   converted: "Booked",
-  expired: "Expired",
+  expired: "No response",
   released: "Released",
   removed: "Removed",
 };
@@ -102,7 +102,7 @@ export function actionAvailability(
   status: WaitlistEntryStatus,
   context: AdmissionContext = {},
 ): ActionAvailability {
-  const label = STATUS_LABEL[status].toLowerCase();
+  const label = status === "expired" ? "expired" : STATUS_LABEL[status].toLowerCase();
 
   if (status === "converted") {
     return {
@@ -235,7 +235,7 @@ export function statusMeaning(
       return "The invitation has been used, but no booking has been recorded yet.";
     }
     if (context.invitationElapsed) {
-      return "The invitation ran out and has not been recorded as expired yet. Record it, then return them to the waitlist to offer new times; they keep their place.";
+      return "No response. The invitation ran out and has not been recorded as expired yet. Record it, then return them to the waitlist to offer new times; they keep their place.";
     }
     return "Their invitation is active and has not been used yet.";
   }

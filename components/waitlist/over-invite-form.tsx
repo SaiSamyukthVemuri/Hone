@@ -61,7 +61,7 @@ export function OverInviteForm({
           <p>
             {done.quantity} confirmed · {done.sent} sent so far · {done.pending} waiting to send
           </p>
-          {done.pending > 0 ? <p>The rest are sent in the background. You can leave this page; reopening it shows where the batch is.</p> : null}
+          {done.pending > 0 ? <p>The rest have not been sent. Your confirmed batches show where each batch is.</p> : null}
         </section>
       ) : null}
     </div>

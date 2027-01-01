@@ -1,7 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
+import { Button } from "@/components/ui/button";
 import { RETRY_CLICK_MAX, ageLabel, type BatchProgress } from "@/lib/waitlist/over-invite-progress";
 import type { OverInviteResult } from "@/lib/waitlist/over-invite-result";
 
@@ -11,6 +13,16 @@ function SubmitOnce({ children }: { children: string }) {
     <button type="submit" disabled={pending} className="min-h-11 self-start rounded-md border px-3">
       {pending ? "Working…" : children}
     </button>
+  );
+}
+
+function RefreshStatus() {
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  return (
+    <Button pending={refreshing} busyLabel="Checking…" className="self-start" onClick={() => startRefresh(() => router.refresh())}>
+      Refresh status
+    </Button>
   );
 }
 
@@ -63,7 +75,9 @@ export function OverInviteBatches({
           </li>
         ))}
       </ul>
-      <p>Waiting invitations are sent in the background; you do not need to keep this page open. An outcome we do not know is never resent automatically.</p>
+      <RefreshStatus />
+      {batches.some((b) => b.progress.waiting > 0) ? <p>Waiting invitations have not been sent. Refresh status checks again and sends nothing.</p> : null}
+      <p>An outcome we do not know is never resent automatically.</p>
       {refused > 0 ? (
         <form action={formAction as unknown as (formData: FormData) => void} className="flex flex-col gap-2">
           <label className="flex min-h-11 items-start gap-2">
