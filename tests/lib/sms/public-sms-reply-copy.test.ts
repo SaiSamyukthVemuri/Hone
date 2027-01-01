@@ -31,7 +31,8 @@ import {
   SMS_OPT_OUT_KEYWORDS,
   SMS_START_KEYWORDS,
 } from "@/lib/sms/keywords";
-import { isFreeTextOptOut, isHelpKeyword, isOptOutKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
+import { isFreeTextOptOut } from "@/lib/sms/plain-stop";
+import { isHelpKeyword, isOptOutKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const flat = (p: string) =>
   read(p)
@@ -72,7 +73,7 @@ describe("the listed words are exactly the words the inbound route acts on", () 
   });
   it("the printed matching rules hold: an extra word is not a keyword, a trailing mark or capital letters are", () => {
     expect(isOptOutKeyword("STOP NOW")).toBe(false);
-    expect(isStopKeyword("STOP NOW")).toBe(false);
+    expect(PUBLIC_SMS_OPT_OUT_LINES[0]).toContain("Send just that word;");
     expect(isOptOutKeyword("stop!")).toBe(true);
     expect(isFreeTextOptOut("Stop texting me, thanks")).toBe(true);
     expect(isFreeTextOptOut("stop by the front desk")).toBe(false);
@@ -86,15 +87,21 @@ describe("where a plain request's first clause ends: the printed list is the spl
       expect(isFreeTextOptOut(`stop texting me${b.char} thanks for everything`), b.name).toBe(true);
     }
   });
-  it("a dash or a colon does not end the clause, and no page says it does", () => {
-    for (const sep of [" - ", " \u2013 ", ": "]) {
-      expect(isFreeTextOptOut(`stop texting me${sep}thanks`), JSON.stringify(sep)).toBe(false);
+  it("the page does not present its list as the only requests that count, and says an opt-out word is surest", () => {
+    for (const unlisted of ["stop texting me - thanks", "please stop texting me", "STOP NOW", "remove me from your list"]) {
+      expect(FREE_TEXT_STOP_PHRASES).not.toContain(unlisted.toLowerCase());
+      expect(isStopKeyword(unlisted), unlisted).toBe(true);
     }
-    expect(isStopKeyword("stop texting me - thanks")).toBe(false);
+    expect(isStopKeyword("no thanks, not for me")).toBe(false);
+    expect(PUBLIC_SMS_OPT_OUT_LINES[1]).toBe(
+      "A plain request to stop texts also counts as an opt-out when Hone recognizes it. Hone does not recognize every wording, so an opt-out word is the surest way.",
+    );
+    expect(PUBLIC_SMS_OPT_OUT_LINES[2]).toMatch(/^These plain requests always count when they are the whole message, or the part before its first /);
+  });
+  it("no page says that a dash or a colon ends the clause", () => {
     const printed = PUBLIC_SMS_OPT_OUT_LINES.join(" ");
     expect(printed).not.toMatch(/punctuation mark or line break/);
     expect(printed).not.toMatch(/\b(dash|hyphen|colon)\b/);
-    expect(read("lib/sms/twilio.ts")).toContain("body.split(FREE_TEXT_CLAUSE_SPLIT, 1)");
   });
 });
 describe("the printed replies are the replies the route sends", () => {

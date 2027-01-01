@@ -16,7 +16,8 @@ import {
 } from "@/lib/sms/consent-ledger";
 import { isPhoneSuppressedPhoneWide, selectHoneSuppressionTargets, type SuppressionCandidate } from "@/lib/sms/suppression";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
-import { FREE_TEXT_STOP_PHRASES, isFreeTextOptOut, isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
+import { FREE_TEXT_STOP_PHRASES } from "@/lib/sms/keywords";
+import { isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 import type { SmsType } from "@/lib/types/database";
 import { MATRIX, PR5_SEAMS, type MatrixRow } from "./matrix";
 vi.mock("@/lib/sms/suppression-candidates", () => ({
@@ -93,9 +94,7 @@ describe("parse", () => {
       "please stop by at 3",
       "remove me from the 2pm slot",
     ]) expect(isStopKeyword(body), body).toBe(false);
-    expect(isStopKeyword("remove me from your list")).toBe(false);
-    expect(isFreeTextOptOut("STOP")).toBe(false);
-    expect(isFreeTextOptOut(null)).toBe(false);
+    expect(isStopKeyword("remove me from your list")).toBe(true);
   });
   row("P2", "START, UNSTOP and YES are neither STOP nor HELP", () => {
     for (const body of ["START", "start", " UnStop ", "YES", "yes"]) {

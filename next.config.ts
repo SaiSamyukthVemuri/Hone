@@ -2,6 +2,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders, senderVerificationHeaders } from "./lib/security/headers";
 import { botCheckSiteKey } from "./lib/auth/bot-check";
+import { deploySite } from "./lib/deploy-site";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
 import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
@@ -49,12 +50,11 @@ const GLOBAL_SECURITY_HEADERS = buildGlobalSecurityHeaders({
 
 const TOKEN_ROUTE_PRIVACY_HEADERS = buildTokenRoutePrivacyHeaders();
 
-// Constraint: Both sites deploy to Vercel's production target. Only the fixed label goes into browser code.
+// Constraint: Only the fixed label goes into browser code.
 function sentryEnvironment() {
   if (process.env.VERCEL_ENV !== "production") return "";
-  if (process.env.VERCEL_PROJECT_ID === "prj_9hobrfstLFazRbAr1sGHsfiJLlZl") return "kappa";
-  if (process.env.VERCEL_PROJECT_ID === "prj_pJUjs6ImP01FBPqrZyiJRpbpJ2mk") return "vercel-production";
-  return "";
+  const site = deploySite();
+  return site === "live" ? "vercel-production" : site ?? "";
 }
 
 const nextConfig: NextConfig = {

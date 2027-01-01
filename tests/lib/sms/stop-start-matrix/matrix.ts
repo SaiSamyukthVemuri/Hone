@@ -46,7 +46,7 @@ export const MATRIX: readonly MatrixRow[] = [
     expect: [
       "every listed phrase parses as stop, in any case, with or without the apostrophe, with trailing punctuation, and as a first clause ('Stop texting me, thanks')",
       "ambiguous text does NOT: 'stop by the front desk', 'can you stop the 2pm appointment', \"don't stop texting me\", 'I will stop in at 3', 'text me later', 'please stop by at 3', 'remove me from the 2pm slot'",
-      "KNOWN LIMIT (pinned as current): 'remove me from your list' is not a STOP",
+      "a clear request outside the list counts too: 'remove me from your list' (the full tables: tests/app/api/twilio-inbound-plain-stop.test.ts)",
       "a free-text opt-out is never also a START or a HELP",
     ],
     status: "executable",

@@ -194,9 +194,11 @@ export const PUBLIC_SMS_STOP_MORE =
   `${SMS_TERMS_PATH}.`;
 
 export const PUBLIC_SMS_OPT_OUT_LINES: ReadonlyArray<string> = [
-  `Reply ${PUBLIC_SMS_OPT_OUT_WORDS} to opt out. The message must be just that word; capital letters and punctuation at the end do ` +
+  `Reply ${PUBLIC_SMS_OPT_OUT_WORDS} to opt out. Send just that word; capital letters and punctuation at the end do ` +
     "not matter.",
-  `These plain requests also count as an opt-out when they are the whole message, or the part before its first ` +
+  "A plain request to stop texts also counts as an opt-out when Hone recognizes it. Hone does not recognize every wording, so an opt-out " +
+    "word is the surest way.",
+  `These plain requests always count when they are the whole message, or the part before its first ` +
     `${PUBLIC_SMS_CLAUSE_BREAKS}: ${PUBLIC_SMS_PLAIN_OPT_OUTS}. Capital letters, punctuation and apostrophes do not matter.`,
   PUBLIC_SMS_STOP_SCOPE,
 ];
