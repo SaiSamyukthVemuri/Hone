@@ -42,6 +42,7 @@ export const PERF_SPAN_IDS = [
   "dashboard.clients-attention",
   "dashboard.followups",
   "dashboard.supplies",
+  "dashboard.disinfectants",
   "dashboard.getting-started",
   "dashboard.payment-states",
   "dashboard.before-today",

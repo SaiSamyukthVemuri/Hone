@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -9,6 +9,17 @@ const code = (rel: string) =>
 
 const ACTIONS = "app/(app)/settings/services/actions.ts";
 const COLORS = "lib/calendar/service-colors.ts";
+
+vi.mock("server-only", () => { throw new Error("Server code reached the service editor"); });
+vi.mock("next/headers", () => { throw new Error("Request data belongs on the server"); });
+vi.mock("@/lib/postcare/visit-aftercare", () => { throw new Error("Aftercare reads belong on the server"); });
+vi.mock("@/app/(app)/settings/services/actions", () => { throw new Error("The form supplies the action"); });
+
+it("keeps the repeated fields in a client component without loading server code", async () => {
+  expect(code("app/(app)/settings/services/ServiceFields.tsx")).toMatch(/^\s*["']use client["']/);
+  const { ServiceFields } = await import("@/app/(app)/settings/services/ServiceFields");
+  expect(ServiceFields).toBeTypeOf("function");
+});
 
 describe("service calendar color — settings server contract", () => {
   const src = code(ACTIONS);

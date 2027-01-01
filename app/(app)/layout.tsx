@@ -35,7 +35,7 @@ import {
 } from "@/lib/supabase/queries";
 import { isAdmin } from "@/lib/admin";
 import { todayInTz } from "@/lib/booking/tz";
-import { loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
+import { loadDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { AppFooter } from "@/app/_components/AppFooter";
 import { SkipLink } from "@/app/_components/marketing/SkipLink";
 import { timed } from "@/lib/observability/perf-timing";
@@ -212,7 +212,7 @@ async function loadOverdueDisinfectantCount(
 ): Promise<number> {
   try {
     const supabase = await createClient();
-    const alerts = await loadOverdueDisinfectantAlerts(
+    const alerts = await loadDisinfectantNotices(
       supabase,
       studioId,
       todayInTz(timezone),

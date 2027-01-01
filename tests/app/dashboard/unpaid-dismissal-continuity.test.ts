@@ -55,6 +55,7 @@ function dashboardProps(intakes: IntakeAwaitingReview[] = []): Parameters<typeof
     upcomingVisitClients: Promise.resolve(new Set<string>()),
     followUpAssistant: Promise.resolve({ items: [], hasItems: false, totalFound: 0 }),
     expiringSupplies: Promise.resolve([]),
+    disinfectantNotices: Promise.resolve({ status: "ok" as const, alerts: [] }),
   };
 }
 
