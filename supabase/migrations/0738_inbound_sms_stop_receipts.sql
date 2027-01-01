@@ -126,6 +126,7 @@ grant execute on function public.record_sms_keyword(text, text, text, text, json
 
 -- 0737 copies only STOPs already in the ledger. A hold names no phone, so a STOP held during a studio's move is copied here, once the
 -- ledger learns its phone. The margin covers a hold written while the approval waited to read the ledger.
+-- held_at is when the STOP was taken. Recovery writes the hold of an older application's STOP later, so created_at alone can be too late.
 -- The ledger insert and 0737's copy exclude each other, so one of the two always sees the STOP and the move.
 create function public.carry_held_sms_stop() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
@@ -134,7 +135,7 @@ begin
   select distinct c.sender_e164, new.phone_e164, new.phone_hash, new.hash_key_id, 'stop', 'carried_from_shared', null::text, new.occurred_at
     from public.sms_shared_stop_carries c
    where c.sender_e164 <> new.sender_e164
-     and c.created_at > (select min(h.created_at) from public.sms_stop_holds h where h.message_sid = new.message_sid) - interval '5 minutes'
+     and c.created_at > (select min(least(h.held_at, h.created_at)) from public.sms_stop_holds h where h.message_sid = new.message_sid) - interval '5 minutes'
      and exists (select 1 from public.sms_platform_numbers n where n.phone_e164 = new.sender_e164);
   return null;
 end;

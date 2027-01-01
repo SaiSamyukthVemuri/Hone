@@ -553,6 +553,34 @@ describe("0738 · the signed STOP transaction", () => {
       expect(await blocks(q, id, from, own)).toMatchObject({ ok: false, reason: "stopped" });
     }));
 
+  // The older application stamps the client and writes no hold. Recovery writes the hold afterwards, with the time of the stamp.
+  it.each([
+    ["before", "1 hour", true],
+    ["long after", "3 hours", false],
+  ] as const)("recovers a STOP the older application took %s the studio's own number was approved", (_order, approvedAgo, copied) =>
+    inRolledBackTx(async (q) => {
+      const from = phone();
+      const s = await shared(q);
+      const id = await client(q, from);
+      await agree(q, id, from);
+      const message = sid();
+      const at = (await q(`update public.clients set sms_opted_out_at=clock_timestamp() - interval '2 hours', sms_opt_out_source='twilio_stop'
+        where id=$1 returning sms_opted_out_at::text as at`, [id])).rows[0]!.at;
+      const own = await approveOwnNumber(q, first);
+      await q("set local session_replication_role = replica");
+      await q("update public.sms_shared_stop_carries set created_at = now() - $2::interval where sender_e164=$1", [own, approvedAgo]);
+      await q("set local session_replication_role = origin");
+      expect((await q("select public.record_sms_stop_holds($1,$2,$3::uuid[],'{}'::uuid[]) as held", [message, at, [id]])).rows[0]!.held).toBe(1);
+      const order = (await q(`select h.held_at < c.created_at as stop_first, c.created_at < h.created_at - interval '5 minutes' as hold_last
+        from public.sms_stop_holds h, public.sms_shared_stop_carries c where h.message_sid=$1 and c.sender_e164=$2`, [message, own])).rows[0]!;
+      expect(order).toEqual({ stop_first: copied, hold_last: true });
+      expect((await q("select public.record_sms_keyword($1,$2,'stop',$3,$4::jsonb,$5,$6::text[]) as r", [s.sender, from, message, ...ring(from)])).rows[0]!.r).toBe("recorded");
+      const copies = (await q("select source from public.sms_keyword_events where sender_e164=$1 and kind='stop'", [own])).rows;
+      expect(copies).toEqual(copied ? [{ source: "carried_from_shared" }] : []);
+      expect((await signed(q, s, from, "start")).result).toBe("restored");
+      if (copied) expect(await blocks(q, id, from, own)).toMatchObject({ ok: false, reason: "stopped" });
+    }));
+
   it("a STOP that was never held stays on the shared number it was sent to", () => inRolledBackTx(async (q) => {
     const from = phone();
     const s = await shared(q);
