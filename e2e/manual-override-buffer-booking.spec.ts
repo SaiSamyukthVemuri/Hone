@@ -11,7 +11,7 @@ import {
   getAppointmentInterval,
   type E2eSeed,
 } from "./helpers/seed";
-import { loginByMagicLink } from "./helpers/flows";
+import { keepBothSameDay, loginByMagicLink } from "./helpers/flows";
 test.describe.configure({ mode: "serial" });
 const NEIGHBOUR = "15:00";
 const PROXIMATE = "14:30";
@@ -50,6 +50,7 @@ async function submitOverrideBooking(page: Page, clientId: string, localHHMM: st
     .getByRole("checkbox", { name: /I confirm I want to book this out-of-hours time/i })
     .check();
   await page.getByRole("button", { name: /^Book out-of-hours$/ }).click();
+  await keepBothSameDay(page);
 }
 test("owner override books a buffer-proximate time the suggested slots hide; actual overlap still rejected (desktop)", async ({
   page,

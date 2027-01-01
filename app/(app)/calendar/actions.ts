@@ -42,15 +42,17 @@ import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
-import { localDateString } from "@/lib/booking/tz";
+import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
 import { typedStudioInstant } from "@/lib/booking/typed-time";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 export type BookResult =
   | { ok: true; appointmentId: string; clientEmail?: ClientEmailProblem }
-  | { ok: false; error: string; code?: "slot_taken" };
+  | { ok: false; error: string; code?: "slot_taken" }
+  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 type BookingRpcRow = {
   result: string;
@@ -262,6 +264,20 @@ export async function bookAppointmentForClientAction(
   if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
     return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
   }
+
+  const sameDay = await checkSameDay(supabase, {
+    studioId: studio.id,
+    clientId,
+    timezone: studio.timezone,
+    timeFormat: resolveTimeFormat(studio),
+    proposedStart: start,
+    durationMinutes: effectiveDurationMinutes,
+    ack: sameDayAckFrom(formData),
+  });
+  if (sameDay.kind === "warn") {
+    return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+  }
+
   const appointmentToken = generateAppointmentToken();
   const admin = createAdminClient();
   const { data: rpcRows, error: rpcErr } = await admin.rpc(
