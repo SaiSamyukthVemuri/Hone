@@ -1,5 +1,5 @@
 import { todayInTz } from "@/lib/booking/tz";
-import { checkOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
+import { checkDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
 import { UNREAD_MAX, type BellFeed } from "@/lib/notifications/recent";
 import { privateJson as json, requestViewer } from "@/lib/notifications/request-viewer";
@@ -11,7 +11,7 @@ export async function GET() {
   if (refused) return refused;
   const { studio, practitioner } = identity;
   try {
-    const [{ data, error }, overdue] = await Promise.all([
+    const [{ data, error }, disinfectants] = await Promise.all([
       scopeNotificationsToViewer(
         supabase
           .from("practitioner_notifications")
@@ -24,12 +24,12 @@ export async function GET() {
         practitioner.role === "owner",
         practitioner.id,
       ),
-      checkOverdueDisinfectantAlerts(supabase, studio.id, todayInTz(studio.timezone)),
+      checkDisinfectantNotices(supabase, studio.id, todayInTz(studio.timezone)),
     ]);
     if (error) return json(500, { error: "unavailable" });
     const feed: BellFeed = {
       items: (data ?? []) as BellFeed["items"],
-      alerts: overdue.status === "ok" ? overdue.alerts.map((a) => ({ id: a.id, text: `${a.contextLabel}: ${a.daysOverdueText}`, href: a.href })) : null,
+      alerts: disinfectants.status === "ok" ? disinfectants.alerts.map((a) => ({ id: a.id, text: `${a.contextLabel}: ${a.title}`, href: a.href })) : null,
     };
     return json(200, feed);
   } catch {

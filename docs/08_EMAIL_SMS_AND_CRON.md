@@ -419,7 +419,24 @@ Never record a credential, token, or the `CRON_SECRET` in this table.
 
 *(Point-in-time note; supervised live session payments are now live for approved studios — see [docs/production/current-state.md](./production/current-state.md). Unrelated to this change.)*
 
-### Disinfectant discard reminders — read-time only (PR #280)
+### Disinfectant replacement reminders: in the app only
+
+A batch with a "Discard / replace by" date raises **one** notice until it is discarded. The wording follows the studio's own calendar day (HON-304):
+
+| Day | Notice |
+| --- | --- |
+| The day before | "Disinfectant replacement due tomorrow." |
+| The due date | "Disinfectant replacement due today." |
+| Later | "Disinfectant replacement overdue by X days." |
+
+- It shows in the notification bell, on `/notifications` and in the Dashboard's Needs attention, and links to the batch's own record.
+- It is computed when a page loads (`lib/notifications/disinfectant-alerts.ts`). There is no stored row, no cron, **no email and no SMS**.
+- It cannot be marked read. Recording "Actual date discarded" clears it everywhere; the record and its history stay.
+- Dismissing it on the Dashboard hides that stage only. The next stage shows again.
+
+The paragraph below describes the record-page badge as first shipped. Its "no bell notification" no longer holds.
+
+#### The record-page badge (PR #280)
 
 The disinfectant "discard / replace by" date (`record_keeping_disinfectants.discard_due_date`, migration 0096) drives a **read-time** due/overdue/due-soon badge on the Record Keeping page, computed in the studio timezone when the page renders. **There is NO cron, bell notification, email, or SMS for it** — a proactive reminder was deliberately deferred (Option A). If/when a proactive reminder is built, the intended design reuses the existing `practitioner_notifications` table + a new daily `/api/cron/disinfectant-reminders` route (same `CRON_SECRET` auth + heartbeat pattern) inserting one notification per due batch, made idempotent by a `reminder_sent_at` marker column. Until then, disinfectant reminders are visible when a practitioner opens Record Keeping **and (PR #295) on the inspector print view** (`/records/print?section=disinfectants`): each batch prints a **"Replace by"** date (or "Not set") plus a **"Replace status"** line for overdue/due-today/due-soon batches, computed with the same studio-timezone `todayInTz` + `disinfectantDueStatus`/`disinfectantStatusLabel` helpers, so a printed inspection log matches the screen. Still read-time / display-only — no cron, notification, schema, or migration was added.
 

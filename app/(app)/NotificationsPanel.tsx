@@ -129,7 +129,7 @@ export function NotificationsPanel({ live, onOpenHere }: { live: NotificationsLi
               {alertsLeft > 0 ? (
                 <li>
                   <PendingLink href="/notifications" pendingLabel="Opening Notifications…" className={ALERT_ROW}>
-                    {`${alertsLeft} ${alertsShown.length > 0 ? "more " : ""}disinfectant ${alertsLeft === 1 ? "date is" : "dates are"} overdue`}
+                    {`${alertsLeft} ${alertsShown.length > 0 ? "more " : ""}disinfectant ${alertsLeft === 1 ? "date needs" : "dates need"} attention`}
                   </PendingLink>
                 </li>
               ) : null}

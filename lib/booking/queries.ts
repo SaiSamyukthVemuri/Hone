@@ -16,21 +16,41 @@ import type {
 } from "@/lib/types/database";
 import { dbErrorCode, dbFailureCode } from "@/lib/logging/error-class";
 
-export async function getActiveServices(
+const activeServiceFields = {
+  calendar: ["id", "name", "modality", "sort_order", "default_duration_minutes", "price_cents"],
+  readiness: ["active", "name", "modality", "default_duration_minutes"],
+} as const satisfies Record<string, readonly (keyof Service)[]>;
+
+type ServiceProjection = keyof typeof activeServiceFields;
+type ProjectedService<K extends ServiceProjection> = K extends ServiceProjection
+  ? Pick<Service, (typeof activeServiceFields)[K][number]>
+  : never;
+export type ReadinessService = ProjectedService<"readiness">;
+type ServiceRead = ProfileReadOptions | ServiceProjection;
+
+function activeServiceSelect(read: ServiceRead) {
+  return typeof read === "string" ? activeServiceFields[read].join(", ") : serviceSelect(read);
+}
+
+export function getActiveServices<K extends ServiceProjection>(
   studioId: string,
-  o: ProfileReadOptions = {},
-): Promise<Service[]> {
+  projection: K,
+): Promise<ProjectedService<K>[]>;
+export function getActiveServices(studioId: string, options?: ProfileReadOptions): Promise<Service[]>;
+export async function getActiveServices(studioId: string, read: ServiceRead = {}) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("services")
-    .select(serviceSelect(o))
+    .select<string, Service | ProjectedService<ServiceProjection>>(activeServiceSelect(read))
     .eq("studio_id", studioId)
     .eq("active", true)
     .order("sort_order", { ascending: true })
     .order("name");
   if (error) throw new Error(`Failed to load services: ${dbErrorCode(error)}`);
-  const rows = (data ?? []) as unknown as Service[];
-  return o.includePrices === false ? rows.map((r) => ({ ...r, price_cents: null })) : rows;
+  const rows = data ?? [];
+  return typeof read !== "string" && read.includePrices === false
+    ? rows.map((r) => ({ ...r, price_cents: null }))
+    : rows;
 }
 
 export async function servicesHaveCalendarColor(studioId: string): Promise<boolean> {

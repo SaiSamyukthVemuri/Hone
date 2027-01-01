@@ -9,6 +9,7 @@ import {
   getPractitionersForStudio,
 } from "@/lib/supabase/queries";
 import { todayInTz } from "@/lib/booking/tz";
+import { disinfectantBatchReference } from "@/lib/record-keeping/disinfectant-batch-line";
 import {
   disinfectantDueStatus,
   disinfectantStatusLabel,
@@ -21,6 +22,7 @@ import {
   getClientProcedureRecords,
   getDisinfectantRecordForNotice,
   getDisinfectantRecords,
+  getOpenDisinfectantBatches,
   getExposureIncidentRecords,
   getProcedureAuditEvents,
   getSterileItemRecords,
@@ -59,6 +61,7 @@ import {
 } from "./record-forms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
+import { safeLog } from "@/lib/logging/safe-log";
 import { recoverRecordsRead } from "@/lib/record-keeping/section-recovery";
 import {
   disinfectantRecordAnchor,
@@ -606,7 +609,12 @@ async function DisinfectantsSection({
 }) {
   const domain = startPerfSpan("records.domain");
   const staffRead = getPractitionersForStudio(studioId);
-  const batchesRead = adding ? Promise.resolve([]) : getDisinfectantRecords(studioId);
+  const batchesRead = adding
+    ? getOpenDisinfectantBatches(studioId).catch(() => {
+        safeLog.warn(JSON.stringify({ event: "open_disinfectant_batches_read_failed", studio_id: studioId }));
+        return null;
+      })
+    : getDisinfectantRecords(studioId);
   // Constraint: handle early batch rejections without masking a staff failure.
   batchesRead.catch(() => undefined);
   const staff = (await staffRead).map((p) => ({
@@ -614,15 +622,26 @@ async function DisinfectantsSection({
     name: p.display_name?.trim() || p.email,
   }));
   if (adding) {
+    const open = await batchesRead;
+    const openBatches = (open ?? [])
+      .filter((r) => r.date_discarded == null)
+      .map((r) => ({
+        id: r.id,
+        disinfectant_name: r.disinfectant_name,
+        concentration: r.concentration,
+        date_prepared: r.date_prepared,
+        date_discarded: r.date_discarded,
+        reference: disinfectantBatchReference(r, timezone),
+      }));
     domain.end();
     return (
       <section className="rounded-xl border border-line p-4 sm:p-6">
         <p className="mb-5 text-sm text-fg-muted">Record the preparation and replacement dates. Add the actual discard date when the batch is discarded.</p>
-        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} />
+        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} openBatches={openBatches} openBatchesUnavailable={open === null} />
       </section>
     );
   }
-  const newest = await batchesRead;
+  const newest = (await batchesRead) ?? [];
   const records =
     focusRecordId && !newest.some((r) => r.id === focusRecordId)
       ? placeFocusedRecord(
@@ -651,7 +670,7 @@ async function DisinfectantsSection({
       {nextDue && activeFilter !== "discarded" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           <div>
-            <h3 className="font-semibold">{disinfectantDueStatus(nextDue, today) === "due_soon" ? "Upcoming batch replacement" : "Batch needs replacement"}</h3>
+            <h3 className="font-semibold">{dateOnly(nextDue.discard_due_date)! > today ? "Upcoming batch replacement" : "Batch needs replacement"}</h3>
             <p className="mt-1 text-sm">{nextDue.disinfectant_name} · Replace by {dateOnly(nextDue.discard_due_date)}</p>
           </div>
           <PendingLink href={`/records?section=disinfectants&record=${encodeURIComponent(nextDue.id)}#${disinfectantRecordAnchor(nextDue.id)}`} className={cx("inline-flex min-h-11 items-center text-sm font-semibold underline decoration-1 underline-offset-4 hover:decoration-2", TEXT_LINK_FEEDBACK)}>Review batch</PendingLink>
@@ -1114,7 +1133,7 @@ function LotTraceabilityPanel({
                   <li key={u.blockId} className="grid grid-cols-2 items-start gap-3 p-4 lg:grid-cols-[1fr_.85fr_1.5fr_1fr_.7fr] lg:items-center">
                     <span>
                       {u.clientId ? (
-                        <Link href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName === null ? "Client" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</Link>
+                        <Link prefetch={false} href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName === null ? "Client" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</Link>
                       ) : (
                         <strong>{u.clientName === null ? "Client not recorded" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</strong>
                       )}
@@ -1128,7 +1147,7 @@ function LotTraceabilityPanel({
                     </span>
                     <span className="text-xs">{u.aftercareExplainedAt ? "Aftercare marked" : "Aftercare not marked"}</span>
                     {u.clientId && (
-                      <Link href={`/clients/${u.clientId}/sessions/${u.sessionId}`} className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Open session</Link>
+                      <Link prefetch={false} href={`/clients/${u.clientId}/sessions/${u.sessionId}`} className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Open session</Link>
                     )}
                   </li>
                 ))}

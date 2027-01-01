@@ -103,7 +103,7 @@ import {
   type TodayIntake,
   type TodayWorkflowInput,
 } from "@/lib/dashboard/today-workflow";
-import { memorySourceLabels } from "@/lib/dashboard/memory-source-labels";
+import { createMemorySourceLabels } from "@/lib/dashboard/memory-source-labels";
 import {
   selectCurrentIntakeByClient,
   type TodayIntakeRow,
@@ -134,6 +134,7 @@ import {
 import { immediateVisitPlans } from "@/lib/dashboard/immediate-visit-plans";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getExpiringSterileItems } from "@/lib/record-keeping/queries";
+import { checkDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { getGettingStartedSignals } from "@/lib/onboarding/getting-started";
 import { buildOnboardingModel } from "@/lib/onboarding/steps";
 import { getOnboardingSignals } from "@/lib/onboarding/signals";
@@ -280,12 +281,15 @@ export default async function DashboardPage({
   const expiringSuppliesPromise = settleLater(
     timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
   );
-  const gettingStartedSignalsPromise = settleLater(
-    timed("dashboard.getting-started", () => getGettingStartedSignals(
-      { id: studio.id, name: studio.name, slug: studio.slug },
-      practitioner.display_name?.trim() || practitioner.email,
-      { viewerIsOwner: isOwner },
-    )),
+  const gettingStartedSignalsPromise = isOwner && !onboardingV2On
+    ? settleLater(timed("dashboard.getting-started", () => getGettingStartedSignals(
+        { id: studio.id, name: studio.name, slug: studio.slug },
+        practitioner.display_name?.trim() || practitioner.email,
+        { viewerIsOwner: isOwner },
+      )))
+    : null;
+  const disinfectantNoticesPromise = settleLater(
+    timed("dashboard.disinfectants", () => checkDisinfectantNotices(supabase, studio.id, todayLocal)),
   );
 
   const unpaidHrefs = (() => {
@@ -308,6 +312,7 @@ export default async function DashboardPage({
     upcomingVisitClients: upcomingVisitClientsPromise,
     followUpAssistant: followUpAssistantPromise,
     expiringSupplies: expiringSuppliesPromise,
+    disinfectantNotices: disinfectantNoticesPromise,
     isOwner,
     todayLocal,
     practitionerId: practitionerFilterForScope(rosterScope, practitioner.id),
@@ -510,12 +515,13 @@ export default async function DashboardPage({
     );
   }
 
-  const nowIsoForLabels = renderNow.toISOString();
+  const sourceLabels = createMemorySourceLabels(renderNow.toISOString(), studio.timezone);
   const todayWorkflowInputs: TodayWorkflowInput[] = (
     viewingToday ? visibleAppointments : []
   ).map(
     (appt) => {
       const preview = beforeTodayPreviews.get(appt.id) ?? null;
+      const labels = sourceLabels(preview?.sources);
       const linked = sessionByAppointment.get(appt.id) ?? null;
       const charting: TodayCharting = todayChartingState(linked, appt.status);
       const intakeStatus = intakeByClient.get(appt.client_id) ?? null;
@@ -533,10 +539,8 @@ export default async function DashboardPage({
         cautionNote: preview?.cautionNote ?? null,
         cautionNotes: preview?.cautionNotes ?? [],
         setupLine: preview?.setupLine ?? null,
-        ...(() => {
-          const l = memorySourceLabels(preview?.sources, nowIsoForLabels, studio.timezone);
-          return { notesSourceLabel: l.notes, setupSourceLabel: l.setup };
-        })(),
+        notesSourceLabel: labels.notes,
+        setupSourceLabel: labels.setup,
         reminders: preview?.reminders ?? [],
         intake,
         charting,
@@ -802,7 +806,6 @@ export default async function DashboardPage({
             staffManaged={staffManagedPromise}
             bookingReadiness={bookingReadinessPromise}
             gettingStartedSignals={gettingStartedSignalsPromise}
-            onboardingV2On={onboardingV2On}
           />
         </Suspense>
       )}
@@ -860,7 +863,7 @@ async function loadIntakeStatusByClient(
 }
 
 async function countActiveServices(studioId: string): Promise<number> {
-  const services = await getActiveServices(studioId);
+  const services = await getActiveServices(studioId, "readiness");
   return services.length;
 }
 

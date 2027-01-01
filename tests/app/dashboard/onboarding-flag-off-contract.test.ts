@@ -42,8 +42,9 @@ describe("dashboard onboarding-v2 — default-OFF gating", () => {
     expect(CODE).toContain("const onboarding = await onboardingPromise;");
   });
 
-  it("gates the legacy getting-started card behind !onboardingV2On", () => {
-    expect(CODE).toMatch(/const stepsLeft = !onboardingV2On && signals\.nextStepSignalsAvailable && !isGettingStartedComplete\(steps\);/);
+  it("starts the legacy checklist only for owners with onboarding V2 off", () => {
+    expect(CODE).toMatch(/const gettingStartedSignalsPromise = isOwner && !onboardingV2On\s*\? settleLater\(timed\("dashboard\.getting-started", \(\) => getGettingStartedSignals\(/);
+    expect(CODE).toContain("gettingStartedSignals={gettingStartedSignalsPromise}");
     expect(CODE).toMatch(/\{stepsLeft && \(\s*<Link\s+href="\/getting-started"/);
   });
 
