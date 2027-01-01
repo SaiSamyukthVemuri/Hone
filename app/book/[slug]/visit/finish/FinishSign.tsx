@@ -104,6 +104,9 @@ export function FinishSign({
   const [referralSource, setReferralSource] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  // Constraint: a saved intake is not sent again, so its answers can no longer be edited here.
+  const [intakeSaved, setIntakeSaved] = useState(false);
+  const [alreadyBooked, setAlreadyBooked] = useState<string | null>(null);
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
   const deciding = useRef(false);
   const replyLost = useRef(false);
@@ -184,16 +187,23 @@ export function FinishSign({
       if (!r) {
         deciding.current = false;
         replyLost.current = true;
-        setError("We couldn’t confirm your booking. Check your connection and appointments before trying again.");
+        setIntakeSaved(true);
+        setError("We didn't get an answer, so your visit may already be booked. Press the same button again to check. It won't be booked twice.");
         return;
       }
       if (!r.ok) {
         deciding.current = false;
+        if ("alreadyBooked" in r && r.alreadyBooked) return setAlreadyBooked(r.error);
+        if ("intakeSaved" in r && r.intakeSaved !== undefined) setIntakeSaved(r.intakeSaved);
         setError(refusedBookingMessage(r.error, replyLost.current));
         return;
       }
       setBooked(r);
     });
+  }
+
+  if (alreadyBooked) {
+    return <StepCard title="Your visit is booked"><p role="status" className="text-sm">{alreadyBooked}</p></StepCard>;
   }
 
   if (booked) {
@@ -258,10 +268,10 @@ export function FinishSign({
             <p className="text-sm text-fg-muted">{signing ? "Check each item, then sign once to confirm your visit." : "Check each item, then confirm your visit."}</p>
             {needsIntake ? (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-sm">
-                <p>{accuracyFromIntake ? "Your intake answers and acknowledgements are ready." : "Your intake answers are ready."}</p>
-                <button type="button" onClick={editIntake} className="min-h-11 text-sm font-semibold underline underline-offset-4">
+                <p>{intakeSaved ? "Your intake answers may already be sent. To change one, contact the studio." : accuracyFromIntake ? "Your intake answers and acknowledgements are ready." : "Your intake answers are ready."}</p>
+                {intakeSaved ? null : <button type="button" onClick={editIntake} className="min-h-11 text-sm font-semibold underline underline-offset-4">
                   Edit intake answers
-                </button>
+                </button>}
               </div>
             ) : null}
             {accuracyFromIntake ? null : (
