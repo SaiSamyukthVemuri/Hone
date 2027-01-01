@@ -136,6 +136,14 @@ const emails: Array<{ to: string }> = [];
 const failFor = new Set<string>();
 vi.mock("@/lib/email/send-appointment", () => ({ sendCancellationEmail: async (p: { to: string }) => { emails.push({ to: p.to }); return failFor.has(p.to) ? { ok: false, error: "x", retryable: true } : { ok: true }; } }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: unknown) => { alerts.push(a); } }));
+// HON-248: cancelling an appointment tells the client by email only. Every SMS entry point is wrapped so any call is recorded.
+const smsCalls = vi.hoisted(() => [] as string[]);
+const recordSms = vi.hoisted(() => (mod: Record<string, unknown>, prefix: string) =>
+  Object.fromEntries(Object.entries(mod).map(([k, v]) => [k, typeof v === "function"
+    ? (...a: unknown[]) => { smsCalls.push(`${prefix}.${k}`); return (v as (...x: unknown[]) => unknown)(...a); }
+    : v])));
+vi.mock("@/lib/sms/send-appointment", async (orig) => recordSms(await orig(), "send-appointment"));
+vi.mock("@/lib/sms/twilio", async (orig) => recordSms(await orig(), "twilio"));
 
 const { publicCancelAppointmentAction } = await import("@/app/cancel/[token]/actions");
 const { recordPractitionerNotification } = await import("@/lib/notifications/practitioner-notifications");
@@ -162,6 +170,13 @@ beforeEach(() => {
 // HON-13: a client's cancel through the link emails the studio owner. The in-app bell already notifies EVERY
 // active owner; the schema does not guarantee a single owner (the invite form can add a second one).
 describe("owner cancellation email: who receives it", () => {
+  it("HON-248: a client's own cancellation sends no text, only email", async () => {
+    smsCalls.length = 0;
+    const r = await publicCancelAppointmentAction(cancelForm());
+    expect(r).toMatchObject({ ok: true });
+    expect(emails.length).toBeGreaterThan(0);
+    expect(smsCalls).toEqual([]);
+  });
   it("control: one active owner is emailed once", async () => {
     const r = await publicCancelAppointmentAction(cancelForm());
     await flush();
