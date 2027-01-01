@@ -26,7 +26,7 @@ const surfaces = {
     practitionerCapacityEnabled: true, isOwner: true, currentPractitionerId: "owner", currentPractitionerName: "Owner", onClose: vi.fn(),
   })),
   "the client profile": () => createElement(BookAppointment, {
-    clientId: "person", services, defaultDate: "2040-02-05", timezone: "America/Toronto", isOwner: true, practitionerCapacityEnabled: true,
+    clientId: "person", services, defaultDate: "2040-02-05", timezone: "America/Toronto", timeFormat: "24h", isOwner: true, practitionerCapacityEnabled: true,
     currentPractitionerId: "owner", currentPractitionerName: "Owner", initiallyOpen: true,
   }),
 };

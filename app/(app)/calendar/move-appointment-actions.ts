@@ -10,9 +10,11 @@ import {
   filterFutureSlots,
   INTERNAL_SLOT_PACKING,
 } from "@/lib/booking/slots";
-import { utcInstantFromLocal, localTimeString, localDateString, resolveTimeFormat } from "@/lib/booking/tz";
+import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { moveReminderNotice } from "@/lib/calendar/move-reminder-notice";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
@@ -183,11 +185,16 @@ export type MoveAppointmentResult =
       resultKind: MoveResultKind;
       notificationStatus: MoveNotificationStatus;
       message: string;
+      reminderNotice: string | null;
     }
   | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" }
   | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 export type MoveMode = "available_slot" | "custom_time";
+
+function startOfMinute(iso: string): Date {
+  return new Date(Math.floor(Date.parse(iso) / 60_000) * 60_000);
+}
 
 export async function moveAppointmentAction(input: {
   appointmentId: string;
@@ -195,6 +202,7 @@ export async function moveAppointmentAction(input: {
   expectedEndsAt: string;
   localDate: string;
   localTime?: string;
+  occurrence?: string | null;
   slotStartsAt?: string;
   mode: MoveMode;
   outsideAvailabilityConfirmed: boolean;
@@ -202,7 +210,7 @@ export async function moveAppointmentAction(input: {
   sameDayAck?: string | null;
 }): Promise<MoveAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
-  const { expectedStartsAt, expectedEndsAt, localDate, localTime: typedTime, slotStartsAt } = input ?? {};
+  const { expectedStartsAt, expectedEndsAt, localDate, localTime: typedTime, occurrence, slotStartsAt } = input ?? {};
   const mode = input?.mode;
   const requestedTarget =
     typeof input?.targetPractitionerId === "string" && UUID_RE.test(input.targetPractitionerId)
@@ -280,9 +288,12 @@ export async function moveAppointmentAction(input: {
     return { ok: false, error: "We couldn't move the appointment. Please try again." };
   }
 
-  const localTime = slotStartsAt ? localTimeString(new Date(slotStartsAt), studio.timezone) : typedTime!;
-  const newStart = utcInstantFromLocal(localDate, localTime, studio.timezone);
-  if (Number.isNaN(newStart.getTime()) || newStart.getTime() <= Date.now()) {
+  const choice = slotStartsAt
+    ? { ok: true as const, instant: startOfMinute(slotStartsAt) }
+    : appointmentStartFromLocal(localDate, typedTime!, studio.timezone, resolveTimeFormat(studio), occurrence);
+  if (choice && !choice.ok) return { ok: false, error: choice.error };
+  const newStart = choice?.instant;
+  if (!newStart || newStart.getTime() <= Date.now()) {
     return { ok: false, error: "Choose a valid future time." };
   }
 
@@ -300,11 +311,7 @@ export async function moveAppointmentAction(input: {
         ),
       );
       const targetMs = newStart.getTime();
-      const isOffered = offered.some(
-        (s) =>
-          utcInstantFromLocal(localDate, localTimeString(new Date(s.start), studio.timezone), studio.timezone).getTime() ===
-          targetMs,
-      );
+      const isOffered = offered.some((s) => startOfMinute(s.start).getTime() === targetMs);
       if (!isOffered) {
         return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
       }
@@ -414,6 +421,15 @@ export async function moveAppointmentAction(input: {
     appOrigin,
     resultKind,
   });
+  const reminderNotice =
+    resultKind === "reassigned" || !appt.client_id
+      ? null
+      : await moveReminderNotice(admin, {
+          studioId: studio.id,
+          appointmentId,
+          clientId: appt.client_id,
+          newStartsAt: row.new_starts_at,
+        });
 
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
@@ -438,5 +454,6 @@ export async function moveAppointmentAction(input: {
       notificationStatus === "degraded"
         ? `Appointment ${verb}, but the client notification could not be delivered.`
         : `Appointment ${verb}.`,
+    reminderNotice,
   };
 }
