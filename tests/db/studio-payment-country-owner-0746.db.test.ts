@@ -445,6 +445,40 @@ describe("0746 races end in one clean state", () => {
     expect(r).toEqual({ waited: true, result: "prices_unconfirmed" });
   });
 
+  it("a Hone plan payment opening at the same moment refuses the change", async () => {
+    const s = await studio("race-plan");
+    await save(s.userId, s.studioId, null, "CA");
+    await adminQuery(`update auth.users set email_confirmed_at = now() where id = $1`, [s.userId]);
+    await adminQuery(
+      `insert into auth.identities (provider_id, user_id, identity_data, provider)
+       select id::text, id, jsonb_build_object('sub', id, 'email', email, 'email_verified', true), 'email' from auth.users where id = $1`, [s.userId]);
+    const r = await race(async (a) => {
+      const claim = await a.query(`select public.claim_hone_studio_plan($1,$2,'solo',$3,'Owner','CA') as c`, [s.userId, s.studioId, randomUUID()]);
+      expect(claim.rows[0].c).toMatchObject({ state: "open", country: "CA" });
+    }, () => save(s.userId, s.studioId, "CA", "US"));
+    expect(r).toEqual({ waited: true, result: "refused_plan_checkout_open" });
+    expect(await jurisdiction(s.studioId)).toMatchObject({ payment_country: "CA" });
+  });
+
+  it("tax settings being written at the same moment hold the change until they are saved", async () => {
+    const s = await studio("race-tax");
+    await save(s.userId, s.studioId, null, "CA");
+    await collectionOn(s);
+    const r = await race(async (a) => {
+      await a.query(`select pg_advisory_xact_lock(hashtextextended('studio_tax_settings:' || $1::text, 0))`, [s.studioId]);
+    }, () => save(s.userId, s.studioId, "CA", "US"));
+    expect(r).toEqual({ waited: true, result: "refused_tax_collection_on" });
+  });
+
+  it("a Books amount being saved at the same moment refuses the change", async () => {
+    const s = await studio("race-books");
+    await save(s.userId, s.studioId, null, "CA");
+    const r = await race((a) => a.query(
+      `insert into public.practice_budgets (studio_id, category_key, monthly_cents) values ($1,'supplies',2500)`, [s.studioId]),
+    () => save(s.userId, s.studioId, "CA", "US"));
+    expect(r).toEqual({ waited: true, result: "refused_books_history" });
+  });
+
   it("no stored amount changes when the country does", async () => {
     const s = await studio("amounts");
     await pricedService(s);
