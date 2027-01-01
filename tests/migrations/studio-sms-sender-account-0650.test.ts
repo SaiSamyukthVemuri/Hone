@@ -53,6 +53,11 @@ describe("0650 who owns each studio's texting number at Twilio", () => {
     expect(fill).toContain("set account_owner = 'legacy'");
     expect(fill).toMatch(/where s\.phone_number_sid is not null;$/);
   });
+  it("switches 0191's guard off for that one statement only, and refuses to commit without it", () => {
+    expect(flat.match(/(disable|enable) trigger \w+/g)).toEqual(["disable trigger studio_sms_senders_transition_guard", "enable trigger studio_sms_senders_transition_guard"]);
+    expect(flat).toMatch(/disable trigger studio_sms_senders_transition_guard; update public\.studio_sms_senders [^;]+; alter table public\.studio_sms_senders enable trigger/);
+    expect(flat).toContain("tgname = 'studio_sms_senders_transition_guard' and tgenabled = 'O'");
+  });
   it("stores no key", () => {
     expect(flat).not.toMatch(/auth_token|access_token|secret text/);
   });

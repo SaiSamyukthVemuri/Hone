@@ -66,11 +66,14 @@ comment on column public.studio_sms_senders.account_country is
   'HON-93 (0650): the studio''s verified country when the owner was written. It decides which forms the studio needs, never which account is used. Write-once.';
 
 -- Every number held when this file is applied was bought in the one account there was. Released ones too: a late STOP or delivery report
--- can still arrive for them.
+-- can still arrive for them. 0191's guard refuses every change to a released sender, so it is off for this one statement. The table is
+-- locked to everybody else from the alter table above until the commit, and an error puts the guard back with everything else.
+alter table public.studio_sms_senders disable trigger studio_sms_senders_transition_guard;
 update public.studio_sms_senders s
    set account_owner = 'legacy',
        account_country = (select j.payment_country from public.studio_payment_jurisdictions j where j.studio_id = s.studio_id)
  where s.phone_number_sid is not null;
+alter table public.studio_sms_senders enable trigger studio_sms_senders_transition_guard;
 
 create or replace function public.studio_sms_senders_account_guard()
 returns trigger
@@ -373,6 +376,10 @@ declare
 begin
   if exists (select 1 from public.studio_sms_senders where phone_number_sid is not null and account_owner is distinct from 'legacy') then
     raise exception '0650 self-check: a sender that holds a number has no owner' using errcode = 'check_violation';
+  end if;
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.studio_sms_senders'::regclass
+                  and tgname = 'studio_sms_senders_transition_guard' and tgenabled = 'O') then
+    raise exception '0650 self-check: the transition guard of 0191 is not back on' using errcode = 'check_violation';
   end if;
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
     if has_table_privilege(v_role, 'public.studio_twilio_accounts', 'select, insert, update, delete, truncate') then
