@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import type { ActionResult } from "@/lib/actions/action-result";
 
 export function RemovePassButton({
   action,
@@ -9,13 +10,15 @@ export function RemovePassButton({
   clientId,
   ariaLabel = "Remove pass",
 }: {
-  action: (formData: FormData) => Promise<void>;
+  action: (formData: FormData) => Promise<ActionResult>;
   entryId: string;
   sessionId: string;
   clientId: string;
   ariaLabel?: string;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [reason, setReason] = useState("");
+  const [result, submit] = useActionState((_previous: ActionResult | null, formData: FormData) => action(formData), null);
 
   if (!confirming) {
     return (
@@ -32,7 +35,7 @@ export function RemovePassButton({
 
   return (
     <form
-      action={action}
+      action={submit}
       className="flex flex-col gap-2 rounded-md border border-neutral-300 bg-neutral-50 p-3 text-xs dark:border-neutral-700 dark:bg-neutral-900"
     >
       <input type="hidden" name="id" value={entryId} />
@@ -45,10 +48,13 @@ export function RemovePassButton({
       <input
         type="text"
         name="reason"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
         placeholder="Reason (optional)"
         maxLength={200}
         className="rounded border border-neutral-300 bg-white px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950"
       />
+      {result && !result.ok && <p role="alert" className="text-red-600 dark:text-red-400">{result.error}</p>}
       <div className="flex gap-2">
         <button
           type="submit"
