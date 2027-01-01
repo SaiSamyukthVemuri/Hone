@@ -47,6 +47,27 @@ alter table public.studio_calendar_reservations add constraint no_overlapping_ca
     ) with &&
   );
 
+-- The calendars a break or block of this scope reserves.
+create function public.recurring_break_resources(p_studio_id uuid, p_practitioner_id uuid)
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select case
+    when not public.studio_capacity_enabled(p_studio_id)
+      then case when p_practitioner_id is null then array[p_studio_id] else array[]::uuid[] end
+    when p_practitioner_id is not null then array[p_practitioner_id]
+    else array(select pr.id from public.practitioners pr where pr.studio_id = p_studio_id order by pr.id)
+  end;
+$$;
+
+revoke execute on function public.recurring_break_resources(uuid, uuid) from public;
+revoke execute on function public.recurring_break_resources(uuid, uuid) from anon;
+revoke execute on function public.recurring_break_resources(uuid, uuid) from authenticated;
+revoke execute on function public.recurring_break_resources(uuid, uuid) from service_role;
+
 -- True when a reservation of one of p_source_kinds (null: any) overlaps the range on the resources this scope reserves.
 create function public.recurring_break_scope_overlaps_reservation(
   p_studio_id uuid, p_practitioner_id uuid, p_start timestamptz, p_end timestamptz, p_source_kinds text[]
@@ -57,18 +78,9 @@ stable
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
-  with cap as (select public.studio_capacity_enabled(p_studio_id) as is_on),
-  scope as (
-    select p_studio_id as rk from cap where not cap.is_on and p_practitioner_id is null
-    union all
-    select p_practitioner_id from cap where cap.is_on and p_practitioner_id is not null
-    union all
-    select pr.id from cap join public.practitioners pr on pr.studio_id = p_studio_id
-     where cap.is_on and p_practitioner_id is null
-  )
   select exists (
     select 1
-    from scope
+    from unnest(public.recurring_break_resources(p_studio_id, p_practitioner_id)) scope(rk)
     join public.studio_calendar_reservations r
       on r.resource_key = scope.rk
      and tstzrange(r.starts_at, r.ends_at, '[)') && tstzrange(p_start, p_end, '[)')
@@ -100,10 +112,9 @@ declare
   v_gaps       integer;
   v_outcome    text;
   v_worst      text := 'kept';
-  v_have_s     timestamptz;
-  v_have_e     timestamptz;
-  v_have       boolean;
+  v_whole      integer;
   v_constraint text;
+  c            record;
   b            record;
   c_rank constant text[] := array['kept', 'clipped', 'covered', 'interior', 'contended'];
 begin
@@ -113,14 +124,7 @@ begin
     return null;
   end if;
   v_cap_on := public.studio_capacity_enabled(v_occ.studio_id);
-  if v_occ.practitioner_id is not null then
-    v_resources := case when v_cap_on then array[v_occ.practitioner_id] else array[]::uuid[] end;
-  elsif v_cap_on then
-    select coalesce(array_agg(pr.id order by pr.id), array[]::uuid[]) into v_resources
-    from public.practitioners pr where pr.studio_id = v_occ.studio_id;
-  else
-    v_resources := array[v_occ.studio_id];
-  end if;
+  v_resources := public.recurring_break_resources(v_occ.studio_id, v_occ.practitioner_id);
 
   if p_resource_key is null then
     delete from public.studio_calendar_reservations r
@@ -130,7 +134,30 @@ begin
     v_resources := case when p_resource_key = any (v_resources) then array[p_resource_key] else array[]::uuid[] end;
   end if;
 
-  foreach v_rk in array v_resources loop
+  -- Most breaks have no visit in them: write every missing copy whole in one insert, and stop when none is left over.
+  insert into public.studio_calendar_reservations
+    (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
+  select v_occ.studio_id, case when v_cap_on then u.rk end, u.rk, 'recurring_break_occurrence', v_occ.id,
+         v_occ.starts_at, v_occ.ends_at
+  from unnest(v_resources) u(rk)
+  on conflict do nothing;
+  get diagnostics v_whole = row_count;
+  if v_whole = cardinality(v_resources) then
+    return 'kept';
+  end if;
+
+  -- The copies are read by source alone: with resource_key in the lookup, stale statistics pick the overlap index and read the whole calendar.
+  for c in
+    with have as materialized (
+      select r.id, r.resource_key, r.starts_at, r.ends_at from public.studio_calendar_reservations r
+      where r.source_kind = 'recurring_break_occurrence' and r.source_id = v_occ.id
+    )
+    select u.rk, have.id as copy_id, have.starts_at, have.ends_at
+    from unnest(v_resources) with ordinality u(rk, n)
+    left join have on have.resource_key = u.rk
+    order by u.n
+  loop
+    v_rk := c.rk;
     v_cursor := v_occ.starts_at;
     v_best_s := null;
     v_best_e := null;
@@ -167,14 +194,10 @@ begin
       else 'clipped'
     end;
 
-    select r.starts_at, r.ends_at, true into v_have_s, v_have_e, v_have
-    from public.studio_calendar_reservations r
-    where r.source_kind = 'recurring_break_occurrence' and r.source_id = v_occ.id and r.resource_key = v_rk;
-    if not coalesce(v_have, false) or v_have_s is distinct from v_best_s or v_have_e is distinct from v_best_e then
+    if c.starts_at is distinct from v_best_s or c.ends_at is distinct from v_best_e then
       -- Delete and insert share one subtransaction: a replacement a concurrent booking blocks keeps the old copy.
       begin
-        delete from public.studio_calendar_reservations r
-         where r.source_kind = 'recurring_break_occurrence' and r.source_id = v_occ.id and r.resource_key = v_rk;
+        delete from public.studio_calendar_reservations r where r.id = c.copy_id;
         if v_best_s is not null then
           insert into public.studio_calendar_reservations
             (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
@@ -190,7 +213,6 @@ begin
         v_outcome := 'contended';
       end;
     end if;
-    v_have := null;
 
     if array_position(c_rank, v_outcome) > array_position(c_rank, v_worst) then
       v_worst := v_outcome;
@@ -277,12 +299,12 @@ declare
   v_studio     uuid;
   v_rule       public.studio_recurring_break_rules%rowtype;
   v_studio_tz  text;
+  v_from       date;
   v_prev_last  date;
-  v_iter       date;
-  v_starts_at  timestamptz;
-  v_ends_at    timestamptz;
-  v_occ_id     uuid;
+  v_resources  uuid[];
+  v_new        uuid[];
   v_outcome    text;
+  v_short      record;
 begin
   select r.studio_id into v_studio from public.studio_recurring_break_rules r where r.id = p_rule_id;
   if v_studio is null then
@@ -302,45 +324,80 @@ begin
   select max(o.occurrence_date) into v_prev_last
   from public.studio_recurring_break_occurrences o where o.rule_id = p_rule_id;
 
-  v_iter := greatest(p_from, (now() at time zone v_studio_tz)::date);
-  while v_iter <= p_horizon_end loop
-    if extract(dow from v_iter)::integer = any (v_rule.days_of_week)
-       and not exists (
-         select 1 from public.studio_blockouts b
-          where b.studio_id = v_rule.studio_id and b.starts_on <= v_iter and b.ends_on >= v_iter
-       ) then
-      v_starts_at := (v_iter::text || ' ' || v_rule.start_local_time::text)::timestamp at time zone v_studio_tz;
-      v_ends_at   := (v_iter::text || ' ' || v_rule.end_local_time::text)::timestamp at time zone v_studio_tz;
-      if v_ends_at > now() then
-        select o.id into v_occ_id from public.studio_recurring_break_occurrences o
-          where o.rule_id = p_rule_id and o.occurrence_date = v_iter;
-        if v_occ_id is null then
-          if not p_skip_conflicts and public.recurring_break_scope_overlaps_reservation(
-               v_rule.studio_id, v_rule.practitioner_id, v_starts_at, v_ends_at, null) then
-            raise exclusion_violation using
-              message = 'recurring break overlaps an existing calendar reservation',
-              constraint = 'no_overlapping_calendar_reservations_per_resource';
-          end if;
-          insert into public.studio_recurring_break_occurrences
-            (rule_id, studio_id, practitioner_id, occurrence_date, starts_at, ends_at)
-          values
-            (p_rule_id, v_rule.studio_id, v_rule.practitioner_id, v_iter, v_starts_at, v_ends_at)
-          returning id into v_occ_id;
-          if p_skip_conflicts then
-            v_outcome := public.write_break_reservations(v_occ_id);
-            if v_outcome is distinct from 'kept' and (v_prev_last is null or v_iter > v_prev_last) then
-              skipped_on := v_iter;
-              outcome := v_outcome;
-              return next;
-            end if;
-          end if;
-        elsif p_skip_conflicts then
-          perform public.write_break_reservations(v_occ_id);
-        end if;
-        v_occ_id := null;
-      end if;
+  v_from := greatest(p_from, (now() at time zone v_studio_tz)::date);
+  v_resources := public.recurring_break_resources(v_rule.studio_id, v_rule.practitioner_id);
+
+  -- Each new occurrence writes its own copies through its trigger.
+  with added as (
+    insert into public.studio_recurring_break_occurrences
+      (rule_id, studio_id, practitioner_id, occurrence_date, starts_at, ends_at)
+    select p_rule_id, v_rule.studio_id, v_rule.practitioner_id, x.day, x.starts_at, x.ends_at
+    from (
+      select d::date as day,
+             (d::date + v_rule.start_local_time) at time zone v_studio_tz as starts_at,
+             (d::date + v_rule.end_local_time) at time zone v_studio_tz as ends_at
+      from generate_series(v_from::timestamp, p_horizon_end::timestamp, interval '1 day') d
+    ) x
+    where extract(dow from x.day)::integer = any (v_rule.days_of_week)
+      and x.ends_at > now()
+      and not exists (
+        select 1 from public.studio_blockouts b
+         where b.studio_id = v_rule.studio_id and b.starts_on <= x.day and b.ends_on >= x.day
+      )
+    order by x.day
+    on conflict on constraint studio_recurring_break_occurrences_rule_date_unique do nothing
+    returning id
+  )
+  select coalesce(array_agg(added.id), array[]::uuid[]) into v_new from added;
+
+  -- The constraint lets a break and a timed block overlap, so a strict save looks for timed blocks itself.
+  if not p_skip_conflicts and exists (
+    with blocks as materialized (
+      select b.starts_at, b.ends_at from public.studio_calendar_reservations b
+      where b.studio_id = v_rule.studio_id and b.source_kind = 'timed_block'
+        and b.resource_key = any (v_resources) and b.ends_at > now()
+    )
+    select 1 from blocks
+    join public.studio_recurring_break_occurrences o
+      on o.id = any (v_new) and o.starts_at < blocks.ends_at and o.ends_at > blocks.starts_at
+  ) then
+    raise exclusion_violation using
+      message = 'recurring break overlaps an existing calendar reservation',
+      constraint = 'no_overlapping_calendar_reservations_per_resource';
+  end if;
+
+  -- Occurrences with fewer whole copies than calendars. Counted, not joined, so stale statistics cannot make it slow.
+  for v_short in
+    with have as (
+      select b.source_id as id, b.starts_at, b.ends_at, -1 as n
+      from public.studio_calendar_reservations b
+      where b.studio_id = v_rule.studio_id and b.source_kind = 'recurring_break_occurrence'
+        and b.resource_key = any (v_resources) and b.ends_at > now()
+    ),
+    want as (
+      select o.id, o.starts_at, o.ends_at, cardinality(v_resources) as n, o.occurrence_date
+      from public.studio_recurring_break_occurrences o
+      where o.rule_id = p_rule_id and o.occurrence_date between v_from and p_horizon_end and o.ends_at > now()
+        and (p_skip_conflicts or o.id = any (v_new))
+    )
+    select x.id, max(x.day) as day
+    from (select want.id, want.starts_at, want.ends_at, want.n, want.occurrence_date as day from want
+          union all
+          select have.id, have.starts_at, have.ends_at, have.n, null from have) x
+    group by x.id, x.starts_at, x.ends_at having sum(x.n) > 0
+    order by max(x.day)
+  loop
+    if not p_skip_conflicts then
+      raise exclusion_violation using
+        message = 'recurring break overlaps an existing calendar reservation',
+        constraint = 'no_overlapping_calendar_reservations_per_resource';
     end if;
-    v_iter := v_iter + 1;
+    v_outcome := public.write_break_reservations(v_short.id);
+    if v_outcome is distinct from 'kept' and (v_prev_last is null or v_short.day > v_prev_last) then
+      skipped_on := v_short.day;
+      outcome := v_outcome;
+      return next;
+    end if;
   end loop;
 end;
 $$;
@@ -435,9 +492,32 @@ begin
     perform public.sync_scoped_calendar_reservation(
       p_studio_id, null, 'full_day_blockout', r.id, r.s_at, r.e_at);
   end loop;
-  -- Break copies go last: each is trimmed by its own resource's bookings.
+  -- Break copies go last, whole and in one insert. Only an occurrence something is in the way of goes through the writer, which trims it.
   for r in
-    select id from public.studio_recurring_break_occurrences where studio_id = p_studio_id order by id
+    with resources as (
+      select p_studio_id as rk where not v_enabled
+      union all
+      select pr.id from public.practitioners pr where v_enabled and pr.studio_id = p_studio_id
+    ),
+    want as materialized (
+      select o.id, resources.rk, o.starts_at, o.ends_at
+      from public.studio_recurring_break_occurrences o
+      join resources on o.practitioner_id is null or (v_enabled and o.practitioner_id = resources.rk)
+      where o.studio_id = p_studio_id
+      order by o.id
+    ),
+    whole as (
+      insert into public.studio_calendar_reservations
+        (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
+      select p_studio_id, case when v_enabled then want.rk end, want.rk, 'recurring_break_occurrence', want.id,
+             want.starts_at, want.ends_at
+      from want
+      on conflict do nothing
+      returning source_id
+    )
+    select x.id from (select want.id, 1 as n from want union all select whole.source_id, -1 from whole) x
+    group by x.id having sum(x.n) <> 0
+    order by x.id
   loop
     perform public.write_break_reservations(r.id);
   end loop;

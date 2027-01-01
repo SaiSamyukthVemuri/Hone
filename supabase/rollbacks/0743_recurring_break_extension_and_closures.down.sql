@@ -532,5 +532,6 @@ drop function public.extend_recurring_break_rule(uuid, date);
 drop function public.materialize_recurring_break_rule_core(uuid, date, date, boolean);
 drop function public.write_break_reservations(uuid, uuid);
 drop function public.recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text[]);
+drop function public.recurring_break_resources(uuid, uuid);
 
 commit;
