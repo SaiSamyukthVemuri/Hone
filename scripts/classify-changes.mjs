@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync, appendFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOCS, isDocsPath } from "./docs-paths.mjs";
+import { isDocsPath } from "./docs-paths.mjs";
 import { scanTestDependencies } from "./test-dependencies.mjs";
 import { dbHelperReach, forwardClosure, reverseClosure } from "./import-graph.mjs";
 
@@ -137,19 +137,19 @@ export function dependenciesFor(root = REPO_ROOT) {
   return scans.get(root);
 }
 
+let dbScan;
+function databaseDependencies() {
+  if (scans.has(REPO_ROOT)) return scans.get(REPO_ROOT);
+  dbScan ??= scanTestDependencies(REPO_ROOT, isDocsPath, { dbOnly: true });
+  return dbScan;
+}
+
 export { isDocsPath };
 
 export const RECEIPT_CHECK_TEST = "tests/ci/pr-release-receipt.test.ts";
 
-export function classify(files, deps = dependenciesFor()) {
+export function classify(files, deps) {
   const list = (files ?? []).map((f) => f.trim()).filter(Boolean);
-  const dbDeps = deps?.db ?? {};
-  const dbDirs = deps?.dbDirs ?? {};
-  const docReaders = deps?.docReaders ?? {};
-  const docReaderDirs = deps?.docReaderDirs ?? {};
-  const docWildcard = deps?.docWildcard ?? [];
-  const underDirs = (dirs, f) => Object.keys(dirs).filter((d) => f.startsWith(`${d}/`)).flatMap((d) => dirs[d]);
-
   const out = {
     docs_only: false,
     application: false,
@@ -181,7 +181,20 @@ export function classify(files, deps = dependenciesFor()) {
     if (list.some((f) => match(f, rule.patterns))) out[rule.key] = true;
   }
 
-  const rawLanes = { ...out };
+  out.docs_only = list.every(isDocsPath);
+  Object.assign(out, baselineRisk(list, out, out.docs_only));
+  out.full_matrix_required = !out.docs_only && (out.ci_workflows || list.some((f) => match(f, FULL_MATRIX)));
+
+  if (deps === undefined) {
+    if (list.some(isDocsPath)) deps = dependenciesFor();
+    else if (!out.full_matrix_required) deps = databaseDependencies();
+  }
+  const dbDeps = deps?.db ?? {};
+  const dbDirs = deps?.dbDirs ?? {};
+  const docReaders = deps?.docReaders ?? {};
+  const docReaderDirs = deps?.docReaderDirs ?? {};
+  const docWildcard = deps?.docWildcard ?? [];
+  const underDirs = (dirs, f) => Object.keys(dirs).filter((d) => f.startsWith(`${d}/`)).flatMap((d) => dirs[d]);
 
   if (list.some((f) => Object.hasOwn(dbDeps, f) || underDirs(dbDirs, f).length > 0)) out.database = true;
 
@@ -191,20 +204,16 @@ export function classify(files, deps = dependenciesFor()) {
       ...(isDocsPath(f) ? [...underDirs(docReaderDirs, f), ...docWildcard] : []),
     ]),
   );
-  out.docs_only = list.every((f) => match(f, DOCS));
 
   if (out.docs_only) readers.add(RECEIPT_CHECK_TEST);
   out.docs_consistency = readers.size > 0;
   out.docs_reader_tests = [...readers].sort();
-  Object.assign(out, baselineRisk(list, rawLanes, out.docs_only));
   if (out.docs_only) {
     for (const k of ["application", "database", "security", "payment", "google_calendar", "browser_core", "mobile", "ci_workflows"]) {
       out[k] = false;
     }
     return out;
   }
-
-  if (list.some((f) => match(f, FULL_MATRIX))) out.full_matrix_required = true;
 
   for (const f of list.filter((x) => x.startsWith("tests/db/helpers/"))) {
     const reach = dbHelperReach(REPO_ROOT, f);
@@ -214,8 +223,6 @@ export function classify(files, deps = dependenciesFor()) {
       for (const lane of reach.lanes) out[lane] = true;
     }
   }
-
-  if (out.ci_workflows) out.full_matrix_required = true;
 
   if (out.full_matrix_required) {
     for (const k of ["application", "database", "security", "payment", "google_calendar", "browser_core", "mobile"]) {

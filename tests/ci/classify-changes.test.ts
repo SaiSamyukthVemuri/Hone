@@ -30,7 +30,16 @@ const c = (...files: string[]) => classify(files) as Result;
 const tier = (...files: string[]) => c(...files).baselineRiskTier;
 const reasons = (...files: string[]) => c(...files).riskReasons as string[];
 
-describe("classifier — docs-only PRs", () => {
+describe("classifier — document readers", () => {
+  it("keeps the DB lane and adds document readers when a code diff becomes mixed", () => {
+    const code = "lib/waitlist/invite-to-book-adapter.ts";
+    expect(c(code)).toMatchObject({ database: true, docs_consistency: false, docs_reader_tests: [] });
+
+    const mixed = c(code, "docs/production/migration-ledger.md");
+    expect(mixed).toMatchObject({ application: true, database: true, docs_only: false, docs_consistency: true });
+    expect(mixed.docs_reader_tests).toContain("tests/migrations/0179-actor-fk-integrity.test.ts");
+  });
+
   it("a docs + apply-record change is docs_only and triggers nothing expensive", () => {
     const r = c(
       "docs/production/migration-ledger.md",
@@ -154,9 +163,20 @@ describe("classifier — full matrix", () => {
     expect(r.full_matrix_required).toBe(true);
   });
 
+  it.each(["vitest.config.ts", ".github/workflows/ci.yml"])("%s retains document readers in a mixed diff", (file) => {
+    expect(c(file)).toMatchObject({
+      full_matrix_required: true, database: true, storage_photos: true, webkit_surface: true, docs_reader_tests: [],
+    });
+    const mixed = c(file, "docs/production/migration-ledger.md");
+    expect(mixed.full_matrix_required).toBe(true);
+    expect(mixed.docs_reader_tests).toContain("tests/migrations/0179-actor-fk-integrity.test.ts");
+  });
+
   it("an undetectable diff falls back to the full matrix (fail safe)", () => {
-    const r = c();
-    expect(r.full_matrix_required).toBe(true);
+    expect(c()).toMatchObject({
+      full_matrix_required: true, storage_photos: true, webkit_surface: true,
+      docs_only: false, docs_consistency: false, docs_reader_tests: [],
+    });
   });
 });
 
@@ -438,9 +458,8 @@ type Deps = {
   docWildcard?: string[];
 };
 const EMPTY = { db: {}, dbDirs: {}, dbRootWalkers: {}, docReaders: {}, docReaderDirs: {}, docWildcard: [] };
-// The live scan of this checkout: exactly what classify() uses by default.
-const scanned = dependenciesFor() as Deps;
 const scan = (root: string) => scanTestDependencies(root, isDocsPath) as Deps;
+const scanned = scan(REPO_ROOT);
 
 // Each tree has the repository's real top-level roots, so a missing path is
 // judged against roots that exist, as it is in a real checkout.
@@ -462,8 +481,17 @@ describe("dependency map — computed from the checkout being classified, never 
     expect(existsSync(path.join(REPO_ROOT, "scripts/test-dependencies.json"))).toBe(false);
   });
 
-  it("GAP: classify() uses a scan of this checkout by default", () => {
-    expect(scanned).toEqual(scan(REPO_ROOT));
+  it("the full dependency map matches a scan of this checkout", () => {
+    expect(dependenciesFor()).toEqual(scanned);
+  });
+
+  it("the DB-only scan preserves every DB dependency and omits document readers", () => {
+    expect(scanTestDependencies(REPO_ROOT, isDocsPath, { dbOnly: true })).toEqual({
+      ...scanned,
+      docReaders: {},
+      docReaderDirs: {},
+      docWildcard: [],
+    });
   });
 
   it("GAP: a reading test added by ANOTHER change is attributed with no regeneration step", () => {
