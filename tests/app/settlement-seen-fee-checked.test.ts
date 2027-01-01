@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/billing/tax/sale-tax-rate-server", () => ({ getAppointmentSaleTax: async () => ({ kind: "off" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: vi.fn() }));
 import { recordAppointmentSettlementAction, waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";

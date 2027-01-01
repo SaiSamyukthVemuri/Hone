@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { OverInviteBatches } = await import("@/components/waitlist/over-invite-batches");

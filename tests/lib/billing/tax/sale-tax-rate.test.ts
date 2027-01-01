@@ -5,7 +5,7 @@ import {
   taxedTotalCents,
   type AppointmentSaleTax,
 } from "@/lib/billing/tax/sale-tax-rate";
-import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 const TAXED: AppointmentSaleTax = { kind: "taxed", label: "HST", rateMilliPct: 10000 };
 
@@ -32,7 +32,23 @@ describe("the tax on a price, added on top", () => {
 });
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string } | null }>;
-const admin = (rpc: Rpc) => ({ rpc }) as never;
+type Read = { data: unknown; error: { code?: string } | null };
+// 03:30 UTC on 2 June is still 1 June in Toronto.
+const VISIT = { starts_at: "2026-06-02T03:30:00+00:00", service_id: "service-1", service: { active: true }, studio: { timezone: "America/Toronto" } };
+const EXEMPT: Record<string, Read> = {
+  appointments: { data: VISIT, error: null },
+  studio_tax_services: { data: { choice: "exempt" }, error: null },
+};
+const admin = (rpc: Rpc, tables = EXEMPT) => ({
+  rpc,
+  from: (table: string) => {
+    const q: Record<string, unknown> = {};
+    q.select = q.eq = () => q;
+    q.maybeSingle = async () => tables[table];
+    q.then = (ok: (v: unknown) => unknown) => ok(tables[table]);
+    return q;
+  },
+}) as never;
 
 describe("reading the tax for a visit", () => {
   it("is off, without asking for a rate, while the studio's tax is not active", async () => {
@@ -101,6 +117,60 @@ describe("reading the tax for a visit", () => {
   it("refuses when it cannot tell whether tax is active", async () => {
     const load = await loadAppointmentSaleTax(admin(async () => ({ data: null, error: { code: "57014" } })), "studio-1", "appointment-1");
     expect(load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+  });
+});
+
+describe("no rate for the visit date", () => {
+  const noRate: Rpc = async (name) =>
+    name === "studio_tax_active" ? { data: true, error: null } : { data: [{ result: "assessed", label: null, rate_milli_pct: null }], error: null };
+  const load = (tables: Record<string, Read>) => loadAppointmentSaleTax(admin(noRate, { ...EXEMPT, ...tables }), "studio-1", "appointment-1");
+  const choice = { studio_tax_services: { data: { choice: "named_tax", studio_tax_id: "new" }, error: null } };
+  const taxes = (...periods: Array<[string, string, string | null]>) => ({
+    ...choice,
+    studio_taxes: { data: periods.map(([id, effective_from, effective_to]) => ({ id, effective_from, effective_to })), error: null },
+  });
+  const named = taxes(["old", "2020-01-01", null], ["new", "2026-07-01", null]);
+  const UNTAXED = { kind: "taxed", label: null, rateMilliPct: null };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is refused when the service names a tax, and says so for a hidden service", async () => {
+    expect(await load(named)).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+    expect(await load({ ...named, appointments: { data: { ...VISIT, service: { active: false } }, error: null } }))
+      .toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT });
+  });
+
+  it("is untaxed when the visit was before the studio's first tax started, by the studio's own date", async () => {
+    expect(await load(taxes(["new", "2026-06-02", null]))).toEqual(UNTAXED);
+    expect(await load(taxes(["new", "2026-06-02", null], ["other", "2026-06-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+  });
+
+  it("is untaxed when every tax had ended before the visit, or none was in force that day", async () => {
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"]))).toEqual(UNTAXED);
+    expect(await load(taxes(["old", "2020-01-01", "2026-05-31"], ["new", "2026-07-01", null]))).toEqual(UNTAXED);
+  });
+
+  it("is untaxed when the service's tax ended and only a tax that ran beside it goes on", async () => {
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["beside", "2020-01-01", null]))).toEqual(UNTAXED);
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["beside", "2019-01-01", null]))).toEqual(UNTAXED);
+  });
+
+  it("is refused when another tax was in force, up to and including its last day", async () => {
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["other", "2026-06-01", null]))).toEqual({ kind: "refused", message: TAX_REPLACED_MESSAGE });
+    expect(await load(taxes(["old", "2020-01-01", "2026-06-01"], ["new", "2026-07-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+  });
+
+  it.each([
+    ["the studio's taxes cannot be read", { ...choice, studio_taxes: { data: null, error: { code: "57014" } } }],
+    ["the named tax is gone", taxes(["old", "2020-01-01", null])],
+    ["the studio has no time zone", { ...named, appointments: { data: { ...VISIT, studio: { timezone: null } }, error: null } }],
+    ["the visit cannot be read", { appointments: { data: null, error: { code: "57014" } } }],
+    ["the visit is gone", { appointments: { data: null, error: null } }],
+    ["the service's choice cannot be read", { studio_tax_services: { data: null, error: { code: "57014" } } }],
+    ["the service's choice is gone", { studio_tax_services: { data: null, error: null } }],
+  ])("is refused, never untaxed, when %s", async (_why, tables) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await load(tables)).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+    expect(log).toHaveBeenCalledTimes(1);
   });
 });
 

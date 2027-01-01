@@ -14,6 +14,8 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
+import { actionFailed, type ActionResult } from "@/lib/actions/action-result";
+import { countUpcomingAppointments, upcomingAppointmentsLabel } from "@/lib/appointments/upcoming-count";
 import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
@@ -269,7 +271,7 @@ export async function revokeInvitationAction(formData: FormData): Promise<void> 
   revalidatePath("/settings/team");
 }
 
-export async function removePractitionerAction(formData: FormData): Promise<void> {
+export async function removePractitionerAction(formData: FormData): Promise<void | ActionResult> {
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
     throw new Error("Missing practitioner id.");
@@ -281,6 +283,19 @@ export async function removePractitionerAction(formData: FormData): Promise<void
   }
 
   const admin = createAdminClient();
+  // Constraint: this read and the removal are not atomic, so a booking made between them is not caught.
+  const upcoming = await countUpcomingAppointments(admin, studioId, id);
+  if (upcoming === null) {
+    return actionFailed("We couldn't check for upcoming appointments, so nobody was removed. Please try again.");
+  }
+  // Constraint: remove only with the number the owner confirmed; a missing number counts as zero.
+  const confirmed = Number(formData.get("confirmed_upcoming") ?? 0);
+  if (!(upcoming <= confirmed)) {
+    return actionFailed(
+      `This person now has ${upcomingAppointmentsLabel(upcoming)}, so they were not removed. Reload this page, review them, then remove again.`,
+    );
+  }
+
   const { data, error } = await admin.rpc("set_practitioner_active_locked", {
     p_studio_id: studioId,
     p_actor_practitioner_id: practitionerId,
