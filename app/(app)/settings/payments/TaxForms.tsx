@@ -107,15 +107,16 @@ export function StopTaxButton({ id, label, kind }: { id: string; label: string; 
 
 const NOT_TAXED = "exempt";
 
-export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
+export function ServiceTaxSelect({ serviceId, name, decided, taxId, endedLabel, taxes }: {
   serviceId: string;
   name: string;
   decided: boolean;
   taxId: string | null;
+  endedLabel: string | null;
   taxes: readonly TaxCardRow[];
 }) {
   const router = useRouter();
-  const stored = taxId ?? (decided ? NOT_TAXED : "");
+  const stored = taxId ?? (decided && !endedLabel ? NOT_TAXED : "");
   const [value, setValue] = useState(stored);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -145,7 +146,7 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
           });
         }}
       >
-        {!decided && <option value="" disabled>Choose…</option>}
+        {endedLabel ? <option value="" disabled>{endedLabel} (ended)</option> : !decided && <option value="" disabled>Choose…</option>}
         <option value={NOT_TAXED}>Not taxed</option>
         {taxes.map((tax) => (
           <option key={tax.id} value={tax.id}>

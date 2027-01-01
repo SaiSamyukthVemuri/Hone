@@ -5,7 +5,7 @@ import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 import { form, signedIn } from "./helpers/signed-in-actions";
 import { useTaxPilot } from "./helpers/tax-pilot";
-import { TAX_NOT_IN_FORCE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, unstable_cache: (f: unknown) => f }));
@@ -176,10 +176,22 @@ describe("ending a tax", () => {
   it("refuses a visit from today when a new tax started and the service was not switched", async () => {
     const { s, old } = await studio();
     await visitToday(s);
-    await addTax(s, "HST new", 15000, await day(0));
+    const next = await addTax(s, "HST new", 15000, await day(0));
     expect(await end(old)).toEqual({ ok: true });
-    expect(await settle(s)).toEqual({ ok: false, code: "tax_unavailable", message: TAX_NOT_IN_FORCE_MESSAGE });
+    expect(await settle(s)).toEqual({ ok: false, code: "tax_unavailable", message: TAX_REPLACED_MESSAGE });
     expect(await money(s)).toEqual(NOTHING);
+    await choose(s, next);
+    expect(await settle(s, { amount_cents: "9200" })).toMatchObject({ ok: true });
+    expect(await live(s)).toMatchObject({ subtotal_cents: 8000, tax_cents: 1200 });
+  });
+
+  it("leaves a visit from today untaxed while another service's older tax goes on", async () => {
+    const { s, old } = await studio();
+    await visitToday(s);
+    await addTax(s, "Other tax", 5000, "2020-01-01");
+    expect(await end(old)).toEqual({ ok: true });
+    expect(await settle(s)).toMatchObject({ ok: true });
+    expect(await live(s)).toMatchObject({ amount_cents: 8000, tax_cents: 0 });
   });
 });
 

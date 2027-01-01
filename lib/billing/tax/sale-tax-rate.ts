@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { divRoundHalfUp } from "@/lib/billing/tax/engine";
-import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
 import { localDateString } from "@/lib/booking/tz";
 import { dbFailureCode } from "@/lib/logging/error-class";
@@ -64,7 +64,7 @@ type VisitRow = {
 type TaxPeriod = { id: string; effective_from: string; effective_to: string | null };
 const one = <T,>(row: T | T[] | null | undefined): T | null | undefined => (Array.isArray(row) ? row[0] : row);
 
-// Constraint: no rate while another studio tax was in force that day is a missed tax; never charge it untaxed.
+// Constraint: a tax ended and not replaced means untaxed; otherwise another tax in force that day is a missed tax.
 async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmentId: string): Promise<AppointmentSaleTax> {
   const visit = await admin.from("appointments").select("starts_at, service_id, service:services(active), studio:studios(timezone)")
     .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
@@ -84,8 +84,12 @@ async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmen
   const named = periods.find((tax) => tax.id === taxId);
   if (!named) return refusedRead("choice", "unexpected_shape");
   const day = localDateString(new Date(row.starts_at), timezone);
-  if (!periods.some((tax) => tax.effective_from <= day && (tax.effective_to === null || tax.effective_to >= day))) return { kind: "taxed", label: null, rateMilliPct: null };
-  return { kind: "refused", message: one(row.service)?.active === false ? TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT : TAX_NOT_IN_FORCE_MESSAGE };
+  const inForce = periods.filter((tax) => tax.effective_from <= day && (tax.effective_to === null || tax.effective_to >= day));
+  const ended = named.effective_to !== null && named.effective_to < day;
+  const missed = ended ? inForce.some((tax) => tax.effective_from > named.effective_from) : inForce.length > 0;
+  if (!missed) return { kind: "taxed", label: null, rateMilliPct: null };
+  const message = ended ? TAX_REPLACED_MESSAGE : TAX_NOT_IN_FORCE_MESSAGE;
+  return { kind: "refused", message: one(row.service)?.active === false ? message + TAX_HIDDEN_SERVICE_HINT : message };
 }
 
 export async function loadAppointmentSaleTax(

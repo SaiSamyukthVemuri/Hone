@@ -5,7 +5,7 @@ import {
   taxedTotalCents,
   type AppointmentSaleTax,
 } from "@/lib/billing/tax/sale-tax-rate";
-import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 const TAXED: AppointmentSaleTax = { kind: "taxed", label: "HST", rateMilliPct: 10000 };
 
@@ -149,8 +149,13 @@ describe("no rate for the visit date", () => {
     expect(await load(taxes(["old", "2020-01-01", "2026-05-31"], ["new", "2026-07-01", null]))).toEqual(UNTAXED);
   });
 
+  it("is untaxed when the service's tax ended and only a tax that ran beside it goes on", async () => {
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["beside", "2020-01-01", null]))).toEqual(UNTAXED);
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["beside", "2019-01-01", null]))).toEqual(UNTAXED);
+  });
+
   it("is refused when another tax was in force, up to and including its last day", async () => {
-    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["other", "2026-06-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["other", "2026-06-01", null]))).toEqual({ kind: "refused", message: TAX_REPLACED_MESSAGE });
     expect(await load(taxes(["old", "2020-01-01", "2026-06-01"], ["new", "2026-07-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
   });
 
