@@ -363,16 +363,16 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-
+            playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-
 
-      - name: Install Playwright browsers (cache miss)
+      - name: Install Chromium headless shell (cache miss)
         if: matrix.needs_browsers && steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
+        run: npx playwright install chromium --only-shell
 
       # System packages: cached per runner image + Playwright version and
-      # bounded, exactly as in ci.yml's four Playwright jobs (CLAUDE.md section
+      # bounded, as in ci.yml's Chromium jobs (CLAUDE.md section
       # 4; 2026-10-23 apt stall). The save runs straight after the install, not
       # in a post step that a failed or cancelled lane would skip.
       - name: Resolve runner image
