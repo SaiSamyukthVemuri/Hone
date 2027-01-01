@@ -13,12 +13,14 @@ const PREDECESSORS = [
   ["0137_scoped_blocks_and_breaks.sql", "sync_recurring_break_occurrence_to_calendar_reservation"],
   ["0384_rematerialize_reservations_actual_end.sql", "rematerialize_studio_reservations"],
   ["0152_actual_overlap_hard_buffer_soft.sql", "sync_appointment_to_calendar_reservation"],
+  ["0220_receptionist_scheduling.sql", "cancel_appointment_core"],
 ] as const;
 
 function bodies(sql: string, name: string): string[] {
   return [...sql.matchAll(new RegExp(`\\ncreate (?:or replace )?function public\\.${name}\\(`, "g"))].map((m) => {
-    const open = sql.indexOf("$$", m.index!) + 2;
-    return sql.slice(open, sql.indexOf("$$", open));
+    const quote = sql.slice(m.index!).match(/\$\w*\$/)![0];
+    const open = sql.indexOf(quote, m.index!) + quote.length;
+    return sql.slice(open, sql.indexOf(quote, open));
   });
 }
 const lastBody = (sql: string, name: string): string => bodies(sql, name).at(-1)!;
@@ -50,6 +52,10 @@ describe("0743 recurring break extension and closures", () => {
     }
     expect(DOWN).toMatch(/drop function public\.extend_recurring_break_rule\(uuid, date\);/);
     expect(DOWN).toMatch(/drop function public\.materialize_recurring_break_rule_core\(uuid, date, date, boolean\);/);
+    expect(DOWN).toMatch(/drop function public\.recurring_break_resources\(uuid, uuid\);/);
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(DOWN).toContain(`revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from ${role};`);
+    }
     expect(DOWN).not.toMatch(/delete from public\.studio_recurring_break_occurrences/);
   });
 
@@ -58,6 +64,8 @@ describe("0743 recurring break extension and closures", () => {
       "materialize_recurring_break_rule_core(uuid, date, date, boolean)",
       "recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text[])",
       "write_break_reservations(uuid, uuid)",
+      "recurring_break_resources(uuid, uuid)",
+      "cancel_appointment_core(text, uuid, uuid, uuid, text)",
     ]) {
       for (const role of ["public", "anon", "authenticated", "service_role"]) {
         expect(UP).toContain(`revoke execute on function public.${fn} from ${role};`);
@@ -71,16 +79,18 @@ describe("0743 recurring break extension and closures", () => {
   });
 
   it("keeps the occurrence at the rule's range: nothing writes a trimmed time into the occurrence", () => {
-    const inserts = [...UP.matchAll(/insert into public\.studio_recurring_break_occurrences[\s\S]*?values\s*\(([\s\S]*?)\)/g)].map((m) => m[1]);
-    expect(inserts.length).toBeGreaterThan(0);
-    for (const v of inserts) expect(v.trim().endsWith("v_iter, v_starts_at, v_ends_at")).toBe(true);
+    const inserts = [...UP.matchAll(/insert into public\.studio_recurring_break_occurrences[\s\S]*?returning id/g)].map((m) => m[0]);
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]).toContain("x.day, x.starts_at, x.ends_at");
+    expect(inserts[0]).toContain("(d::date + v_rule.start_local_time) at time zone v_studio_tz as starts_at");
+    expect(inserts[0]).toContain("(d::date + v_rule.end_local_time) at time zone v_studio_tz as ends_at");
     expect(UP).not.toMatch(/update public\.studio_recurring_break_occurrences/);
   });
 
   it("regrows a released booking's break copies through the one writer, on the booking's old resource", () => {
     const appt = lastBody(UP, "sync_appointment_to_calendar_reservation");
     expect(appt).toContain("perform public.write_break_reservations(r.id, v_old_rk);");
-    expect(appt).not.toMatch(/acquire_studio_capacity_lock|for (no key )?update/);
+    expect(appt).not.toMatch(/acquire_studio_capacity_lock/);
     expect(lastBody(UP, "rematerialize_studio_reservations")).toContain("perform public.write_break_reservations(r.id);");
     expect(lastBody(UP, "sync_recurring_break_occurrence_to_calendar_reservation")).toContain(
       "perform public.write_break_reservations(new.id);",
@@ -99,6 +109,14 @@ describe("0743 recurring break extension and closures", () => {
       expect(body).toContain("tstzrange(r.starts_at, r.ends_at, '[)') && tstzrange(");
       expect(body).not.toMatch(/r\.starts_at < /);
     }
+  });
+
+  it("takes the studio, then the breaks, before it frees a visit's time", () => {
+    const appt = lastBody(UP, "sync_appointment_to_calendar_reservation");
+    const order = ["from public.studios s where s.id = old.studio_id for key share", "perform 1 from public.studio_recurring_break_occurrences o", "delete from public.studio_calendar_reservations"];
+    const at = order.map((s) => appt.indexOf(s));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((x, y) => x - y));
   });
 
   it("only deletes break occurrences that have not begun", () => {
