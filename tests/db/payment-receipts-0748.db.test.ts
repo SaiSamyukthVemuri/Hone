@@ -90,10 +90,11 @@ describe("0748 numbers: one for each payment, in order, no gap", () => {
   it("numbers card, cash and waiver 1, 2, 3 by payment date, repeats the same answer, and starts again in another studio", async () => {
     const s = await studio({ attempt: "succeeded" });
     const refs = [await settle(s, await visit(s, 14), "waived"), await settle(s, await visit(s, 7)), await card(s)];
+    for (const days of [21, 28, 35, 42]) refs.push(await settle(s, await visit(s, days)));
     await adminQuery("update public.payment_charge_attempts set charged_at = now() - interval '1 day' where id = $1", [refs[2][1]]);
     const first = await issue(s, refs);
     const byId = new Map(first.map((r) => [r.payment_id, r.receipt_number]));
-    expect(refs.map(([, id]) => byId.get(id))).toEqual([2, 3, 1]);
+    expect(refs.map(([, id]) => byId.get(id))).toEqual([2, 3, 1, 4, 5, 6, 7]);
     expect(await issue(s, [...refs, refs[0]])).toEqual(first);
     const other = await studio();
     expect((await issue(other, [await settle(other, other.appointmentId)]))[0].receipt_number).toBe(1);
@@ -187,6 +188,12 @@ describe("0748 the receipt is frozen", () => {
     }
   });
 
+  it("uses Toronto time for a studio without a time zone", async () => {
+    const s = await studio();
+    await raw(`update public.studios set timezone = null where id = '${s.studioId}'`);
+    expect((await issue(s, [await settle(s, s.appointmentId)]))[0].snapshot.studio.timezone).toBe("America/Toronto");
+  });
+
   it("drops tax lines that do not add up to the tax, and keeps the total", async () => {
     const s = await taxedStudio();
     const ref = await settle(s, s.appointmentId, "paid_cash", 9040);
@@ -227,6 +234,10 @@ describe("0748 the receipt is frozen", () => {
       `select * from public.record_adjusted_appointment_settlement(p_studio_id => $1, p_appointment_id => $2, p_method => 'waived', p_amount_cents => 8000,
          p_note => null, p_livemode => false, p_reference_fee_cents => 8000, p_final_fee_cents => 0, p_fee_adjustment_reason => 'Synthetic reason')`, [s.studioId, adjustedVisit]));
     expect((await issue(s, [["settlement", adjusted.rows[0].settlement_id]]))[0].snapshot).toMatchObject({ amount_cents: 8000, fee_cents: 8000 });
+    const taxed = await taxedStudio();
+    const ref = await settle(taxed, taxed.appointmentId, "paid_cash", 9040);
+    await raw(`update public.appointment_settlements set method = 'waived' where id = '${ref[1]}'`);
+    expect((await issue(taxed, [ref]))[0].snapshot).toMatchObject({ method: "waived", subtotal_cents: null, tax_cents: null, tax_lines: [], tax_registration: null });
     const wrong = await settle(s, await visit(s, 14));
     await correct(s, wrong);
     expect(await issue(s, [wrong])).toEqual([]);
