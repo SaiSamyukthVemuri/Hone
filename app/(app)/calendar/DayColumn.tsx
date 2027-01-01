@@ -735,7 +735,7 @@ export function DayColumn({
       <TimedBlockEditDrawer
         block={editingBlock}
         blockScopeNames={blockScopeNames}
-        isOwner={isOwner}
+        canEdit={isOwner || editingBlock?.practitioner_id === currentPractitionerId}
         studioTimezone={tz}
         timeFormat={timeFormat}
         onClose={() => setEditingBlock(null)}

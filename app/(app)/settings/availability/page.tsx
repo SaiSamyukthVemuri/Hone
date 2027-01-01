@@ -46,9 +46,13 @@ function toScopeProps(dir: PractitionerDirectory): {
   };
 }
 
+const Title = () => (
+  <h2 tabIndex={-1} data-settings-heading className="text-xl font-medium outline-none">Availability</h2>
+);
+
 const Header = () => (
   <div>
-    <h2 tabIndex={-1} data-settings-heading className="text-xl font-medium outline-none">Availability</h2>
+    <Title />
     <p className="mt-1 text-sm text-neutral-500">
       Everything that decides when clients can book, in one place:
     </p>
@@ -91,14 +95,51 @@ export default async function AvailabilitySettingsPage({
   searchParams?: Promise<{ practitioner?: string }>;
 }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  if (practitioner.role !== "owner") {
+  const capacityOn = studio.practitioner_capacity_enabled === true;
+  const isOwner = practitioner.role === "owner";
+  if (!isOwner && !capacityOn) {
     return <OwnerOnlyNotice>Only studio owners can change availability.</OwnerOnlyNotice>;
   }
 
   const today = todayInTz(studio.timezone);
   const ninetyDaysOut = addDays(today, 90);
   const nowIso = new Date().toISOString();
-  const capacityOn = studio.practitioner_capacity_enabled === true;
+
+  if (!isOwner) {
+    const supabase = await createClient();
+    const own = { kind: "practitioner", practitionerId: practitioner.id } as const;
+    const [{ week, overrides }, blocks] = await Promise.all([
+      loadScopedAvailability(supabase, studio.id, own, today, ninetyDaysOut),
+      getScopedUpcomingTimedBlocksSafe(supabase, studio.id, nowIso, {
+        mode: "practitioner",
+        practitionerId: practitioner.id,
+      }),
+    ]);
+    return (
+      <section className="flex flex-col gap-10">
+        <div>
+          <Title />
+          <p className="mt-1 text-sm text-neutral-500">
+            Your own working hours and time off. For a day off, add the date below and clear Open.
+          </p>
+        </div>
+        <PractitionerWeekEditor
+          practitionerId={practitioner.id}
+          practitionerName={practitioner.display_name}
+          practitionerColor={practitioner.color}
+          timeFormat={resolveTimeFormat(studio)}
+          week={week}
+          overrides={overrides}
+        />
+        <TimedBlocksSection
+          studioTimezone={studio.timezone}
+          timeFormat={resolveTimeFormat(studio)}
+          todayLocal={today}
+          blocks={blocks.filter((b) => b.practitioner_id === practitioner.id)}
+        />
+      </section>
+    );
+  }
 
   if (!capacityOn) {
     const supabase = await createClient();

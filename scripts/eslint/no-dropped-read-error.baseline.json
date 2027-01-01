@@ -40,8 +40,7 @@
   ],
   "app/(app)/settings/availability/actions.ts": [
     "describeRecurringConflict { data } rpc(\"find_recurring_break_conflict\")",
-    "describeTimedConflict { data } rpc(\"find_scoped_calendar_conflict\")",
-    "resolveScopeTarget { data } from(\"practitioners\")"
+    "describeTimedConflict { data } rpc(\"find_scoped_calendar_conflict\")"
   ],
   "app/(app)/settings/consent/actions.ts": [
     "updateConsentTemplateAction { data: existing } from(\"consent_form_templates\")"

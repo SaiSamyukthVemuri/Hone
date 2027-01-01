@@ -7,7 +7,7 @@ export type NavCategory =
   | "Settings"
   | "Legal";
 
-export type NavVisibility = "practitioner" | "owner";
+export type NavVisibility = "practitioner" | "owner" | "own-hours";
 
 export type NavFeatureFlag = "googleCalendar";
 
@@ -27,6 +27,7 @@ export type NavEntry = {
 export type NavSearchContext = {
   isOwner: boolean;
   googleCalendarEnabled: boolean;
+  separateSchedules?: boolean;
 };
 
 export const NAV_ENTRIES: readonly NavEntry[] = [
@@ -387,6 +388,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["availability", "hours", "opening hours", "working hours", "business hours", "schedule", "when i work", "my hours"],
     visibility: "owner",
     priority: 350,
+  },
+  {
+    id: "settings-own-hours",
+    title: "Your hours and time off",
+    category: "Settings",
+    href: "/settings/availability",
+    description: "Your own working hours, days off and blocked time",
+    keywords: ["availability", "hours", "my hours", "working hours", "weekly hours", "schedule", "when i work", "special hours", "vacation", "holiday", "day off", "days off", "time off", "away", "block time", "blocked time"],
+    visibility: "own-hours",
+    priority: 356,
   },
   {
     id: "settings-services",
@@ -1096,6 +1107,7 @@ export function normalizeNavText(value: string): string {
 
 export function isNavEntryVisible(entry: NavEntry, ctx: NavSearchContext): boolean {
   if (entry.visibility === "owner" && !ctx.isOwner) return false;
+  if (entry.visibility === "own-hours" && (ctx.isOwner || !ctx.separateSchedules)) return false;
   if (entry.requiresFlag === "googleCalendar" && !ctx.googleCalendarEnabled) {
     return false;
   }

@@ -228,6 +228,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
     navContext = {
       isOwner: practitioner?.role === "owner",
       googleCalendarEnabled: studio.google_calendar_connection_enabled === true,
+      separateSchedules: studio.practitioner_capacity_enabled === true,
     };
   } catch {
     return { ok: false };
