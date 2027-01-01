@@ -52,7 +52,11 @@ const PRODUCTION_BASELINE = {
   OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
   HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
   TWILIO_FROM_NUMBER: "+16045550177",
+  SMS_PHONE_HASH_KEYS: JSON.stringify({ base: Buffer.alloc(32, 0x5c).toString("base64") }),
+  SMS_PHONE_HASH_ACTIVE_KEY: "base",
 };
+const LIVE_PROJECT = "prj_pJUjs6ImP01FBPqrZyiJRpbpJ2mk";
+const KAPPA_PROJECT = "prj_9hobrfstLFazRbAr1sGHsfiJLlZl";
 
 function run(env: Record<string, string>) {
   return spawnSync("node", [SCRIPT_PATH], {
@@ -101,12 +105,8 @@ describe("check-production-env-gates script (PR #262)", () => {
 
   it("PASSES a production build when Upstash vars AND OPS_ALERT_EMAILS are present", () => {
     const r = run({
-      VERCEL_ENV: "production",
-      UPSTASH_REDIS_REST_URL: URL_SENTINEL,
-      UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
+      ...PRODUCTION_BASELINE,
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
-      HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
-      TWILIO_FROM_NUMBER: "+16045550177",
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS public-rate-limit-env/m);
@@ -170,12 +170,8 @@ describe("check-production-env-gates script (PR #262)", () => {
 
   it("PASSES with a multi-recipient OPS_ALERT_EMAILS and never prints the addresses", () => {
     const r = run({
-      VERCEL_ENV: "production",
-      UPSTASH_REDIS_REST_URL: URL_SENTINEL,
-      UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
+      ...PRODUCTION_BASELINE,
       OPS_ALERT_EMAILS: `${OPS_EMAIL_SENTINEL}, second-secret@example.invalid`,
-      HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
-      TWILIO_FROM_NUMBER: "+16045550177",
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS ops-alert-delivery-env/m);
@@ -965,18 +961,40 @@ describe("the day the shared number's older rules end", () => {
   });
 });
 
-describe("the phone-hash keys must be both unset, or both set and usable by the runtime", () => {
+describe("the phone-hash keys must be set and usable by the runtime, except on the test site", () => {
   const KEY = Buffer.alloc(32, 0x5a).toString("base64");
   const SHORT = Buffer.alloc(16, 0x5a).toString("base64");
-  const keyed = (keys: string | undefined, active: string | undefined) => {
-    const env: Record<string, string> = { ...PRODUCTION_BASELINE };
-    if (keys !== undefined) env.SMS_PHONE_HASH_KEYS = keys;
-    if (active !== undefined) env.SMS_PHONE_HASH_ACTIVE_KEY = active;
+  const keyed = (keys: string | undefined, active: string | undefined, project?: string) => {
+    const env: Record<string, string> = { ...PRODUCTION_BASELINE, ...(project === undefined ? {} : { VERCEL_PROJECT_ID: project }) };
+    for (const [name, value] of [["SMS_PHONE_HASH_KEYS", keys], ["SMS_PHONE_HASH_ACTIVE_KEY", active]] as const) {
+      if (value === undefined) delete env[name];
+      else env[name] = value;
+    }
     return run(env);
   };
+  const UNSET = [["unset", undefined], ["empty, which the runtime reads as unset", ""]] as const;
+  const LIVE = [["the live project", LIVE_PROJECT], ["an unknown project", "prj_other"], ["no project id", undefined]] as const;
+  it.each(LIVE.flatMap(([site, project]) => UNSET.map(([how, value]) => [site, how, project, value] as const)))(
+    "FAILS for %s with both %s",
+    (_site, _how, project, value) => {
+      const r = keyed(value, value, project);
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      expect(r.stderr).toMatch(/^FAIL sms-phone-hash-env: SMS_PHONE_HASH_KEYS and SMS_PHONE_HASH_ACTIVE_KEY are both unset\./m);
+      expect(r.stderr.match(/^FAIL /gm)).toHaveLength(1);
+    },
+  );
+  it.each(UNSET)("PASSES on Kappa, the test site, with both %s", (_how, value) => {
+    const r = keyed(value, value, KAPPA_PROJECT);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^PASS sms-phone-hash-env: .*both unset, which only the test site may do/m);
+  });
+  it("still FAILS on Kappa when only one of the two is set", () => {
+    expect(keyed(undefined, "idsentinel", KAPPA_PROJECT).status).toBe(1);
+  });
+  it.each([["a preview", { VERCEL_ENV: "preview" }], ["a local build", {}]])("does not check %s of the live project", (_name, env) => {
+    expect(run({ ...env, VERCEL_PROJECT_ID: LIVE_PROJECT } as Record<string, string>).status).toBe(0);
+  });
   it.each<[string, string | undefined, string | undefined, string]>([
-    ["both unset", undefined, undefined, "both unset"],
-    ["both empty, which the runtime reads as unset", "", "", "both unset"],
     ["one key", JSON.stringify({ idsentinel: KEY }), "idsentinel", "set and usable"],
     ["a second key kept beside the active one", JSON.stringify({ old: Buffer.alloc(32, 0x5b).toString("base64"), idsentinel: KEY }), "idsentinel", "set and usable"],
   ])("PASSES with %s", (_name, keys, active, said) => {

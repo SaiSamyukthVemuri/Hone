@@ -485,7 +485,7 @@ async function settingsPage() {
 async function failures() {
   await acrossTheSwitch({});
   const gate = (env: Record<string, string>) => {
-    const r = script("check-production-env-gates.mjs", [], { VERCEL_ENV: "production", UPSTASH_REDIS_REST_URL: "https://x.invalid", UPSTASH_REDIS_REST_TOKEN: "x", OPS_ALERT_EMAILS: "ops@harness.local", TWILIO_FROM_NUMBER: SHARED_NUMBER, ...env });
+    const r = script("check-production-env-gates.mjs", [], { VERCEL_ENV: "production", UPSTASH_REDIS_REST_URL: "https://x.invalid", UPSTASH_REDIS_REST_TOKEN: "x", OPS_ALERT_EMAILS: "ops@harness.local", TWILIO_FROM_NUMBER: SHARED_NUMBER, SMS_PHONE_HASH_KEYS: w.phone_keys!, SMS_PHONE_HASH_ACTIVE_KEY: "first", ...env });
     return r.code;
   };
   found.build_check = {

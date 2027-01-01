@@ -160,7 +160,11 @@ const SMS_PHONE_HASH_PROBLEM = {
 
 async function smsPhoneHashGate() {
   const unset = SMS_PHONE_HASH_ENV.filter(isMissing);
-  if (unset.length === SMS_PHONE_HASH_ENV.length) return { pass: true, dormant: true };
+  if (unset.length === SMS_PHONE_HASH_ENV.length) {
+    // Security: only the known test site may build without the keys. An unknown project counts as the live site.
+    const { deploySite } = await import("../lib/deploy-site.ts");
+    return deploySite() === "kappa" ? { pass: true, dormant: true } : { pass: false, problem: `${SMS_PHONE_HASH_ENV.join(" and ")} are both unset` };
+  }
   if (unset.length > 0) return { pass: false, problem: `${unset[0]} is unset while the other is set` };
   // Constraint: the runtime's own parser decides, so this check cannot drift from what a send accepts.
   await import("./register-ts-imports.mjs");
@@ -251,15 +255,16 @@ async function main() {
   if (phoneHash.pass) {
     process.stdout.write(
       phoneHash.dormant
-        ? `PASS sms-phone-hash-env: ${SMS_PHONE_HASH_ENV.join(" and ")} are both unset.\n`
+        ? `PASS sms-phone-hash-env: ${SMS_PHONE_HASH_ENV.join(" and ")} are both unset, which only the test site may do.\n`
         : `PASS sms-phone-hash-env: ${SMS_PHONE_HASH_ENV.join(" and ")} are set and usable.\n`,
     );
   } else {
     failed = true;
     process.stderr.write(
       `FAIL sms-phone-hash-env: ${phoneHash.problem}.\n` +
-        `With this value no text is sent and an inbound STOP is not recorded. Fix: set both ${SMS_PHONE_HASH_ENV.join(" and ")} correctly ` +
-        `in the Vercel Production environment (docs/10_DEPLOYMENT_AND_ENV.md), or unset both if no key was ever used, then redeploy.\n`,
+        `Without usable keys no STOP or START is recorded. A STOP is at most held on the client and waitlist rows with that phone, without its message id, ` +
+        `and a phone with no such row gets no block at all. Fix: set both ${SMS_PHONE_HASH_ENV.join(" and ")} correctly ` +
+        `in the Vercel Production environment (docs/10_DEPLOYMENT_AND_ENV.md), then redeploy.\n`,
     );
   }
 
