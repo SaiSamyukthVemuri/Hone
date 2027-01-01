@@ -33,7 +33,7 @@ async function openedForm(run: (page: { container: HTMLElement; click: (label: s
   });
   try {
     await act(async () => root.render(createElement(BookAppointment, {
-      clientId: "client", defaultDate: "2030-01-07", timezone: "UTC", isOwner: true, practitionerCapacityEnabled: false,
+      clientId: "client", defaultDate: "2030-01-07", timezone: "UTC", timeFormat: "12h", isOwner: true, practitionerCapacityEnabled: false,
       services: [{ id: "service", name: "Consultation", modality: "consultation", default_duration_minutes: 30, price_cents: 0 }] as never,
       currentPractitionerId: "owner", currentPractitionerName: "Owner",
     })));
