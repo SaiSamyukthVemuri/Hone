@@ -270,7 +270,7 @@ describe("row hygiene", () => {
     // edge on a phone and from the right on `sm:` and up.
     const ACTIONS = read("app/(app)/dashboard/visit-actions.tsx");
     expect(ACTIONS).toMatch(/data-testid="today-row-actions" className=\{cx\("flex min-w-0 flex-wrap items-start gap-1\.5[ "]/);
-    expect(ACTIONS).toMatch(/aria-label="Visit links" className="flex min-w-0 flex-wrap items-start gap-1\.5"/);
+    expect(ACTIONS).toMatch(/aria-label="Visit links" className=\{cx\("flex min-w-0 flex-wrap items-start gap-1\.5"/);
     // FIDELITY C: the strip now lives inside the closed-by-default visit details, left-aligned.
     expect(ROW).toMatch(/testId="today-row-details"/);
   });

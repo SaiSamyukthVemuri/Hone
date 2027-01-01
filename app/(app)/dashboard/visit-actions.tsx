@@ -12,6 +12,9 @@ export const VISIT_BODY_WIDTH = "grow basis-[clamp(18rem,calc((34rem-100%)*999),
 export const VISIT_TEXT_WIDTH = "min-w-0 grow basis-[clamp(0rem,calc((13rem-100%)*999),100%)]";
 export const UNDER_VISIT_TEXT = "pl-[clamp(0rem,calc((100%-13rem)*999),5.75rem)]";
 const VISIT_ACTIONS_PLACE = "max-w-full pl-[clamp(0rem,min(calc((34rem-100%)*999),calc((100%-20rem)*999)),5.75rem)] sm:ml-auto page:not-has-[a,div]:-my-2";
+// Constraint: from 46rem up (every iPad, both ways) a row always has 35rem for its buttons, so they stay on one line; below that they may wrap.
+const ONE_LINE = "min-[46rem]:flex-nowrap min-[46rem]:[&_:is(a,button)]:whitespace-nowrap";
+const LINKS_FIT = "min-[46rem]:max-xl:gap-1 min-[46rem]:max-xl:[&>a]:px-2 lg:max-xl:-ml-[5.75rem]";
 
 export function VisitActionRow({ checkout, chartHref, finishVisit, more }: {
   checkout: ReactNode;
@@ -20,7 +23,7 @@ export function VisitActionRow({ checkout, chartHref, finishVisit, more }: {
   more: ReactNode;
 }) {
   return (
-    <div data-testid="today-row-actions" className={cx("flex min-w-0 flex-wrap items-start gap-1.5 max-sm:gap-x-1", VISIT_ACTIONS_PLACE)}>
+    <div data-testid="today-row-actions" className={cx("flex min-w-0 flex-wrap items-start gap-1.5 max-sm:gap-x-1", ONE_LINE, VISIT_ACTIONS_PLACE)}>
       {checkout}
       {chartHref && (
         <ChartLink href={chartHref} />
@@ -46,36 +49,38 @@ export function VisitLinks({ checkout, chartHref, rebookHref, clientHref, nextAc
   children?: ReactNode;
 }) {
   return (
-    <div role="group" aria-label="Visit links" className="flex min-w-0 flex-wrap items-start gap-1.5">
-      {chartHref && (
-        <PendingLink href={chartHref} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={VISIT_ACTION_CLASS}>
-          Chart
+    <>
+      <div role="group" aria-label="Visit links" className={cx("flex min-w-0 flex-wrap items-start gap-1.5", ONE_LINE, LINKS_FIT)}>
+        {chartHref && (
+          <PendingLink href={chartHref} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={VISIT_ACTION_CLASS}>
+            Chart
+          </PendingLink>
+        )}
+        <PendingLink href={rebookHref} data-testid="today-rebook" pendingLabel="Opening calendar…" className={VISIT_ACTION_CLASS}>
+          Rebook
         </PendingLink>
-      )}
-      <PendingLink href={rebookHref} data-testid="today-rebook" pendingLabel="Opening calendar…" className={VISIT_ACTION_CLASS}>
-        Rebook
-      </PendingLink>
-      {nextAction && (
-        <PendingLink href={nextAction.href} data-testid="today-next-action" pendingLabel="Opening…" className={VISIT_ACTION_CLASS}>
-          {nextAction.label}
+        {nextAction && (
+          <PendingLink href={nextAction.href} data-testid="today-next-action" pendingLabel="Opening…" className={VISIT_ACTION_CLASS}>
+            {nextAction.label}
+          </PendingLink>
+        )}
+        {clientHref && nextAction?.href !== clientHref && (
+          <PendingLink href={clientHref} data-testid="today-open-client" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
+            Open client
+          </PendingLink>
+        )}
+        <PendingLink href={consultation.href} data-testid="today-consultation-notes" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
+          {consultation.label}
         </PendingLink>
-      )}
-      {clientHref && nextAction?.href !== clientHref && (
-        <PendingLink href={clientHref} data-testid="today-open-client" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
-          Open client
-        </PendingLink>
-      )}
-      <PendingLink href={consultation.href} data-testid="today-consultation-notes" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
-        {consultation.label}
-      </PendingLink>
-      {intake && (
-        <PendingLink href={intake.href} data-testid="today-review-intake" pendingLabel="Opening intake…" className={QUIET_ACTION_CLASS}>
-          {intake.label}
-        </PendingLink>
-      )}
-      {children}
+        {intake && (
+          <PendingLink href={intake.href} data-testid="today-review-intake" pendingLabel="Opening intake…" className={QUIET_ACTION_CLASS}>
+            {intake.label}
+          </PendingLink>
+        )}
+        {children}
+      </div>
       {checkout}
-    </div>
+    </>
   );
 }
 

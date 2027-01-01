@@ -63,6 +63,17 @@ describe("1. the step due and Chart on the closed visit, every other link in ONE
     expect(row - indent).toBeGreaterThanOrEqual(CHECKOUT_CHART_DETAILS);
     expect(indent).toBe(row >= 320 ? 92 : 0);
   });
+  it("on a tablet either way, each group of buttons stays on one line and each label on one line", () => {
+    for (const group of [closedActions(checkoutControl), openedLinks()]) {
+      const classes = attr(group.slice(0, group.indexOf(">") + 1), "class").split(" ");
+      expect(classes).toContain("min-[46rem]:flex-nowrap");
+      expect(classes).toContain("min-[46rem]:[&amp;_:is(a,button)]:whitespace-nowrap");
+    }
+  });
+  it("a Checkout that has to wait has its own line under the links, so it cannot push them out of the card", () => {
+    const html = openedLinks({ checkout: createElement("p", { id: "waits" }) });
+    expect(html).toMatch(/^<div role="group".*<\/div><p id="waits"><\/p>$/);
+  });
   it("Finish visit, the step due for somebody who takes no payments, is on the closed visit too", () => {
     const html = closedActions(null, { finishVisit: { href: "/calendar/a1", label: "Finish visit" } });
     expect(tags(html, /<a\b[^>]*data-testid="today-next-action"[^>]*>/g)).toHaveLength(1);
