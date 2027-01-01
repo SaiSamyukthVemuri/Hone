@@ -26,10 +26,11 @@ const services = ["consultation", "treatment"].map((id) => ({id, name: id, modal
 let root: Root;
 let host: HTMLDivElement;
 const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
-async function mount(context: DashboardRebook = origin) {
+async function mount(context: DashboardRebook | null = origin) {
   await act(async () => root.render(createElement(DashboardRebookContext.Provider, {value: context},
     createElement(QuickBookDrawer, {
-      open: true, draft: {localDate: "2040-02-05", localTime: "10:00"}, clients: [], services,
+      open: true, draft: {localDate: "2040-02-05", localTime: "10:00", ...(!context && {opening: {clientId: "person", serviceId: "treatment"}})} as never,
+      clients: context ? [] : [{id: "person", name: "Mo", email: null, phone: null, pronouns: null}], services,
       studioTimezone: "America/Toronto", timeFormat: "24h", practitionerCapacityEnabled: true,
       isOwner: true, currentPractitionerId: "owner", currentPractitionerName: "Owner", onClose: calls.close,
     }))));
@@ -56,11 +57,26 @@ describe("booking another visit from the dashboard", () => {
     expect(calls.replace).toHaveBeenCalledWith(origin.dashboardHref);
     expect(calls.refresh).not.toHaveBeenCalled();
   });
-  it("opens the booked visit with the warning when its confirmation email was not sent", async () => {
-    calls.book.mockResolvedValue({ok: true, appointmentId: id, clientEmail: "not_sent"});
-    await mount();
+  it.each(["not_sent", "unconfirmed", "closed", "no_address"])("returns to the source row with its warning when the new visit's email ended %s", async (clientEmail) => {
+    calls.book.mockResolvedValue({ok: true, appointmentId: "new-visit", clientEmail});
+    await mount({...origin, dashboardHref: `/dashboard?period=month&day=2030-01-16#appointment-${id}`});
     await act(async () => button("Book appointment").click());
-    expect(calls.push).toHaveBeenCalledWith(`/calendar/${id}?client_email=not_sent`);
+    expect(calls.replace).toHaveBeenCalledExactlyOnceWith(`/dashboard?period=month&day=2030-01-16&client_email=${clientEmail}&rebooked=${id}#appointment-${id}`);
+    expect(calls.push).not.toHaveBeenCalled();
+  });
+  it("a dashboard address without a query still carries the warning before the row", async () => {
+    calls.book.mockResolvedValue({ok: true, appointmentId: "new-visit", clientEmail: "not_sent"});
+    await mount({...origin, dashboardHref: `/dashboard#appointment-${id}`});
+    await act(async () => button("Book appointment").click());
+    expect(calls.replace).toHaveBeenCalledExactlyOnceWith(`/dashboard?client_email=not_sent&rebooked=${id}#appointment-${id}`);
+  });
+  it("an ordinary booking still opens the booked visit with the warning", async () => {
+    calls.book.mockResolvedValue({ok: true, appointmentId: "new-visit", clientEmail: "not_sent"});
+    calls.last.mockResolvedValue({ok: true, lastService: null});
+    await mount(null);
+    await act(async () => button(slot.startLabel).click());
+    await act(async () => button("Book appointment").click());
+    expect(calls.push).toHaveBeenCalledExactlyOnceWith("/calendar/new-visit?client_email=not_sent");
     expect(calls.replace).not.toHaveBeenCalled();
   });
   it("keeps a lost slot in the drawer, shows the error, and clears the attempted time", async () => {

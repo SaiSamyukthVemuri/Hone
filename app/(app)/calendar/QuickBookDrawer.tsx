@@ -492,12 +492,19 @@ export function QuickBookDrawer({
         }
         return;
       }
-      if (r.clientEmail) {
-        router.push(`/calendar/${r.appointmentId}?client_email=${r.clientEmail}`);
+      if (rebook) {
+        if (!r.clientEmail) {
+          router.replace(rebook.dashboardHref);
+          return;
+        }
+        const back = new URL(rebook.dashboardHref, window.location.origin);
+        back.searchParams.set("client_email", r.clientEmail);
+        back.searchParams.set("rebooked", rebook.appointmentId);
+        router.replace(`${back.pathname}${back.search}${back.hash}`);
         return;
       }
-      if (rebook) {
-        router.replace(rebook.dashboardHref);
+      if (r.clientEmail) {
+        router.push(`/calendar/${r.appointmentId}?client_email=${r.clientEmail}`);
         return;
       }
       router.refresh();

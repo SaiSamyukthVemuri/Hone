@@ -8,6 +8,7 @@ import { getNextVisitsForRoster } from "@/lib/dashboard/next-visit-for-roster";
 import { computeTimeInsights, formatInsightHours, insightPeriod } from "@/lib/calendar/time-insights";
 import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
 import Link from "next/link";
+import { ClientEmailProblemNotice } from "@/components/appointment/client-email-problem-notice";
 import { buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
 import { PendingLink } from "@/components/pending-link";
@@ -172,7 +173,7 @@ const DAY_NAV_DIVIDE = " border-l border-neutral-300 dark:border-neutral-700";
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[]; setup?: string }>;
+  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[]; setup?: string; client_email?: string; rebooked?: string }>;
 }) {
   const sp = await searchParams;
   const period: ReportingPeriod = isReportingPeriod(sp.period)
@@ -552,6 +553,7 @@ export default async function DashboardPage({
   return (
     <Overview open={overviewOpen}>
     <div className="flex flex-col gap-10">
+      {sp.client_email && !visibleAppointments.some((appt) => appt.id === sp.rebooked) && <ClientEmailProblemNotice value={sp.client_email} />}
       <DashboardPanels attentionCollapsed={attentionCollapsed} underBirthdays={birthdayRows?.length !== 0}>
       <header className="flex flex-col gap-y-1 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-x-2 lg:order-first lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:contents">
@@ -608,6 +610,7 @@ export default async function DashboardPage({
         rows={visibleAppointments.map((appt) => ({
           appt,
           rebookHref: dashboardRebookCalendarHref(appt.id, selectedDayLocal, period),
+          rebookedEmail: appt.id === sp.rebooked ? sp.client_email : undefined,
           todayBirthdayIds,
           viewerId: practitioner.id,
           nextVisit: nextVisits === null ? "unavailable" : nextVisits.get(appt.id) ?? null,
