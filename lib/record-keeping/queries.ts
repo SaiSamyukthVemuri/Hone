@@ -15,7 +15,7 @@ import {
   type ProbeLotInventoryRow,
   type ProbeLotOption,
 } from "@/lib/record-keeping/probe-lot-inventory";
-import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
 import {
   SUPPLY_EXPIRING_WITHIN_DAYS,
   supplyExpiryHorizon,
@@ -57,6 +57,28 @@ export async function getSterileItemRecords(
   return read(200);
 }
 
+export async function getSterileItemForReminder(
+  studioId: string,
+  itemId: string,
+): Promise<RecordKeepingSterileItem | null> {
+  if (!isRecordUuid(itemId)) return null;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("record_keeping_sterile_items")
+      .select("*")
+      .eq("studio_id", studioId)
+      .eq("id", itemId)
+      .is("date_discarded", null)
+      .is("used_up_on", null)
+      .maybeSingle();
+    if (error || !data) return null;
+    return data as RecordKeepingSterileItem;
+  } catch {
+    return null;
+  }
+}
+
 export const EXPIRING_SUPPLIES_LIMIT = 50;
 
 export async function getExpiringSterileItems(
@@ -91,9 +113,10 @@ export async function getExpiringSterileItems(
 
 export async function getProbeLotInventory(
   studioId: string,
+  timezone: string,
 ): Promise<ProbeLotOption[]> {
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTz(timezone);
   const { data } = await supabase
     .from("record_keeping_sterile_items")
     .select(
@@ -154,6 +177,7 @@ export async function getLatestProbeLotByProbeKey(
 
 export async function getProbeLotSuggestions(
   studioId: string,
+  timezone: string,
 ): Promise<ProbeLotSuggestions> {
   const supabase = await createClient();
   const { data } = await supabase
@@ -248,7 +272,7 @@ export async function getProbeLotSuggestions(
     .map((s) => s.lastChartedInventoryItemId)
     .filter((id): id is string => !!id);
   if (chartedIds.length > 0) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayInTz(timezone);
     const lifecycle = await getInventoryLifecycleByIds(studioId, chartedIds);
     for (const s of [...Object.values(byKey), ...Object.values(byLabel)]) {
       const id = s.lastChartedInventoryItemId;

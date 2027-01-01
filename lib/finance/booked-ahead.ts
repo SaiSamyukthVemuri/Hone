@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { aheadPrice, bookedMinutes, buildAhead, type Ahead } from "./booked-ahead-model";
 import { loadPracticeMoneyFigures } from "./practice-money";
 import { quickbooksTotalsFromStatement } from "./quickbooks-export";
-import { buildStatement } from "./statement";
+import { buildStatement, type Statement } from "./statement";
 import { readAppointmentsKeyset, readMoneyForAppointments } from "./statement-money-read";
 
 type StudioRef = { id: string; timezone: string };
@@ -31,11 +31,16 @@ function ownerOnly(viewer: { viewerIsOwner: true }) {
 }
 
 // Constraint: a missing response cannot establish an empty calendar or absence of an agreed price.
-async function complete<T extends { data: unknown }>(request: PromiseLike<T>): Promise<T> {
+export async function complete<T extends { data: unknown }>(request: PromiseLike<T>): Promise<T> {
   const part = await request;
   if (!Array.isArray(part.data)) throw new Error("Incomplete projection");
   return part;
 }
+
+// Security: client prices are owner-only. Every caller refuses other roles first.
+export const readOwnPrices = (supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, clientIds: readonly string[]) =>
+  readInChunks<OwnPrice>(clientIds, (chunk) =>
+    complete(supabase.from("client_pricing").select("client_id, service_name, price_cents, notes, effective_from").eq("studio_id", studioId).in("client_id", chunk)));
 
 // Security: the cover reads counts and time. Only Show requests the amount.
 export async function loadNextWeekCount(studio: StudioRef, viewer: { viewerIsOwner: true }, now: Date) {
@@ -84,8 +89,7 @@ export async function loadBookedAhead(studio: StudioRef, week: AheadWeek, viewer
     const ids = (pick: (row: VisitRow) => string | null) => [...new Set(visits.data!.map(pick).filter((id) => id !== null))];
     const team = ids((row) => row.practitioner_id);
     const [own, names] = await Promise.all([
-      readInChunks<OwnPrice>(ids((row) => row.client_id), (chunk) =>
-        complete(supabase.from("client_pricing").select("client_id, service_name, price_cents, notes, effective_from").eq("studio_id", studio.id).in("client_id", chunk))),
+      readOwnPrices(supabase, studio.id, ids((row) => row.client_id)),
       readInChunks<{ id: string; display_name: string | null }>(team, (chunk) =>
         supabase.from("practitioners").select("id, display_name").eq("studio_id", studio.id).in("id", chunk)),
     ]);
@@ -128,7 +132,13 @@ async function collectedBetween(studio: StudioRef, sunday: string, currency: Pay
   if (!visits.ok) return null;
   const money = await readMoneyForAppointments(supabase, studio.id, visits.rows.map((v) => v.id));
   if (!money.ok) return null;
-  const { all, reconciliation } = buildStatement({ studioCurrency: currency, appointments: visits.rows, cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows });
+  return netCollected(buildStatement({ studioCurrency: currency, appointments: visits.rows, cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows }));
+}
+
+export type NetCollected = NonNullable<WeekSoFar["collected"]>;
+
+// Constraint: the one collected figure of the Business overview, payments less every refund by visit date.
+export function netCollected({ all, reconciliation }: Statement): NetCollected | null {
   if (reconciliation.rowsWithoutAppointment || reconciliation.rowsClassified !== reconciliation.rowsIn) return null;
   const { paymentsCents, refundsCents, netCents } = quickbooksTotalsFromStatement(all);
   if (![paymentsCents, refundsCents, netCents].every(Number.isSafeInteger)) return null;

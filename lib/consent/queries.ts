@@ -11,8 +11,13 @@ import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 export type ConsentFormTemplateForPractitioner = ConsentFormTemplate;
 
 export type CardAuthorizationScope = { includeCardAuthorization: boolean };
+type SummaryScope = CardAuthorizationScope & { summaryOnly: true };
+type DetailScope = CardAuthorizationScope & { summaryOnly?: false };
 
-const CARD_AUTHORIZATION_FORM_TYPE = "card_authorization";
+export type ProfileConsentTemplate = Pick<
+  ConsentFormTemplate,
+  "id" | "title" | "form_type" | "version" | "status" | "is_live"
+>;
 
 const NON_FINANCE_FORM_TYPES = [
   "general",
@@ -23,15 +28,24 @@ const NON_FINANCE_FORM_TYPES = [
 
 export type ConsentTemplatesCheck<T> = { status: "ok"; templates: T[] } | { status: "unavailable" };
 
+export function checkConsentTemplatesForStudio(
+  studioId: string,
+  scope: DetailScope,
+): Promise<ConsentTemplatesCheck<ConsentFormTemplateForPractitioner>>;
+export function checkConsentTemplatesForStudio(
+  studioId: string,
+  scope: SummaryScope,
+): Promise<ConsentTemplatesCheck<ProfileConsentTemplate>>;
 export async function checkConsentTemplatesForStudio(
   studioId: string,
-  scope: CardAuthorizationScope,
-): Promise<ConsentTemplatesCheck<ConsentFormTemplateForPractitioner>> {
+  scope: SummaryScope | DetailScope,
+): Promise<ConsentTemplatesCheck<ProfileConsentTemplate>> {
   const admin = createAdminClient();
-  let query = admin
-    .from("consent_form_templates")
-    .select("*")
-    .eq("studio_id", studioId);
+  const templates = admin.from("consent_form_templates");
+  const selection = scope.summaryOnly
+    ? templates.select("id, title, form_type, version, status, is_live")
+    : templates.select("*");
+  let query = selection.eq("studio_id", studioId);
   if (scope.includeCardAuthorization !== true) {
     query = query.in("form_type", [...NON_FINANCE_FORM_TYPES]);
   }
@@ -48,12 +62,12 @@ export async function checkConsentTemplatesForStudio(
     );
     return { status: "unavailable" };
   }
-  return { status: "ok", templates: (data ?? []) as ConsentFormTemplateForPractitioner[] };
+  return { status: "ok", templates: data ?? [] };
 }
 
 export async function getConsentTemplatesForStudio(
   studioId: string,
-  scope: CardAuthorizationScope,
+  scope: DetailScope,
 ): Promise<ConsentFormTemplateForPractitioner[]> {
   const r = await checkConsentTemplatesForStudio(studioId, scope);
   return r.status === "ok" ? r.templates : [];
@@ -171,11 +185,26 @@ export type PractitionerSignatureSummary = Pick<
   | "created_at"
 >;
 
+export type ProfileConsentSignature = Pick<
+  PractitionerSignatureSummary,
+  "template_id" | "template_version" | "response" | "signed_at"
+>;
+
+export function getLatestSignaturesForPractitionerView(
+  studioId: string,
+  clientId: string,
+  scope: DetailScope,
+): Promise<PractitionerSignatureSummary[]>;
+export function getLatestSignaturesForPractitionerView(
+  studioId: string,
+  clientId: string,
+  scope: SummaryScope,
+): Promise<ProfileConsentSignature[]>;
 export async function getLatestSignaturesForPractitionerView(
   studioId: string,
   clientId: string,
-  scope: CardAuthorizationScope,
-): Promise<PractitionerSignatureSummary[]> {
+  scope: SummaryScope | DetailScope,
+): Promise<ProfileConsentSignature[]> {
   const admin = createAdminClient();
   let allowedTemplateIds: string[] | null = null;
   let authorizedSignatureIds: string[] = [];
@@ -210,11 +239,13 @@ export async function getLatestSignaturesForPractitionerView(
     );
     if (allowedTemplateIds.length === 0) return [];
   }
-  let query = admin
-    .from("client_consent_signatures")
-    .select(
-      "id, template_id, template_title_snapshot, template_version, signature_name, signed_at, response, template_body_snapshot, response_label_snapshot, template_hash, created_at",
-    )
+  const signatures = admin.from("client_consent_signatures");
+  const selection = scope.summaryOnly
+    ? signatures.select("template_id, template_version, response, signed_at")
+    : signatures.select(
+        "id, template_id, template_title_snapshot, template_version, signature_name, signed_at, response, template_body_snapshot, response_label_snapshot, template_hash, created_at",
+      );
+  let query = selection
     .eq("studio_id", studioId)
     .eq("client_id", clientId);
   if (allowedTemplateIds) {
@@ -235,12 +266,11 @@ export async function getLatestSignaturesForPractitionerView(
     return [];
   }
   const seen = new Set<string>();
-  const result: PractitionerSignatureSummary[] = [];
+  const result: ProfileConsentSignature[] = [];
   for (const row of data ?? []) {
-    const r = row as PractitionerSignatureSummary;
-    if (seen.has(r.template_id)) continue;
-    seen.add(r.template_id);
-    result.push(r);
+    if (seen.has(row.template_id)) continue;
+    seen.add(row.template_id);
+    result.push(row);
   }
   return result;
 }

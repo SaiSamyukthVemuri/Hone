@@ -94,6 +94,12 @@ describe("receptionist booking", () => {
     });
     expect(refresh).toHaveBeenCalledWith("/desk");
   });
+  it("tells the desk that an archived client has to be unarchived first", async () => {
+    rpc.mockResolvedValue({ data: [{ result: "invalid_client", appointment_id: null }], error: null });
+    expect(await bookDeskOpeningAction(request)).toEqual({
+      ok: false, error: "This client is archived or no longer available. Ask a practitioner to unarchive them first, or find the client again.",
+    });
+  });
   it("rejects a stale studio, over-wide date range or malformed dates before any RPC", async () => {
     expect((await bookDeskOpeningAction({ ...request, studioId: id(8) })).ok).toBe(false);
     expect((await findDeskOpeningsAction({ ...dates, toDate: "2099-01-13" })).ok).toBe(false);

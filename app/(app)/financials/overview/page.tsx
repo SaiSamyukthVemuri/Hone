@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { SnapshotFigures } from "@/components/practice-snapshot/snapshot-figures";
 import { readAheadWeek } from "@/lib/booking/reporting-period";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
@@ -18,6 +19,9 @@ export default async function BusinessOverviewPage({ searchParams }: { searchPar
   return (
     <div className="flex w-full max-w-[920px] flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+      <div className="rounded-xl border border-line bg-surface px-4 pb-1 pt-2">
+        <SnapshotFigures studioId={studio.id} />
+      </div>
       <Suspense key={week} fallback={<BookedAheadPending week={week} />}>
         <BookedAhead studio={studio} viewer={practitioner} week={week} />
       </Suspense>

@@ -54,6 +54,14 @@ describe("finishBooking", () => {
     expect(d.submitIntake).not.toHaveBeenCalled();
   });
 
+  it("a refused booking, also on a retry, still says that the intake is saved", async () => {
+    const refused = { ok: false as const, error: "That time is no longer available." };
+    for (const sequence of [[steps(true, []), steps(false, [])], [steps(false, [])]]) {
+      const d = { ...deps({ sequence }), book: vi.fn(async () => refused) };
+      expect(await finishBooking({ offered: new Map(), intakeReady: true }, d)).toEqual({ ...refused, intakeSaved: true });
+    }
+  });
+
   it("a retry after a partial signing failure is not 'forms changed': forms already signed are simply no longer owed", async () => {
     const d = deps({ sequence: [steps(false, [t("b")])] });
     const r = await finishBooking({ offered: new Map([["a", "h-a"], ["b", "h-b"]]), intakeReady: false }, d);

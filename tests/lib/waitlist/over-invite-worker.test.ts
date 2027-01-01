@@ -98,6 +98,16 @@ describe("over-invite worker", () => {
     expect(admitted).toBe(false);
     expect(calls).toEqual(["settle:i1:skipped:entry_not_sendable"]);
   });
+  it("an opening that ended or filled before the send is skipped under its own reason and never admitted or delivered", async () => {
+    for (const verdict of ["opening_expired", "opening_filled"] as const) {
+      let admitted = false;
+      const { d, calls } = deps({ mayStillSend: async () => verdict, admit: async () => { admitted = true; return { ok: true, result: "admitted", issued }; } });
+      const r = await runBatchChunk(d, undefined, BG);
+      expect(admitted).toBe(false);
+      expect(calls).toEqual([`settle:i1:skipped:${verdict}`]);
+      expect(r.ok && r.outcomes[0]).toMatchObject({ status: "skipped", reason: verdict });
+    }
+  });
   it("refused delivery settles failed; unknown settles failed with its own reason; neither resends here", async () => {
     for (const state of ["refused", "unknown"] as const) {
       const { d, calls } = deps({ deliver: async () => state });
