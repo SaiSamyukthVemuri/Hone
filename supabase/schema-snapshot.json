@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 385,
-    "last": "0710_notification_text_is_fixed.sql",
-    "sha256": "5053782c147d5983bca4ddd3139ba0e00451c812e9e6bda247b2f57a1c506a97"
+    "count": 386,
+    "last": "0748_payment_receipts.sql",
+    "sha256": "f7b295de45b3c38bfd195533e56bf5738183c14825ff27930277d442568928e9"
   },
   "public": {
     "tables": [
@@ -96,6 +96,7 @@
       "ops_alerts",
       "payment_charge_attempts",
       "payment_consents",
+      "payment_receipts",
       "payment_recovery_tokens",
       "payment_refund_failure_reviews",
       "payment_refund_reviews",
@@ -583,8 +584,10 @@
       "invalidate_waitlist_invitation_proof",
       "is_studio_member",
       "is_studio_owner",
+      "issue_client_payment_receipts",
       "issue_desk_card_proof",
       "issue_new_client_waitlist_invitation",
+      "issue_payment_receipts",
       "issue_scoped_new_client_waitlist_invitation",
       "issue_waitlist_preference_grant",
       "join_new_client_waitlist",
@@ -598,6 +601,7 @@
       "link_first_visit_to_verified_client",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
+      "list_client_payment_receipts",
       "list_dismissed_attention",
       "list_platform_rollout",
       "list_waitlist_times_feedback",
@@ -666,6 +670,10 @@
       "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
+      "payment_receipt_live",
+      "payment_receipt_snapshot",
+      "payment_receipts_guard",
+      "payment_receipts_issue_core",
       "payment_refund_failure_reviews_guard",
       "payment_refund_money",
       "payment_refund_reviews_cover",
