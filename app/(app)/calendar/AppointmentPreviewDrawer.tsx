@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
 import { formatTimeForStudio, localDateString, type TimeFormat } from "@/lib/booking/tz";
 import { appointmentDisplayStatus } from "./appointment-display-status";
 import { timeRangeLabel, weekdayLabel, monthDayLabel } from "./calendar-format";
-import { MoveAppointmentButton } from "./MoveAppointmentButton";
+import { MoveAppointmentButton, type MoveNotice } from "./MoveAppointmentButton";
 import { PractitionerTag } from "./PractitionerTag";
 import { calendarPractitionerIdentity } from "@/lib/calendar/practitioner-identity";
 
@@ -31,6 +32,8 @@ export function AppointmentPreviewDrawer({
   returnTo,
   onClose,
 }: Props) {
+  // Constraint: kept here, not in the button, because a move can take the visit off the week on screen.
+  const [moved, setMoved] = useState<MoveNotice | null>(null);
   useEffect(() => {
     if (!appointment) return;
     function onKey(e: KeyboardEvent) {
@@ -40,7 +43,17 @@ export function AppointmentPreviewDrawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [appointment, onClose]);
 
-  if (!appointment) return null;
+  if (!appointment) {
+    return (
+      <ConfirmDialog
+        open={moved !== null}
+        title={moved?.message ?? ""}
+        description={moved?.reminderNotice ?? ""}
+        cancelLabel="Close"
+        onCancel={() => setMoved(null)}
+      />
+    );
+  }
 
   const a = appointment;
   const start = new Date(a.starts_at);
@@ -143,7 +156,10 @@ export function AppointmentPreviewDrawer({
             studioTimezone={studioTimezone}
             timeFormat={timeFormat}
             className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
-            onMoved={onClose}
+            onMoved={(r) => {
+              if (r.reminderNotice) setMoved(r);
+              onClose();
+            }}
           />
         )}
 

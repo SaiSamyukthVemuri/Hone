@@ -36,7 +36,8 @@ beforeEach(async () => {
   await adminQuery(`update public.studios set timezone = 'UTC', buffer_minutes = 0 where id = $1`, [S.studioId]);
   await seedStudioWideOpenAllWeek(S.studioId);
   serviceId = (await adminQuery(`insert into public.services (studio_id, name, default_duration_minutes, price_cents, active) values ($1,'Synthetic service',30,0,true) returning id`, [S.studioId])).rows[0].id;
-  await adminQuery(`update public.clients set email = 'synthetic@harness.local', phone = '+14165550100', sms_consent_at = now() where id = $1`, [S.clientId]);
+  await adminQuery(`update public.clients set email = 'synthetic@harness.local', phone = $2, sms_consent_at = now() where id = $1`,
+    [S.clientId, `+1416${2_000_000 + Math.floor(Math.random() * 7_000_000)}`]); // Unique: an opt-out stops a number everywhere.
 });
 afterAll(closePool);
 
