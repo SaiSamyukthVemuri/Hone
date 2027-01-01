@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { divRoundHalfUp } from "@/lib/billing/tax/engine";
 import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
+import { localDateString } from "@/lib/booking/tz";
 import { dbFailureCode } from "@/lib/logging/error-class";
 
 export type AppointmentSaleTax =
@@ -54,20 +55,37 @@ function refusedRead(step: "active" | "rate" | "choice", code: string): Appointm
   return REFUSED;
 }
 
-// Constraint: an empty rate can hide a named tax that was not in force that day; never charge that untaxed.
+type VisitRow = {
+  starts_at?: string;
+  service_id?: string | null;
+  service?: { active?: boolean } | Array<{ active?: boolean }> | null;
+  studio?: { timezone?: string | null } | Array<{ timezone?: string | null }> | null;
+};
+type TaxPeriod = { id: string; effective_from: string; effective_to: string | null };
+const one = <T,>(row: T | T[] | null | undefined): T | null | undefined => (Array.isArray(row) ? row[0] : row);
+
+// Constraint: an empty rate is right before the studio's first tax began; after that it hides a missed tax, so never charge it untaxed.
 async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmentId: string): Promise<AppointmentSaleTax> {
-  const visit = await admin.from("appointments").select("service_id, service:services(active)")
+  const visit = await admin.from("appointments").select("starts_at, service_id, service:services(active), studio:studios(timezone)")
     .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
   if (visit.error) return refusedRead("choice", readFailureCode(visit.error));
-  const row = visit.data as { service_id?: string | null; service?: { active?: boolean } | Array<{ active?: boolean }> | null } | null;
+  const row = visit.data as VisitRow | null;
   if (!row?.service_id) return refusedRead("choice", "unexpected_shape");
-  const chosen = await admin.from("studio_tax_services").select("choice").eq("studio_id", studioId).eq("service_id", row.service_id).maybeSingle();
+  const chosen = await admin.from("studio_tax_services").select("choice, studio_tax_id").eq("studio_id", studioId).eq("service_id", row.service_id).maybeSingle();
   if (chosen.error) return refusedRead("choice", readFailureCode(chosen.error));
-  const choice = (chosen.data as { choice?: unknown } | null)?.choice;
+  const { choice, studio_tax_id: taxId } = (chosen.data ?? {}) as { choice?: unknown; studio_tax_id?: unknown };
   if (choice === "exempt") return { kind: "taxed", label: null, rateMilliPct: null };
-  if (choice !== "named_tax") return refusedRead("choice", "unexpected_shape");
-  const service = Array.isArray(row.service) ? row.service[0] : row.service;
-  return { kind: "refused", message: service?.active === false ? TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT : TAX_NOT_IN_FORCE_MESSAGE };
+  const timezone = one(row.studio)?.timezone;
+  if (choice !== "named_tax" || !row.starts_at || !timezone) return refusedRead("choice", "unexpected_shape");
+
+  const taxes = await admin.from("studio_taxes").select("id, effective_from, effective_to").eq("studio_id", studioId);
+  if (taxes.error) return refusedRead("choice", readFailureCode(taxes.error));
+  const periods = (taxes.data ?? []) as TaxPeriod[];
+  const named = periods.find((tax) => tax.id === taxId);
+  if (!named) return refusedRead("choice", "unexpected_shape");
+  const day = localDateString(new Date(row.starts_at), timezone);
+  if (!periods.some((tax) => tax.effective_from <= day)) return { kind: "taxed", label: null, rateMilliPct: null };
+  return { kind: "refused", message: one(row.service)?.active === false ? TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT : TAX_NOT_IN_FORCE_MESSAGE };
 }
 
 export async function loadAppointmentSaleTax(

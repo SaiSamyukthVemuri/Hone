@@ -37,7 +37,7 @@ const own = (s: Visit, sql: string, p: unknown[]): Promise<Row> =>
   asUser(s.practitionerUserId, (async (q: (t: string, p: unknown[]) => Promise<{ rows: Row[] }>) => (await q(sql, p)).rows[0]) as never) as Promise<Row>;
 const day = async (ago: number) => (await adminQuery(`select to_char((now() at time zone 'America/Toronto')::date - $1::int, 'YYYY-MM-DD') d`, [ago])).rows[0].d as string;
 
-async function studio(collect = true): Promise<{ s: Visit; old: string }> {
+async function studio(collect = true, firstTaxFrom = "2020-01-01"): Promise<{ s: Visit; old: string }> {
   const s = (await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none", bookedService: { name: "Synthetic service", priceCents: 8000 } })) as Visit;
   created.push(s.studioId);
   Object.assign(signedIn, { userId: s.practitionerUserId, studioId: s.studioId });
@@ -47,7 +47,7 @@ async function studio(collect = true): Promise<{ s: Visit; old: string }> {
   await adminQuery(`update public.appointments set starts_at = now() - interval '2 days', ends_at = now() - interval '47 hours' where id = $1`, [s.appointmentId]);
   await own(s, `select * from public.set_studio_tax_settings($1,0,'123456789RT0001','2020-01-01'::date)`, [s.studioId]);
   await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',true,true,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,'support@example.test')`, [s.studioId, randomUUID()]);
-  const old = await addTax(s, "HST", 13000, "2020-01-01");
+  const old = await addTax(s, "HST", 13000, firstTaxFrom);
   await choose(s, old);
   if (collect) expect((await own(s, `select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId])).result).toBe("on");
   return { s, old };
@@ -182,6 +182,18 @@ describe("CONTROL: unchanged payments", () => {
     const c = await studio();
     await choose(c.s, null);
     expect(await startSplit(c.s)).toMatchObject({ ok: true, state: { ledger: { bill: { totalCents: 8000 } } } });
+  });
+
+  it("a visit from before the studio's first tax started is paid at its price by card, cash and split bill", async () => {
+    const firstTax = async () => (await studio(true, await day(0))).s;
+    const a = await firstTax();
+    expect(await card(a)).toMatchObject({ ok: true });
+    expect(await attempt(a)).toEqual({ amount_cents: 8000, tax_cents: 0 });
+    const b = await firstTax();
+    expect(await settle(b)).toMatchObject({ ok: true });
+    expect(await live(b)).toMatchObject({ amount_cents: 8000, subtotal_cents: 8000, tax_cents: 0 });
+    const c = await firstTax();
+    expect(await startSplit(c)).toMatchObject({ ok: true, state: { ledger: { bill: { totalCents: 8000 } } } });
   });
 
   it("a studio that does not collect tax is paid at the price, even with a tax that had not started", async () => {

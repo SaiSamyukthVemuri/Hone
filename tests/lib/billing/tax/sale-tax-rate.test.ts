@@ -33,8 +33,10 @@ describe("the tax on a price, added on top", () => {
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string } | null }>;
 type Read = { data: unknown; error: { code?: string } | null };
+// 03:30 UTC on 2 June is still 1 June in Toronto.
+const VISIT = { starts_at: "2026-06-02T03:30:00+00:00", service_id: "service-1", service: { active: true }, studio: { timezone: "America/Toronto" } };
 const EXEMPT: Record<string, Read> = {
-  appointments: { data: { service_id: "service-1", service: { active: true } }, error: null },
+  appointments: { data: VISIT, error: null },
   studio_tax_services: { data: { choice: "exempt" }, error: null },
 };
 const admin = (rpc: Rpc, tables = EXEMPT) => ({
@@ -43,6 +45,7 @@ const admin = (rpc: Rpc, tables = EXEMPT) => ({
     const q: Record<string, unknown> = {};
     q.select = q.eq = () => q;
     q.maybeSingle = async () => tables[table];
+    q.then = (ok: (v: unknown) => unknown) => ok(tables[table]);
     return q;
   },
 }) as never;
@@ -121,16 +124,35 @@ describe("no rate for the visit date", () => {
   const noRate: Rpc = async (name) =>
     name === "studio_tax_active" ? { data: true, error: null } : { data: [{ result: "assessed", label: null, rate_milli_pct: null }], error: null };
   const load = (tables: Record<string, Read>) => loadAppointmentSaleTax(admin(noRate, { ...EXEMPT, ...tables }), "studio-1", "appointment-1");
-  const named = { studio_tax_services: { data: { choice: "named_tax" }, error: null } };
+  const choice = { studio_tax_services: { data: { choice: "named_tax", studio_tax_id: "new" }, error: null } };
+  const taxes = (...periods: Array<[string, string, string | null]>) => ({
+    ...choice,
+    studio_taxes: { data: periods.map(([id, effective_from, effective_to]) => ({ id, effective_from, effective_to })), error: null },
+  });
+  const named = taxes(["old", "2020-01-01", null], ["new", "2026-07-01", null]);
+  const UNTAXED = { kind: "taxed", label: null, rateMilliPct: null };
   afterEach(() => vi.restoreAllMocks());
 
   it("is refused when the service names a tax, and says so for a hidden service", async () => {
     expect(await load(named)).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
-    expect(await load({ ...named, appointments: { data: { service_id: "service-1", service: { active: false } }, error: null } }))
+    expect(await load({ ...named, appointments: { data: { ...VISIT, service: { active: false } }, error: null } }))
       .toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT });
   });
 
+  it("is untaxed when the visit was before the studio's first tax started, by the studio's own date", async () => {
+    expect(await load(taxes(["new", "2026-06-02", null]))).toEqual(UNTAXED);
+    expect(await load(taxes(["new", "2026-06-02", null], ["other", "2026-06-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+  });
+
+  it("is refused when the service's tax had already ended, or an earlier tax ended before the visit", async () => {
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+    expect(await load(taxes(["old", "2020-01-01", "2026-05-31"], ["new", "2026-07-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+  });
+
   it.each([
+    ["the studio's taxes cannot be read", { ...choice, studio_taxes: { data: null, error: { code: "57014" } } }],
+    ["the named tax is gone", taxes(["old", "2020-01-01", null])],
+    ["the studio has no time zone", { ...named, appointments: { data: { ...VISIT, studio: { timezone: null } }, error: null } }],
     ["the visit cannot be read", { appointments: { data: null, error: { code: "57014" } } }],
     ["the visit is gone", { appointments: { data: null, error: null } }],
     ["the service's choice cannot be read", { studio_tax_services: { data: null, error: { code: "57014" } } }],

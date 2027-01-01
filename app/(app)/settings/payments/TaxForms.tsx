@@ -187,7 +187,7 @@ export function CollectionForm({ enabled, version, registration }: { enabled: bo
       <FieldLabel label="Tax registration number (optional)">
         <input name="registration" autoComplete="off" maxLength={50} defaultValue={registration ?? ""} className={fieldControlClass()} />
       </FieldLabel>
-      <p className="text-sm text-fg-muted">If provided, this number appears on applicable client receipts. A tax applies to visits from its start date. If the tax selected for a service was not in force on the visit date, Hone stops the payment and says what to do. No-show and late cancellation fees are excluded.</p>
+      <p className="text-sm text-fg-muted">If provided, this number appears on applicable client receipts. A tax applies to visits from its start date. Visits before your first tax started are not taxed. After that, if the tax selected for a service was not in force on the visit date, Hone stops the payment and says what to do. No-show and late cancellation fees are excluded.</p>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="responsibility" required />
         I accept responsibility for tax registration, rates, which services are taxable, and remitting the taxes collected.
