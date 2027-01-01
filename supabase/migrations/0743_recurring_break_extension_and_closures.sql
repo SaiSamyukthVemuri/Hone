@@ -56,17 +56,23 @@ stable
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
+  with cap as (select public.studio_capacity_enabled(p_studio_id) as is_on),
+  scope as (
+    select p_studio_id as rk from cap where not cap.is_on and p_practitioner_id is null
+    union all
+    select p_practitioner_id from cap where cap.is_on and p_practitioner_id is not null
+    union all
+    select pr.id from cap join public.practitioners pr on pr.studio_id = p_studio_id
+     where cap.is_on and p_practitioner_id is null
+  )
   select exists (
     select 1
-    from public.studio_calendar_reservations r
+    from scope
+    join public.studio_calendar_reservations r
+      on r.resource_key = scope.rk
+     and tstzrange(r.starts_at, r.ends_at, '[)') && tstzrange(p_start, p_end, '[)')
     where r.studio_id = p_studio_id
       and (p_source_kinds is null or r.source_kind = any (p_source_kinds))
-      and r.starts_at < p_end and r.ends_at > p_start
-      and case
-        when not public.studio_capacity_enabled(p_studio_id) then p_practitioner_id is null and r.resource_key = p_studio_id
-        when p_practitioner_id is not null then r.resource_key = p_practitioner_id
-        else r.resource_key in (select pr.id from public.practitioners pr where pr.studio_id = p_studio_id)
-      end
   );
 $$;
 
@@ -75,7 +81,7 @@ revoke execute on function public.recurring_break_scope_overlaps_reservation(uui
 revoke execute on function public.recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text[]) from authenticated;
 revoke execute on function public.recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text[]) from service_role;
 
--- The one writer of break copies. Returns the worst outcome: kept < clipped < covered < interior < contended.
+-- The one writer of break copies. Its range test uses the exclusion constraint's index. Returns the worst outcome: kept < clipped < covered < interior < contended.
 create function public.write_break_reservations(p_occurrence_id uuid, p_resource_key uuid default null)
 returns text
 language plpgsql
@@ -133,7 +139,7 @@ begin
       where r.studio_id = v_occ.studio_id
         and r.resource_key = v_rk
         and r.source_kind not in ('timed_block', 'recurring_break_occurrence')
-        and r.starts_at < v_occ.ends_at and r.ends_at > v_occ.starts_at
+        and tstzrange(r.starts_at, r.ends_at, '[)') && tstzrange(v_occ.starts_at, v_occ.ends_at, '[)')
       order by r.starts_at
     loop
       if b.starts_at > v_cursor then

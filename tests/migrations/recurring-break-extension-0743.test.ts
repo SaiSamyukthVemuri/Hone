@@ -93,6 +93,14 @@ describe("0743 recurring break extension and closures", () => {
     );
   });
 
+  it("looks up overlaps through the exclusion constraint's range index", () => {
+    for (const name of ["write_break_reservations", "recurring_break_scope_overlaps_reservation"]) {
+      const body = lastBody(UP, name);
+      expect(body).toContain("tstzrange(r.starts_at, r.ends_at, '[)') && tstzrange(");
+      expect(body).not.toMatch(/r\.starts_at < /);
+    }
+  });
+
   it("only deletes break occurrences that have not begun", () => {
     const deletes = [...UP.matchAll(/delete from public\.studio_recurring_break_occurrences[\s\S]*?;/g)].map((m) => m[0]);
     expect(deletes).toHaveLength(1);
