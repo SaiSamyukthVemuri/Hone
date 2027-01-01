@@ -52,6 +52,10 @@ async function signed(
 async function shared(q: UserQuery): Promise<Sender> {
   const sender = phone();
   await q("select public.register_sms_platform_number($1, null, 'synthetic-0738')", [sender]);
+  // Constraint: a studio number another suite approved moments ago would rightly get a copy of a STOP held here.
+  await q("set local session_replication_role = replica");
+  await q("update public.sms_shared_stop_carries set created_at = created_at - interval '1 day'");
+  await q("set local session_replication_role = origin");
   return { sender, shared: true };
 }
 
