@@ -107,6 +107,13 @@ describe("owner card receipt downloads", () => {
     expect(result.headers.get("cache-control")).toBe("private, no-store");
     expect(result.headers.get("content-disposition")).toBeNull();
   });
+
+  it("says try again, not missing, when the receipt could not be read", async () => {
+    mocks.load.mockResolvedValue({ ok: false, reason: "read_failed" });
+    const result = await get();
+    expect(result.status).toBe(503);
+    expect(await result.text()).toBe("The receipt could not be prepared. Try again.");
+  });
 });
 
 describe("selected card receipts", () => {
@@ -236,7 +243,7 @@ describe("period-wide card receipts", () => {
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(3);
     const text = await extractPdfText(bytes);
-    expect(text).toContain("Payment receipt");
+    expect(text).toContain("Studio-recorded payment receipt");
     expect(text).toContain("$10.00 CAD");
     expect(text).toContain("$40.00 CAD");
   });

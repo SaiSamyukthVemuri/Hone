@@ -42,7 +42,7 @@ describe("recorded payment PDF download", () => {
     expect(mocks.practitioner).toHaveBeenCalledExactlyOnceWith({ pageStudioId: studioId });
     expect(mocks.load).toHaveBeenCalledExactlyOnceWith({ viewer: { role: "owner" }, studioId, clientId, references: [{ source, id: paymentId.toUpperCase() }] });
     const text = await extractPdfText(new Uint8Array(await response.arrayBuffer()));
-    for (const value of ["Example Studio", "$75.00 USD", "Payment receipt", "000042", "Hi Ave,", "Avery Legal Example"]) {
+    for (const value of ["Example Studio", "$75.00 USD", "Studio-recorded payment receipt", "000042", "Hi Ave,", "Avery Legal Example"]) {
       expect(text).toContain(value);
     }
   });

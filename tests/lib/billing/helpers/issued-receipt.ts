@@ -14,12 +14,13 @@ export function issuedRow(over: { source?: string; id?: string; number?: number;
     receipt_number: over.number ?? 42,
     snapshot: {
       v: "1", method: card ? "card" : "paid_cash", currency: "cad", amount_cents: 11300, fee_cents: null, paid_at: "2026-12-02T02:30:00+00:00",
+      recorded_at: card ? null : "2026-12-02T02:30:00+00:00",
       card: card ? { reason: "session_payment", livemode: true, last4: "4242" } : null,
       visit_total_cents: null, subtotal_cents: null, tax_cents: null, tax_date: null, tax_registration: null, tax_lines: [],
       appointment_starts_at: "2026-12-01T17:00:00+00:00", service_name: "Example service",
       client_id: CLIENT, client_name: "Avery Example", client_preferred_name: "Ave", client_legal_name: "Avery Legal Example",
       studio: {
-        name: "Example Studio", legal_entity_name: "Example Inc.", address: "1 Main St\nToronto", postcare_contact_email: null,
+        name: "Example Studio", address: "1 Main St\nToronto", postcare_contact_email: null,
         owner_email: "owner@studio.example", timezone: "America/Toronto",
       },
       ...over.snapshot,

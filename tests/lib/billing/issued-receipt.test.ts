@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildIssuedReceiptDocument, parseIssuedReceipt } from "@/lib/billing/issued-receipt";
 import { loadOwnerReceiptDocuments, loadPortalReceiptDocument } from "@/lib/billing/issued-receipt-documents";
-import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
+import { renderReceiptCollectionPdf, renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import { CLIENT, issuedRow, PAYMENT, STUDIO, TAXED } from "./helpers/issued-receipt";
 import { extractPdfText } from "./helpers/pdf-text";
 
@@ -26,36 +26,61 @@ const document = (over?: Parameters<typeof issuedRow>[0]) => {
 };
 const rows = (over?: Parameters<typeof issuedRow>[0]) => document(over)!.detailRows.map((row) => `${row.label}: ${row.value}`);
 const PARTIES = [
-  "Receipt number: 000042", "Studio: Example Studio", "Business: Example Inc., 1 Main St Toronto", "Client: Avery Legal Example",
+  "Receipt number: 000042", "Studio: Example Studio", "Address: 1 Main St Toronto", "Client: Avery Legal Example",
   "Service: Example service", "Appointment date: December 1, 2026",
 ];
 
+const RECORDED_TITLE = "Studio-recorded payment receipt";
+
 describe("recorded payment receipts", () => {
-  it.each([["paid_cash", "Cash"], ["paid_e_transfer", "E-transfer"], ["paid_other_external", "Other"]])("%s shows its number, its tax and what was paid", (method, label) => {
+  it.each([["paid_cash", "Cash"], ["paid_e_transfer", "E-transfer"], ["paid_other_external", "Other external"]])("%s keeps the wording owners know, with its number and tax", (method, label) => {
     const receipt = document({ snapshot: { method, ...TAXED } })!;
-    expect(receipt).toMatchObject({ headline: "Payment receipt", greeting: "Hi Ave,", lead: "Thank you for your payment of $113.00 CAD to Example Studio." });
+    expect(receipt).toMatchObject({
+      subject: "Studio-recorded payment receipt from Example Studio", headline: RECORDED_TITLE, pdfHeading: RECORDED_TITLE, pdfTitle: RECORDED_TITLE,
+      greeting: "Hi Ave,", lead: "Example Studio recorded receiving $113.00 CAD outside Hone.",
+      taxDisclaimer: "The tax shown is from the studio’s original payment record.", supportLine: "", footer: "Example Studio via Hone",
+      pdfFileName: "recorded-payment-receipt-2026-12-02.pdf",
+    });
     expect(receipt.detailRows.map((row) => `${row.label}: ${row.value}`)).toEqual([
-      ...PARTIES, `Payment method: ${label}`, "Date: December 1, 2026",
-      "Subtotal: $100.00 CAD", "HST (13%): $13.00 CAD", "Amount paid: $113.00 CAD", "Tax registration: 123 RT0001",
+      ...PARTIES, "Amount recorded: $113.00 CAD", `Payment method: ${label}`, "Recorded: 2026-12-02 02:30 UTC",
+      "Subtotal: $100.00 CAD", "Tax registration: 123 RT0001", "Tax detail: HST, 13% · $13.00 CAD",
     ]);
   });
 
-  it("keeps a zero tax with its subtotal, and a revised bill's tax that has no lines", () => {
+  it("says when there is no tax record, and shows a later confirmation", () => {
+    const receipt = document({ source: "visit_external_payment", snapshot: { method: "paid_e_transfer", visit_total_cents: 11300, paid_at: "2026-12-03T15:00:00+00:00" } })!;
+    expect(receipt.taxDisclaimer).toBe("Tax details are unavailable for this payment.");
+    expect(receipt.detailRows.map((row) => `${row.label}: ${row.value}`)).toEqual(expect.arrayContaining([
+      "Recorded: 2026-12-02 02:30 UTC", "Confirmed: 2026-12-03 15:00 UTC", "Original visit total: $113.00 CAD"]));
+    expect(rows().join()).not.toContain("Confirmed:");
+  });
+
+  it("shows the total tax row only when there are no separate tax lines", () => {
     expect(rows({ snapshot: { subtotal_cents: 11300, tax_cents: 0 } })).toEqual(expect.arrayContaining(["Subtotal: $113.00 CAD", "Tax: $0.00 CAD"]));
     expect(rows({ snapshot: { ...TAXED, tax_lines: [] } })).toContain("Tax: $13.00 CAD");
+    expect(rows({ snapshot: TAXED })).not.toContain("Tax: $13.00 CAD");
   });
 
   it("a part payment names the visit total and says the tax is for the whole visit", () => {
     const receipt = document({ source: "visit_external_payment", snapshot: { amount_cents: 5000, visit_total_cents: 11300, ...TAXED } })!;
-    expect(receipt.lead).toBe("Thank you for your payment of $50.00 CAD to Example Studio. This payment is toward a visit total of $113.00 CAD.");
-    expect(receipt.taxDisclaimer).toBe("The tax shown is for the whole visit, not only this payment.");
-    expect(receipt.detailRows.map((row) => `${row.label}: ${row.value}`)).toEqual(expect.arrayContaining(["Visit total: $113.00 CAD", "Amount paid: $50.00 CAD"]));
+    expect(receipt.lead).toBe("Example Studio recorded receiving $50.00 CAD outside Hone.");
+    expect(receipt.taxDisclaimer).toBe("Tax figures apply to the original visit bill as a whole.");
+    expect(receipt.detailRows.map((row) => `${row.label}: ${row.value}`)).toEqual(expect.arrayContaining([
+      "Amount recorded: $50.00 CAD", "Original visit total: $113.00 CAD", "Visit subtotal: $100.00 CAD"]));
   });
 
   const refund = { id: "r1", currency: "cad", amount_cents: 1300, status: "succeeded", reversed_tax_cents: 150 };
-  it("shows money returned, its tax and what stays paid", () => {
-    expect(rows({ live: { refunds: [refund] } })).toEqual(expect.arrayContaining(["Refunded: $13.00 CAD", "Tax refunded: $1.50 CAD", "Paid after refund: $100.00 CAD"]));
-    expect(document({ live: { refunds: [{ ...refund, amount_cents: 11300 }] } })!.lead).toContain("This payment was refunded in full.");
+  it("shows money returned, its tax and what was kept", () => {
+    const part = document({ live: { refunds: [refund] } })!;
+    expect(part.lead).toBe("Example Studio recorded receiving $113.00 CAD outside Hone. The studio recorded a partial refund.");
+    expect(part.detailRows.map((row) => `${row.label}: ${row.value}`)).toEqual(expect.arrayContaining([
+      "Refunds recorded: $13.00 CAD", "Amount retained: $100.00 CAD", "Tax returned: $1.50 CAD"]));
+    expect(document({ live: { refunds: [{ ...refund, amount_cents: 11300 }] } })!.lead).toContain("The studio recorded a full refund.");
+  });
+  it("adds up two refunds on one payment", () => {
+    expect(rows({ live: { refunds: [refund, { ...refund, id: "r2", amount_cents: 1000, reversed_tax_cents: null }] } })).toEqual(expect.arrayContaining([
+      "Refunds recorded: $23.00 CAD", "Amount retained: $90.00 CAD", "Tax returned: $1.50 CAD (recorded portion)"]));
+    expect(document({ live: { refunds: [{ ...refund, amount_cents: 6000 }, { ...refund, id: "r2", amount_cents: 6000 }] } })).toBeNull();
   });
   it.each([{ status: "pending_stripe" }, { currency: "usd" }, { amount_cents: 11301 }, { reversed_tax_cents: 1301 }, { amount_cents: 0 }])(
     "refuses a receipt whose refund record does not add up (%j)", (change) => {
@@ -63,34 +88,75 @@ describe("recorded payment receipts", () => {
     });
 });
 
+describe("text the PDF fonts cannot draw", () => {
+  const studio = issuedRow().snapshot.studio as Record<string, unknown>;
+  it.each(["charge_attempt", "settlement"])("%s: leaves the characters out of the service, address and tax label, and the receipt still downloads", async (source) => {
+    const receipt = document({ source, snapshot: {
+      ...TAXED, service_name: "Électrolyse 💆🏽‍♀️ 30 min ✨", studio: { ...studio, address: "📍 1 Main St" },
+      tax_lines: [{ label: "HST 🧾", rate_milli_pct: 13000, tax_cents: 1300 }],
+    } })!;
+    const shown = receipt.detailRows.map((row) => `${row.label}: ${row.value}`);
+    expect(shown).toEqual(expect.arrayContaining(["Service: Électrolyse 30 min", "Address: 1 Main St", "Tax detail: HST, 13% · $13.00 CAD"]));
+    expect(await extractPdfText(await renderReceiptPdf(receipt))).toContain("Électrolyse 30 min");
+    await expect(renderReceiptCollectionPdf([receipt, document({ source })!])).resolves.toBeInstanceOf(Uint8Array);
+  });
+  it("leaves out a row that ends up empty, but never a tax amount", async () => {
+    const receipt = document({ snapshot: { ...TAXED, service_name: "电解脱毛", studio: { ...studio, address: "📍" }, tax_lines: [{ label: "税", rate_milli_pct: 13000, tax_cents: 1300 }] } })!;
+    expect(receipt.detailRows.map((row) => row.label)).not.toEqual(expect.arrayContaining(["Service"]));
+    expect(receipt.detailRows.map((row) => row.label)).not.toEqual(expect.arrayContaining(["Address"]));
+    expect(receipt.detailRows.map((row) => row.value)).toContain("Tax, 13% · $13.00 CAD");
+    await expect(renderReceiptPdf(receipt)).resolves.toBeInstanceOf(Uint8Array);
+  });
+});
+
+describe("a receipt whose client was erased", () => {
+  const erased = { client_name: null, client_preferred_name: null, client_legal_name: null };
+  it.each(["charge_attempt", "settlement"])("%s: stays readable and says the name was removed", async (source) => {
+    const card = source === "charge_attempt" ? { card: { reason: "session_payment", livemode: true, last4: null } } : {};
+    const receipt = document({ source, snapshot: { ...erased, ...card } })!;
+    expect(receipt.greeting).toBe("Hi there,");
+    expect(receipt.detailRows).toContainEqual({ label: "Client", value: "Name removed", monospace: false });
+    const text = await extractPdfText(await renderReceiptPdf(receipt));
+    expect(text).toContain("000042");
+    expect(text).toContain("$113.00 CAD");
+    expect(text).not.toMatch(/Avery|Ave,|4242/);
+  });
+  it("a name that is missing or blank is not an erasure", () => {
+    expect(document({ snapshot: { client_name: " " } })).toBeNull();
+    expect(document({ snapshot: { client_name: undefined } })).toBeNull();
+  });
+});
+
 describe("a payment that was withdrawn after its receipt", () => {
   it.each([["corrected", "corrected"], ["undone", "removed"]])("%s: says it is no longer valid and claims no payment", async (state, word) => {
     const receipt = document({ snapshot: TAXED, live: { state } })!;
-    expect(receipt.pdfHeading).toBe("Payment receipt (no longer valid)");
+    expect(receipt.pdfHeading).toBe("Studio-recorded payment receipt (no longer valid)");
     expect(receipt.lead).toBe(`Example Studio later ${word} this payment record. This receipt is no longer valid.`);
     const text = (await extractPdfText(await renderReceiptPdf(receipt))).replace(/\s+/g, " ");
     expect(text).toContain("000042");
     expect(text).toContain("Amount first recorded: $113.00 CAD");
-    expect(text).not.toMatch(/Thank you|Amount paid|Subtotal/);
+    expect(text).not.toMatch(/recorded receiving|Amount recorded|Subtotal/);
   });
   it("a corrected waiver no longer promises that nothing is owed", () => {
     const receipt = document({ snapshot: { method: "waived", fee_cents: 11300 }, live: { state: "corrected" } })!;
     expect(receipt.lead).toBe("Example Studio later corrected this fee waiver. This confirmation is no longer valid.");
-    expect(JSON.stringify(receipt)).not.toMatch(/No payment is required|Remaining balance/);
+    expect(JSON.stringify(receipt)).not.toMatch(/No payment is required/);
   });
 });
 
 describe("waived fees", () => {
   it("is a confirmation with no payment method, amount paid or tax", () => {
     const receipt = document({ snapshot: { method: "waived", fee_cents: 11300 } })!;
-    expect(receipt).toMatchObject({ headline: "Fee waiver confirmation", lead: "Example Studio has waived your $113.00 CAD fee. No payment is required.", pdfFileName: "fee-waiver-confirmation-2026-12-01.pdf" });
+    expect(receipt).toMatchObject({ headline: "Fee waiver confirmation", lead: "Example Studio has waived your $113.00 CAD fee. No payment is required.", taxDisclaimer: "" });
     expect(receipt.detailRows.slice(PARTIES.length).map((row) => `${row.label}: ${row.value}`)).toEqual([
-      "Date: December 1, 2026", "Original fee: $113.00 CAD", "Amount waived: $113.00 CAD", "Remaining balance: $0.00 CAD",
+      "Original fee: $113.00 CAD", "Amount waived: $113.00 CAD", "Date: December 1, 2026",
     ]);
   });
-  it("keeps the rest of a part waiver", () => {
+  it("a part waiver states the fee and the amount waived, and claims no debt", () => {
     const receipt = document({ snapshot: { method: "waived", amount_cents: 5000, fee_cents: 11300 } })!;
-    expect(receipt.lead).toBe("Example Studio has waived $50.00 CAD of your $113.00 CAD fee. The remaining balance is $63.00 CAD.");
+    expect(receipt.lead).toBe("Example Studio has waived $50.00 CAD of your $113.00 CAD fee.");
+    expect(receipt.detailRows.map((row) => `${row.label}: ${row.value}`)).toEqual(expect.arrayContaining(["Original fee: $113.00 CAD", "Amount waived: $50.00 CAD"]));
+    expect(JSON.stringify(receipt)).not.toMatch(/balance|\$63/i);
   });
 });
 
@@ -100,14 +166,15 @@ describe("card receipts", () => {
     const receipt = document(card({ snapshot: TAXED }))!;
     expect(receipt.detailRows.map((row) => `${row.label}: ${row.value}`)).toEqual([
       ...PARTIES, "Amount: $113.00 CAD", "Reason: Session payment", "Date: 2026-12-02 02:30 UTC", "Payment method: Card ending in 4242",
-      "Subtotal: $100.00 CAD", "Tax: $13.00 CAD", "HST (13%): $13.00 CAD", "Tax registration: 123 RT0001",
+      "Subtotal: $100.00 CAD", "Tax registration: 123 RT0001", "Tax detail: HST, 13% · $13.00 CAD",
     ]);
     expect(receipt.lead).toBe("This receipt confirms that a card payment was processed by Example Studio.");
     expect(JSON.stringify(receipt)).not.toMatch(/pi_secret|ch_secret/);
   });
   it("shows a split visit's total beside the card amount, and a charge without a visit", () => {
     expect(rows(card({ snapshot: { amount_cents: 5000, visit_total_cents: 11300, ...TAXED } }))).toEqual(expect.arrayContaining([
-      "Amount: $50.00 CAD", "Original visit total: $113.00 CAD", "Visit subtotal: $100.00 CAD", "Visit tax: $13.00 CAD"]));
+      "Amount: $50.00 CAD", "Original visit total: $113.00 CAD", "Visit subtotal: $100.00 CAD", "Tax detail: HST, 13% · $13.00 CAD"]));
+    expect(rows(card({ snapshot: { amount_cents: 5000, visit_total_cents: 11300, ...TAXED, tax_lines: [] } }))).toContain("Visit tax: $13.00 CAD");
     expect(rows(card({ snapshot: { amount_cents: 5000, visit_total_cents: 11300 } }))).toContain("Original visit total: $113.00 CAD");
     expect(rows(card({ snapshot: { appointment_starts_at: null, service_name: null } }))).not.toContain("Appointment date: December 1, 2026");
   });
@@ -128,7 +195,7 @@ describe("card receipts", () => {
 describe("a receipt row that cannot be trusted is refused", () => {
   it.each([
     { snapshot: { v: "2" } }, { snapshot: { currency: "eur" } }, { snapshot: { amount_cents: 0 } }, { snapshot: { paid_at: "never" } },
-    { snapshot: { ...TAXED, tax_cents: 1301 } }, { snapshot: { method: "still_owes" } }, { snapshot: { method: "card" } },
+    { snapshot: { ...TAXED, tax_cents: 1301 } }, { snapshot: { method: "still_owes" } }, { snapshot: { method: "card" } }, { snapshot: { recorded_at: null } },
     { source: "visit_external_payment", snapshot: { method: "waived" } }, { live: { state: "unknown" } }, { number: 0 }, { source: "gift" },
   ])("%j", (over) => expect(document(over)).toBeNull());
 });
