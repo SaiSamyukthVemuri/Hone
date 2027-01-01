@@ -72,6 +72,7 @@ it("lets an owner type 3:30 PM and move the same appointment after acknowledging
       mode: "custom_time",
       outsideAvailabilityConfirmed: true,
       targetPractitionerId: "practitioner",
+      occurrence: null,
     });
     expect(onMoved).toHaveBeenCalledOnce();
   } finally {

@@ -10,6 +10,8 @@ import {
   type ServiceMenuItem,
 } from "@/lib/booking/format";
 import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
+import { LocalTimeProblem } from "@/components/booking/LocalTimeProblem";
 import { createDrawerRoster, rankDrawerClients } from "@/lib/clients/drawer-matches";
 import { clientDisplayName } from "@/lib/clients/identity";
 import {
@@ -91,6 +93,7 @@ export function QuickBookDrawer({
   draft,
   clients,
   services,
+  studioTimezone,
   timeFormat,
   practitionerCapacityEnabled,
   isOwner,
@@ -152,6 +155,7 @@ export function QuickBookDrawer({
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
   const [overrideLocalTime, setOverrideLocalTime] = useState<string>("");
+  const [overrideOccurrence, setOverrideOccurrence] = useState<string | null>(null);
   const [overrideDurationMinutes, setOverrideDurationMinutes] =
     useState<string>("");
   const autoOverrideRef = useRef(false);
@@ -393,7 +397,11 @@ export function QuickBookDrawer({
   const clientMatches = ranked.matches;
   const totalMatches = ranked.total;
 
-  const overrideTimeValid = /^\d{2}:\d{2}$/.test(overrideLocalTime);
+  const overrideChoice =
+    draft
+      ? appointmentStartFromLocal(draft.localDate, overrideLocalTime, studioTimezone, timeFormat, overrideOccurrence)
+      : null;
+  const overrideTimeValid = overrideChoice?.ok === true;
   const parsedOverrideDuration = (() => {
     if (!overrideDurationMinutes) return null;
     const n = parseInt(overrideDurationMinutes, 10);
@@ -460,6 +468,7 @@ export function QuickBookDrawer({
     if (overrideEnabled) {
       fd.set("local_date", draft!.localDate);
       fd.set("local_time", overrideLocalTime);
+      if (overrideOccurrence) fd.set("local_occurrence", overrideOccurrence);
       fd.set("allow_outside_availability", "true");
       if (parsedOverrideDuration != null) {
         fd.set(
@@ -880,11 +889,21 @@ export function QuickBookDrawer({
                     value={overrideLocalTime}
                     onChange={(e) => {
                       setOverrideLocalTime(e.target.value);
+                      setOverrideOccurrence(null);
                       markOverrideExplicit();
                     }}
                     className={cx("w-40 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                   />
                 </label>
+                {overrideChoice && !overrideChoice.ok && (
+                  <LocalTimeProblem
+                    problem={overrideChoice}
+                    onPick={(option) => {
+                      setOverrideLocalTime(option.localTime);
+                      setOverrideOccurrence(option.occurrence);
+                    }}
+                  />
+                )}
                 {overrideDurationMinutes !== "" && (
                   <label className="flex flex-col gap-1">
                     <span
