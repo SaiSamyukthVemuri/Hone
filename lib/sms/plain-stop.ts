@@ -83,11 +83,8 @@ const NOT_A_REQUEST = [
 ].map((source) => new RegExp(source, "g"));
 
 const OTHER_CHANNEL = "(?:e ?mail|emailed|whatsapp|voice|phone)";
-const STILL_WANTS_TEXTS = new RegExp(
-  `(?<!\\b${OTHER_CHANNEL} (?:(?:appointment|booking|visit|calendar|confirmation) )*)` +
-    `\\b(?:(?:appointment|booking|visit|calendar|confirmation) )*(?:texts|messages|reminders) are (?:still )?(?:fine|ok|okay|good)\\b` +
-    `(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
-);
+const STILL_WANTS_TEXTS =
+  /^(?:(?:but|and|so|ok|okay|just|only|the|my|your|other|regular|text|sms|appointment|booking|visit|calendar|confirmation) )*(?:texts|messages|reminders) are (?:still |all )?(?:fine|ok|okay|good)(?: (?:thanks|thank you|please|though|(?:with|by|for) me|by text|by sms))*$/;
 
 const KEEP_TEXTING = new RegExp(
   `^(?:(?:but|and|please|just|you can|do) )*(?:keep|continue) (?:(?:texting|messaging)(?= (?:me|us)\\b|$)|(?:(?:sending|getting|receiving|with|me|the|my|your|appointment|booking|visit) )*(?:texts|messages|reminders))\\b(?! (?:me )?and (?:i|ill|we)\\b)(?! (?:to|for) ${SOMEONE_ELSE})(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
