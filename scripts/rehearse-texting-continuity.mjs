@@ -11,13 +11,17 @@ export const USAGE = [
   "",
   "--today is a checkout of the application that is live now; the new application is this checkout. --out is a new evidence folder.",
   "--previous is a checkout of the release just before this one, with the same migrations: the run ends by going back to it.",
-  "The database starts with the migrations production has. The run applies the rest itself: today's application before and after the",
-  "migrations, the new one, back, forward again with the runbook's recovery, then the failure drills and the US account present, on and failing. It stops at the first failure.",
+  "The database starts with the migrations production has. The run applies the rest itself, in the order of the runbook: today's application",
+  "before them, after the ones that leave the reminder workers running and after the last four, then the new one, back, forward again with the runbook's recovery, then the failure drills and the US account present, on and failing. It stops at the first failure.",
 ].join("\n");
 
 const NEW = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Constraint: applied last, in this order, with the reminder workers paused; the runbook and the receipt say the same.
+export const WORKERS_PAUSED = ["0507", "0737", "0738", "0740"];
+
 const STAGES = [
   ["1-today", "today"],
+  ["1b-today-workers-running", "today"],
   ["2-today-after-migrations", "today"],
   ["3-new", "new"],
   ["4-rolled-back", "today"],
@@ -45,7 +49,8 @@ export function parseRehearsalArgs(argv, env) {
 
 export function releaseMigrations(today, next) {
   const has = new Set(today);
-  return next.filter((name) => name.endsWith(".sql") && !has.has(name)).sort();
+  const last = (name) => WORKERS_PAUSED.indexOf(name.slice(0, 4));
+  return next.filter((name) => name.endsWith(".sql") && !has.has(name)).sort((a, b) => last(a) - last(b) || (a < b ? -1 : 1));
 }
 
 async function main() {
@@ -83,8 +88,8 @@ async function main() {
     console.log(`${r.status === 0 ? "PASS" : "FAIL"} ${name}`);
     if (r.status !== 0) throw new Error(`stage ${name} failed; see ${path.join(ask.out, `${name}.log`)}`);
   };
-  const migrate = async () => {
-    for (const name of pending) {
+  const migrate = async (names) => {
+    for (const name of names) {
       const started = Date.now();
       await db.query(readFileSync(path.join(NEW, "supabase/migrations", name), "utf8"));
       const [, version, title] = /^(\d+)_(.*)\.sql$/.exec(name);
@@ -94,13 +99,16 @@ async function main() {
     }
     await db.query("notify pgrst, 'reload schema'");
     await new Promise((done) => setTimeout(done, 5000));
-    console.log(`PASS ${pending.length} migrations applied in order`);
+    console.log(`PASS ${names.length} migrations applied in order`);
   };
 
   try {
     stage(STAGES[0]);
-    await migrate();
-    for (const next of STAGES.slice(1)) if (next[1] !== "previous" || ask.previous) stage(next);
+    const paused = (name) => WORKERS_PAUSED.includes(name.slice(0, 4));
+    await migrate(pending.filter((name) => !paused(name)));
+    stage(STAGES[1]);
+    await migrate(pending.filter(paused));
+    for (const next of STAGES.slice(2)) if (next[1] !== "previous" || ask.previous) stage(next);
     console.log("PASS texting continuity rehearsal");
     return 0;
   } finally {

@@ -33,6 +33,7 @@ export type World = {
   us?: SeededStudio;
   before?: Record<string, unknown>;
   received?: Received[];
+  phone_keys?: string;
 };
 // What Twilio's own log keeps of the texts clients sent.
 export type Received = { account: string; sid: string; from: string; to?: string | null; body: string };

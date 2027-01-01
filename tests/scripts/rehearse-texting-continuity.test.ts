@@ -20,6 +20,10 @@ describe("the texting rehearsal", () => {
   it("applies what the new checkout adds, in order", () => {
     expect(releaseMigrations(["0001_a.sql"], ["0003_c.sql", "0001_a.sql", "0002_b.sql", "README.md"])).toEqual(["0002_b.sql", "0003_c.sql"]);
   });
+  it("keeps the files that need paused reminder workers for the end", () => {
+    const names = ["0409_a.sql", "0507_b.sql", "0736_c.sql", "0737_d.sql", "0738_e.sql", "0740_f.sql"];
+    expect(releaseMigrations([], names)).toEqual(["0409_a.sql", "0736_c.sql", "0507_b.sql", "0737_d.sql", "0738_e.sql", "0740_f.sql"]);
+  });
   it("runs each recovery statement as the runbook prints it", () => {
     expect(runbookSql(RECOVERY.count)).toMatch(/^(with|select)\b/i);
     expect(runbookSql(RECOVERY.find, { start: "2026-12-22T06:00:00Z" })).toContain("2026-12-22T06:00:00Z");

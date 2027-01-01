@@ -79,6 +79,9 @@ beforeAll(async () => {
   session.studioId = w.studio.studioId;
   w.times[`${STAGE} start`] = new Date().toISOString();
   if (RELEASE_NOW !== "today") process.env.HONE_SMS_STUDIO_ALLOWLIST = w.studio.studioId;
+  // Constraint: without a phone key the release records no STOP and no START (0738).
+  w.phone_keys ??= JSON.stringify({ first: randomBytes(32).toString("base64") });
+  if (RELEASE_NOW !== "today") Object.assign(process.env, { SMS_PHONE_HASH_KEYS: w.phone_keys, SMS_PHONE_HASH_ACTIVE_KEY: "first" });
   if (RELEASE_NOW !== "today" && process.env.REHEARSAL_HOLD_UNTIL) process.env.HONE_SMS_SHARED_NUMBER_HOLD_UNTIL = process.env.REHEARSAL_HOLD_UNTIL;
   for (const level of ["log", "warn", "error", "info"] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
 });
@@ -236,6 +239,16 @@ const script = (name: string, args: string[], env: Record<string, string> = {}) 
   return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
 };
 
+// Constraint: once the ledger holds a hashed row the database refuses the runbook's plain write, so the hashes the application makes go with it.
+async function recordStop(phone: string, sid: string) {
+  const { ledgerPhoneArgs } = await import("@/lib/sms/phone-hash");
+  const hashed = (await adminQuery("select exists (select 1 from public.sms_keyword_events where phone_hash is not null) as yes")).rows[0]!.yes;
+  const keyed = ledgerPhoneArgs(phone);
+  if (!hashed) return adminQuery(runbookSql(RECOVERY.record, { From: phone, MessageSid: sid }));
+  if (!keyed.ok) throw new Error("no phone key");
+  return adminQuery("select public.record_sms_keyword(null, $1, 'stop', $2, $3::jsonb, $4, $5::text[])", [phone, sid, JSON.stringify(keyed.args.p_phone_hashes), keyed.args.p_active_key_id, keyed.args.p_key_ids]);
+}
+
 async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_: Person) {
   const count = async () => (await adminQuery(runbookSql(RECOVERY.count))).rows as { row_kind: string; stamps_with_no_ledger_stop: string }[];
   const missing = async () => Number((await count()).find((r) => r.row_kind === "client")!.stamps_with_no_ledger_stop);
@@ -244,7 +257,7 @@ async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_:
   const steps: unknown[] = [];
   for (const sid of ids) {
     const held = (await adminQuery(runbookSql(RECOVERY.hold, { MessageSid: sid }))).rows[0]!.rows_held;
-    const recorded = (await adminQuery(runbookSql(RECOVERY.record, { From: person(person_).phone, MessageSid: sid }))).rows[0]!;
+    const recorded = (await recordStop(person(person_).phone, sid)).rows[0]!;
     steps.push({ held: Number(held), recorded: Object.values(recorded)[0] });
   }
   const args = ["--studio", w.studio.studioId, "--from", from, "--to", to];
@@ -346,6 +359,12 @@ const stages: Record<Stage, () => Promise<void>> = {
     await leaveOneReminderUnsent("agreed");
     await adminQuery("update public.appointments set status = 'cancelled', cancelled_at = now() where id = $1", [cancelledLater.id]);
   },
+  "1b-today-workers-running": async () => {
+    await acrossTheSwitch({ agreed: 1 });
+    await everyone(EXPECTED[STAGE as "1b-today-workers-running"]);
+    await waitlist(EXPECTED_WAITLIST[STAGE as "1b-today-workers-running"]);
+    await leaveOneReminderUnsent("agreed");
+  },
   "2-today-after-migrations": async () => {
     // Taken before anyone does anything new, so only the migrations can have changed it.
     const after = await continuityCheck("after", w.times.check_at!);
@@ -440,7 +459,8 @@ async function settingsPage() {
       heading: /<h3[^>]*>([^<]*)</.exec(html)?.[1],
       number: html.includes("(604) 555-0100"),
       switches: [...html.matchAll(/aria-pressed="(true|false)" aria-label="([^"]+)"/g)].map((m) => `${m[2]}: ${m[1] === "true" ? "on" : "off"}`),
-      asks: /<form|type="checkbox"|Request|approval/i.test(html),
+      asks: html.match(/<form|type="checkbox"(?! role="switch")|.{60}(?:Request|approval).{30}/gi) ?? false,
+      change_texts_on: (html.match(/<input[^>]*role="switch"[^>]*>/g) ?? []).filter((input) => / checked=/.test(input)).length,
       emails_go_on: html.includes("Your email settings stay the same."),
       promises_email: /email reminders still go out/i.test(html),
     };
@@ -454,12 +474,12 @@ async function settingsPage() {
   session.studioId = w.studio.studioId;
   found.settings_page = { listed_studio: listed, requests_on_file: requests, brand_new_canadian_studio: brandNew };
   expect(listed).toEqual({
-    view: "ready", heading: "Texting enabled", number: true, asks: false, emails_go_on: false, promises_email: false,
+    view: "ready", heading: "Texting enabled", number: true, asks: false, change_texts_on: 0, emails_go_on: false, promises_email: false,
     switches: ["Booking confirmations: on", "24-hour reminders: on", `2-hour reminders: ${TWO_HOUR_TEXTS ? "on" : "off"}`, "Waitlist notifications: on"],
   });
   expect(requests).toBe(0);
   // Canada is closed on release day: nothing to request, nothing to press, and no word that texts work (owner, 25 Dec 2026).
-  expect(brandNew).toEqual({ view: "closed", heading: undefined, number: false, switches: [], asks: false, emails_go_on: true, promises_email: false });
+  expect(brandNew).toEqual({ view: "closed", heading: undefined, number: false, switches: [], asks: false, change_texts_on: 0, emails_go_on: true, promises_email: false });
 }
 
 async function failures() {
