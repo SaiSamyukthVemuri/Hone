@@ -17,6 +17,7 @@ import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email
 import { moveReminderNotice } from "@/lib/calendar/move-reminder-notice";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClient } from "@/lib/clients/archive-guard";
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -238,7 +239,7 @@ export async function moveAppointmentAction(input: {
 
   const { data: appt } = await admin
     .from("appointments")
-    .select("id, status, starts_at, client_id, duration_minutes, practitioner_id, service_id")
+    .select("id, status, starts_at, client_id, duration_minutes, practitioner_id, service_id, client:clients!appointments_client_same_studio_fk(archived_at)")
     .eq("id", appointmentId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -295,6 +296,9 @@ export async function moveAppointmentAction(input: {
   const newStart = choice?.instant;
   if (!newStart || newStart.getTime() <= Date.now()) {
     return { ok: false, error: "Choose a valid future time." };
+  }
+  if (isArchivedClient(appt.client) && newStart.getTime() !== startOfMinute(appt.starts_at).getTime()) {
+    return { ok: false, error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
   }
 
   if (mode === "available_slot") {

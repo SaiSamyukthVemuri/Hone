@@ -18,6 +18,7 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", (orig) =>
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", (orig) => stubs(orig as never));
 vi.mock("@/app/(app)/clients/[id]/actions", () => ({ updateClientAction: vi.fn(), unarchiveClientAction: vi.fn(), archiveClientAction: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/clients/archive-guard", async (orig) => ({ ...(await orig<object>()), upcomingVisitsBlockingArchive: async () => ({ ok: true, count: 0, next: [] }) }));
 vi.mock("@/lib/clients/legal-identity", () => ({ readLegalIdentity: async () => ({ ok: false }) }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { id: "p-me", role: "practitioner" }, studio: { id: "studio-a" } }),
