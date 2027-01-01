@@ -15,17 +15,64 @@ per-rollout closeouts: [0155](../runbooks/0155-probe-inventory-linkage-rollout.m
 [0157](../runbooks/0157-whole-session-copy-rollout.md)
 
 
-## Current state (2026-12-28, after #2430)
+## Current state (2027-01-01, after the text-consent applies)
+
+The January 1 production read-back recorded 394 applied versions through `0731`. Repository and hosted maxima are at parity at `0731`. Five repository migrations below the maximum are still pending. The claimed numbers `0670` through `0709` and `0711` through `0729` stay reserved and unhosted. A matching maximum does not imply matching schemas. The 24-hour read for this batch is due after 2027-01-02T15:02Z and needs separate evidence.
+
+| Field | Value |
+|---|---|
+| **Hosted (production) migration max** | **0731**, declared in `docs/production/migration-state.json` after the text-consent applies. |
+| **Repo migration max** | **0731** (`0731_personal_sms_renewal.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. The eleven text-consent files were applied on 2027-01-01 (see *The text-consent applies*). Do not apply them again. |
+| **Next free number** | Next free number is **0732** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Project ref** | Canonical Hone production project. |
+
+### The text-consent applies
+
+On 2027-01-01 the owner applied the eleven files of [#2776](https://github.com/SaiSamyukthVemuri/Hone/pull/2776) with one sealed command, from an isolated bundle that held exactly the 383 hosted versions plus these eleven. Each ran as its own stage and returned APPLIED+VERIFIED with matching history and catalog pins.
+
+| Fact | Value |
+|---|---|
+| Approved head | `a9636c2b7173e5e2670289bee1937f47b8de4c7e` |
+| Batch seal | `a24b83ebb3876fc2ddd40a6b15ea62c0701f475252f5bcfe86eb218187008ae2` |
+| Signed read | 2027-01-01T15:01:46Z |
+| History | 383 -> 394 rows, maximum 0710 -> 0731, version-list md5 `e1e28dec3ec8ac5b16fc22d32f300af4` |
+| Separate read-only check | 394 rows, maximum 0731, all eleven present |
+| Merge after it | #2776 at 2027-01-01T15:04:30Z, `ad6264e7830384709f4e2ae20726f60f920218d2` |
+| Deployment | `dpl_492mkJdBhwKvSivgyYXxEjCFwJg8`, READY |
+
+| Order | Migration | Rows after it | Maximum | Reconciled (client-side UTC) | SHA-256 of the file |
+|---|---|---|---|---|---|
+| 1 | `0409_sms_consent_ledger.sql` | 384 | `0710` | 14:27:54 | `7c4660b79f2475ceb28f7b0836d7e9bc4b0bd9f362860a5bb297545cec6c029c` |
+| 2 | `0410_sms_stop_start_ledger.sql` | 385 | `0710` | 14:29:36 | `6aa19c6096ecd3c801da158d6e0fcd6d6c1738f1cdb78696d937867fac87b365` |
+| 3 | `0423_studio_sms_sender_for_send.sql` | 386 | `0710` | 14:48:42 | `385c55bfcea4ea1468bcc8d175d77d44d32a9c6f5ce155210a8d6db192b9ea94` |
+| 4 | `0426_sms_consent_renewal.sql` | 387 | `0710` | 14:50:16 | `0209bf15da82303b5ab86a21df5e5dec4dae9657f619fbb617e04cc0663aff32` |
+| 5 | `0427_studio_sms_pause_and_shared_sender_stops.sql` | 388 | `0710` | 14:52:03 | `f86410a5366fee9a3e04fdfe50846d0e2c1f7f24ef8a9d33febc344766e3a3c5` |
+| 6 | `0428_waitlist_sms_reconsent.sql` | 389 | `0710` | 14:53:39 | `b4e372c6c0cac1f502c1ccfbc7214e13d5c3c8af811d50e341c7015d4a4fb40b` |
+| 7 | `0449_sms_destination_blocks.sql` | 390 | `0710` | 14:55:14 | `750f28bc15fcb0f7bc079fe123d937c08e7e81cadf2e90f3bf6fa8c3f01f58ef` |
+| 8 | `0458_studio_sms_toll_free_approval.sql` | 391 | `0710` | 14:56:48 | `8c8502023b2b23736bcf7552bd2f0130634a39022ab851583e709e5f39ce1e82` |
+| 9 | `0650_studio_sms_sender_account.sql` | 392 | `0710` | 14:58:34 | `766d5852e7ffef0ba00990b6f71a238de3c393d8529cf3dfa76e9c5d1a193b19` |
+| 10 | `0730_sms_stop_copy_origin.sql` | 393 | `0730` | 15:00:10 | `52c27e65e6244df4ddec49542704837a90fae68a61dacbb24b4296073a3a41a8` |
+| 11 | `0731_personal_sms_renewal.sql` | 394 | `0731` | 15:01:44 | `bbb118afa252568d360df4e2c9002372fb7cf5b723d285b544343b841d735700` |
+
+**What changed:** production now has the private records of text agreements and STOP messages, and the commands that let a client renew an agreement. The apply sent no text, turned on no studio and changed no appointment text. Two things changed in the running application: an invitation text to a waitlist client whose permission the studio recorded goes by email instead (`0410`), and setting up a new texting number is refused until the studio has its own provider account (`0650`).
+
+**Before the next texting release:** `0410` copied the existing STOPs once. A STOP taken after the apply is only on the client or waitlist row until that release, so the copy must be repeated first, with its own approval ([runbook](../runbooks/sms-p0-activation.md), section 1d).
+
+**Going back:** plan as if it is not available. One ordinary edit of a phone or email on a client who once agreed to texts makes the `0731` rollback refuse. The way out is `scripts/ops/sms-renewal-trigger-remove.sql`, with its own approval.
+
+## Previous state (2026-12-28, after #2430)
 
 The December 28 production read-back recorded 383 applied versions through `0710`. Version `0319` is pending along with four other repository migrations below the maximum. All 40 claimed numbers from `0670` through `0709` stay reserved and unhosted. A matching maximum does not imply matching schemas. The 24-hour follow-up for this four-stage batch needs separate evidence.
 
 | Field | Value |
 |---|---|
 | **Hosted (production) migration max** | **0710**, declared in `docs/production/migration-state.json` after the notification and waitlist changes. |
-| **Repo migration max** | **0731** (`0731_personal_sms_renewal.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Repo migration max** | **0710** (`0710_notification_text_is_fixed.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
 | **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
-| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. The eleven texting-consent files `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0449`, `0458`, `0650`, `0730` and `0731` are in this tree and NOT applied. They create the private records of text agreements and STOP messages and the commands that let a client renew an agreement. They go as one package, in number order, from an isolated bundle that holds exactly the 383 hosted versions plus these eleven, never from the repository tree: there `--include-all`, which `0409` to `0650` need because they sit below the hosted maximum, would also push `0319`, `0375`, `0384`, `0443` and `0453`. Stop unless the dry run lists exactly the eleven. `0409`, `0410`, `0449`, `0650`, `0730` and `0731` must be applied before any application change that uses them. Applying them sends no text, turns on no studio and changes no appointment text. The `0731` rollback stops working almost at once: one ordinary edit of a phone or email on a client who once agreed to texts writes a revision row, and the rollback then refuses. The way out is `scripts/ops/sms-renewal-trigger-remove.sql`, which closes renewal and removes only that client trigger. `0410` copies the existing STOPs once; a STOP taken after the apply is only on the client or waitlist row, so the copy must be repeated before the next texting release ([runbook](../runbooks/sms-p0-activation.md), section 1d). It does change two things in the running application: an invitation text to a waitlist client whose permission the studio recorded goes by email instead (`0410`), and setting up a new texting number is refused until the studio has its own provider account (`0650`). Each apply needs its own approval. The reserved numbers `0711` to `0729` are claimed by other open work. |
-| **Next free number** | Next free number is **0732** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. |
+| **Next free number** | Next free number is **0711** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
 | **Project ref** | Canonical Hone production project. |
 
 ### December 28 notification and waitlist read-back
