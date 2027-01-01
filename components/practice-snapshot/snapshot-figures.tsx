@@ -51,7 +51,6 @@ export function SnapshotFigures({ studioId }: { studioId: string }) {
           {view?.currency && <span className="text-xs font-normal text-fg-muted">{view.currency}</span>}
         </h2>
         <div role="group" aria-label="Period" className="-mr-2 flex items-center">
-          {asked.back > 0 && <Button type="button" variant="quiet" size="sm" onClick={() => go(0)}>Back to today</Button>}
           <Step label="Earlier" path="m10 4-4 4 4 4" disabled={view?.back === asked.back && !view.olderAllowed} onClick={() => go(asked.back + 1)} />
           <Step label="Later" path="m6 4 4 4-4 4" disabled={asked.back === 0} onClick={() => go(asked.back - 1)} />
         </div>
@@ -65,14 +64,17 @@ export function SnapshotFigures({ studioId }: { studioId: string }) {
       ) : (
         <Figures view={view} loading={loading} />
       )}
-      <details className="text-xs text-fg-muted">
-        <summary className="flex min-h-11 cursor-pointer items-center underline-offset-4 hover:underline">How these are counted</summary>
-        <div className="flex max-w-prose flex-col gap-1.5 pb-1">
-          <p>Booked value is the price of confirmed and finished visits. Cancelled visits and no-shows are left out.</p>
-          <p>Collected is the money received for the visits of those days, with tax and fees, less refunds. It counts on the day of the visit, not the day it was paid.</p>
-          <p>Analytics lists part refunds beside its collected figure, so it can show more.</p>
-        </div>
-      </details>
+      <div className="relative">
+        {asked.back > 0 && <div className="absolute -right-2 top-0"><Button type="button" variant="quiet" size="sm" onClick={() => go(0)}>Back to today</Button></div>}
+        <details className="text-xs text-fg-muted">
+          <summary className="flex min-h-11 w-fit cursor-pointer items-center underline-offset-4 hover:underline">How these are counted</summary>
+          <div className="flex max-w-prose flex-col gap-1.5 pb-1">
+            <p>Booked value is the price of confirmed and finished visits. Cancelled visits and no-shows are left out.</p>
+            <p>Collected is the money received for the visits of those days, with tax and fees, less refunds. It counts on the day of the visit, not the day it was paid.</p>
+            <p>Analytics lists part refunds beside its collected figure, so it can show more.</p>
+          </div>
+        </details>
+      </div>
     </section>
   );
 }
@@ -84,7 +86,7 @@ function Figures({ view, loading }: { view: SnapshotView | null; loading: boolea
     <table aria-busy={loading} className={cx("w-full table-fixed border-collapse", UI_TRANSITION, loading && view && "opacity-50")}>
       <thead>
         <tr className="text-xs text-fg-muted">
-          <th scope="col" className="w-[38%] pb-1 text-left font-normal"><span className="sr-only">Period</span></th>
+          <th scope="col" className="w-[42%] pb-1 text-left font-normal"><span className="sr-only">Period</span></th>
           <th scope="col" className="pb-1 text-right font-normal">Booked value</th>
           <th scope="col" className="pb-1 text-right font-normal">Collected</th>
         </tr>
@@ -93,14 +95,14 @@ function Figures({ view, loading }: { view: SnapshotView | null; loading: boolea
         {view
           ? view.periods.map((p) => (
               <tr key={p.key} className="border-t border-line align-top">
-                <th scope="row" className="py-2 pr-2 text-left font-normal">{p.label}<span className="block text-xs text-fg-muted">{p.dates}</span></th>
+                <th scope="row" className="py-2 pr-1 text-left font-normal">{p.label}<span className="block text-xs text-fg-muted">{p.dates}</span></th>
                 <Amount of={p.booked} />
                 <Amount of={p.collected} />
               </tr>
             ))
           : PENDING_ROWS.map((label) => (
               <tr key={label} className="border-t border-line align-top">
-                <th scope="row" className="py-2 pr-2 text-left font-normal">{label}<Skeleton className="my-0.5 h-3 w-24 max-w-full" /></th>
+                <th scope="row" className="py-2 pr-1 text-left font-normal">{label}<Skeleton className="my-0.5 h-3 w-24 max-w-full" /></th>
                 <td className="py-2 pl-2"><Skeleton className="ml-auto h-5 w-16" /></td>
                 <td className="py-2 pl-2"><Skeleton className="ml-auto h-5 w-16" /></td>
               </tr>

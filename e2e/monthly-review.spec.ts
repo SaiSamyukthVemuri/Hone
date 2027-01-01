@@ -300,8 +300,8 @@ test.describe("Practice snapshot", () => {
     await sql("insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference) values ($1,'CA','cad','operator','synthetic e2e')", [s]);
     const [at] = await sql<{ timezone: string; owner: string }>("select s.timezone, (select id from public.practitioners p where p.studio_id = s.id and p.role = 'owner') as owner from public.studios s where s.id = $1", [s]);
     const visit = async (time: string, cents: number, status: string) => {
-      const [service] = await sql<{ id: string }>("insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active) values ($1,$2,'electrolysis',30,$3,true) returning id", [s, "Snapshot " + cents, cents]);
-      const [client] = await sql<{ id: string }>("insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4) returning id", [randomUUID(), s, "Snapshot Client " + cents, `e2e-${cents}-${seed.runId}@harness.local`]);
+      const [service] = await sql<{ id: string }>("insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active) values ($1,$2,'electrolysis',30,$3,true) returning id", [s, "Snapshot service " + status, cents]);
+      const [client] = await sql<{ id: string }>("insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4) returning id", [randomUUID(), s, "Snapshot Client " + status, `e2e-${status}-${seed.runId}@harness.local`]);
       const [row] = await sql<{ id: string }>(
         `insert into public.appointments (studio_id, client_id, practitioner_id, service_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status)
          select $1,$2,$3,$4, t, t + interval '30 minutes', 30, 0, t + interval '30 minutes', $7 from (select ((now() at time zone $6)::date + $5::time) at time zone $6 as t) x returning id`,
@@ -331,8 +331,11 @@ test.describe("Practice snapshot", () => {
       expect(snapshot.y + snapshot.height).toBeLessThanOrEqual(forecast.y);
       await noSideways(page);
       await page.screenshot({ path: info.outputPath(`overview-${name}.png`) });
-      await page.getByRole("button", { name: "Earlier" }).click();
+      const earlier = page.getByRole("button", { name: "Earlier" });
+      const place = await earlier.boundingBox();
+      await earlier.click();
       await expect(page.getByRole("row", { name: /^Yesterday/ })).toContainText("$0.00");
+      expect(await earlier.boundingBox()).toEqual(place);
       await page.screenshot({ path: info.outputPath(`overview-earlier-${name}.png`) });
       await page.getByRole("button", { name: "Back to today" }).click();
       await expect(today(page)).toContainText("$358.01");
