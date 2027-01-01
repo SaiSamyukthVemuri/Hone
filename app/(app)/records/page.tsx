@@ -25,6 +25,7 @@ import {
   getOpenDisinfectantBatches,
   getExposureIncidentRecords,
   getProcedureAuditEvents,
+  getSterileItemForReminder,
   getSterileItemRecords,
   normalizeProcedureRecordFilter,
   utcInstantsForLocalDayRange,
@@ -37,7 +38,7 @@ import {
   supplyExpiryLabel,
   supplyExpiryState,
 } from "@/lib/record-keeping/expiry";
-import type { RecordKeepingAuditEvent } from "@/lib/types/database";
+import type { RecordKeepingAuditEvent, RecordKeepingSterileItem } from "@/lib/types/database";
 import {
   addDisinfectantRecordAction,
   addExposureIncidentRecordAction,
@@ -68,6 +69,7 @@ import {
   placeFocusedRecord,
   resolveFocusedDisinfectantId,
 } from "@/lib/record-keeping/disinfectant-focus";
+import { sterileItemAnchor } from "@/lib/record-keeping/sterile-item-focus";
 import { RefreshRetryButton } from "./refresh-retry-button";
 
 const SECTIONS = [
@@ -267,6 +269,7 @@ export default async function RecordKeepingPage({
       case "sterile":
         return SterileItemsSection({
           studioId: studio.id,
+          focusItemId: sp.record,
           lotSearch,
           adding,
           stock: sp.stock,
@@ -408,18 +411,20 @@ function RegisterColumns({ columns, labels }: { columns: string; labels: string[
 async function SterileItemsSection({
   studioId,
   adding = false,
-  stock,
+  stock: requestedStock,
+  focusItemId,
   lotSearch,
   timezone,
 }: {
   studioId: string;
   adding?: boolean;
   stock?: string;
+  focusItemId?: string;
   lotSearch: string | null;
   timezone: string;
 }) {
   const domain = startPerfSpan("records.domain");
-  const records = await getSterileItemRecords(studioId, adding ? "copy-last" : "log");
+  let records: ReadonlyArray<RecordKeepingSterileItem> = await getSterileItemRecords(studioId, adding ? "copy-last" : "log");
   if (adding) {
     domain.end();
     return (
@@ -444,6 +449,12 @@ async function SterileItemsSection({
       </section>
     );
   }
+  const newestCount = records.length;
+  if (focusItemId && !records.some((r) => r.id === focusItemId)) {
+    records = placeFocusedRecord(records, focusItemId, await getSterileItemForReminder(studioId, focusItemId));
+  }
+  const focusId = records.find((r) => r.id === focusItemId)?.id ?? null;
+  const stock = focusId ? undefined : requestedStock;
   const visible = records.filter((r) => stockMatches(isSupplyDiscarded(r.date_discarded), stock, r.used_up_on != null));
   const today = todayInTz(timezone);
   const expirySummary = summarizeSupplyExpiry(records, today);
@@ -521,7 +532,7 @@ async function SterileItemsSection({
           </h3>
           <StockFilters section="sterile" currentLabel="In stock" stock={stock} />
         </div>
-        {records.length >= 200 && <p className="text-xs text-fg-muted">Showing matches in the latest 200 purchases.</p>}
+        {newestCount >= 200 && <p className="text-xs text-fg-muted">Showing matches in the latest 200 purchases{records.length > newestCount ? " plus the requested item" : ""}.</p>}
         {stock !== "discarded" && stock !== "used_up" && (expirySummary.expired > 0 || expirySummary.expiring > 0) && (
           <p role="status" className={`rounded-lg border px-4 py-3 text-sm font-medium ${expirySummary.expired ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"}`}>
             {expirySummary.expired > 0 && `${expirySummary.expired} expired`}
@@ -547,8 +558,8 @@ async function SterileItemsSection({
                 const badgeCls = expiry === "expired" ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
                   : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200";
                 return (
-                  <li key={r.id} className={rowCls}>
-                    <details className="group">
+                  <li key={r.id} id={sterileItemAnchor(r.id)} className={cx("scroll-mt-24", rowCls)}>
+                    <details open={r.id === focusId} className="group">
                       <summary className={`grid cursor-pointer list-none grid-cols-2 items-start gap-x-3 gap-y-2 px-4 py-4 text-sm [overflow-wrap:anywhere] ${DISCLOSURE_ROW_FEEDBACK} lg:items-center [&::-webkit-details-marker]:hidden ${sterileColumns}`}>
                         <span className="col-span-2 lg:col-span-1">
                           <strong className="font-semibold">{r.item_description}</strong>
@@ -1133,7 +1144,7 @@ function LotTraceabilityPanel({
                   <li key={u.blockId} className="grid grid-cols-2 items-start gap-3 p-4 lg:grid-cols-[1fr_.85fr_1.5fr_1fr_.7fr] lg:items-center">
                     <span>
                       {u.clientId ? (
-                        <Link href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName === null ? "Client" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</Link>
+                        <Link prefetch={false} href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName === null ? "Client" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</Link>
                       ) : (
                         <strong>{u.clientName === null ? "Client not recorded" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</strong>
                       )}
@@ -1147,7 +1158,7 @@ function LotTraceabilityPanel({
                     </span>
                     <span className="text-xs">{u.aftercareExplainedAt ? "Aftercare marked" : "Aftercare not marked"}</span>
                     {u.clientId && (
-                      <Link href={`/clients/${u.clientId}/sessions/${u.sessionId}`} className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Open session</Link>
+                      <Link prefetch={false} href={`/clients/${u.clientId}/sessions/${u.sessionId}`} className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Open session</Link>
                     )}
                   </li>
                 ))}

@@ -8,8 +8,7 @@ import { addDays, localDateString } from "@/lib/booking/tz";
 import { computeConsultationFit } from "@/lib/waitlist/send-time-fit";
 import { newBatchKey } from "@/lib/waitlist/over-invite-selection";
 import { previewSelection } from "@/lib/waitlist/over-invite-port";
-import { tallyItems } from "@/lib/waitlist/over-invite-progress";
-import { asReader, loadBatchItems, loadShownBatches } from "@/lib/waitlist/over-invite-shown";
+import { asReader, loadShownProgress } from "@/lib/waitlist/over-invite-shown";
 import type { Candidate } from "@/lib/waitlist/recipient-chooser";
 import { retryFailedDeliveriesAction, retryUnknownDeliveriesAction, sendOverInviteAction, stopBatchAction } from "./actions";
 
@@ -38,24 +37,18 @@ async function waitingNames(studioId: string): Promise<Candidate[] | null> {
   }
 }
 
-async function batchViews(studioId: string): Promise<BatchView[]> {
+async function batchViews(studioId: string): Promise<BatchView[] | null> {
   const supabase = asReader(await createClient());
-  const batches = await loadShownBatches(supabase, studioId);
-  if (!batches) return [];
-  const views: BatchView[] = [];
-  for (const b of batches) {
-    const rows = await loadBatchItems(supabase, studioId, b.id);
-    if (rows === null) return [];
-    views.push({
-      id: String(b.id),
-      confirmedAt: String(b.confirmed_at),
-      quantity: Number(b.quantity),
-      fitShown: Number(b.fit_shown),
-      liveShown: Number(b.live_shown),
-      progress: tallyItems(rows),
-    });
-  }
-  return views;
+  const batches = await loadShownProgress(supabase, studioId).catch(() => null);
+  if (!batches) return null;
+  return batches.map((b) => ({
+    id: b.id,
+    confirmedAt: b.confirmed_at,
+    quantity: b.quantity,
+    fitShown: b.fit_shown,
+    liveShown: b.live_shown,
+    progress: b.progress,
+  }));
 }
 
 export default async function OverInvitePage({
@@ -69,7 +62,11 @@ export default async function OverInvitePage({
   }
   const params = (await searchParams) ?? {};
   const open = await batchViews(studio.id);
-  const batchesPanel = <OverInviteBatches batches={open} retryAction={retryFailedDeliveriesAction} stopAction={stopBatchAction} unknownRetryAction={retryUnknownDeliveriesAction} renderedAt={Date.now()} />;
+  const batchesPanel = open === null ? (
+    <p role="alert">We couldn&apos;t load your invitation history. Refresh the page to try again.</p>
+  ) : (
+    <OverInviteBatches batches={open} retryAction={retryFailedDeliveriesAction} stopAction={stopBatchAction} unknownRetryAction={retryUnknownDeliveriesAction} renderedAt={Date.now()} />
+  );
   const supabase = await createClient();
   const { data: services } = await supabase.from("services").select("id,name,active").eq("studio_id", studio.id).order("name");
   const list = (services ?? []).filter((s) => s.active !== false);
@@ -127,6 +124,7 @@ export default async function OverInvitePage({
     return (
       <main className="flex flex-col gap-4 p-4">
         <h1 className="text-xl font-semibold">Invite beyond the estimate</h1>
+        {open === null ? batchesPanel : null}
         {chooser}
         <p role="alert">We couldn&apos;t load the numbers just now. Nothing was sent. Please try again.</p>
       </main>

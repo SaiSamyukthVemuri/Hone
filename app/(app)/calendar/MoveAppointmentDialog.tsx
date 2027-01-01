@@ -5,8 +5,8 @@ import {
   formatTimeForStudio,
   localDateString,
   localLongDate,
-  utcInstantFromLocal,
 } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import {
   loadMoveSlotsAction,
   moveAppointmentAction,
@@ -14,8 +14,11 @@ import {
   type MovePractitionerOption,
 } from "./move-appointment-actions";
 import { moveConfirmState, parseCustomMoveTime } from "./move-confirm-state";
+import { LocalTimeProblem } from "@/components/booking/LocalTimeProblem";
 import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
 import { buttonClasses } from "@/components/ui/button";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import type { SameDayWarning } from "@/lib/booking/same-day-shared";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
 
 const TILE_SELECTED = "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900";
@@ -37,7 +40,7 @@ export type MoveDialogAppointment = {
 type Props = {
   open: boolean;
   onClose: () => void;
-  onMoved: (r: { startsAt: string; endsAt: string; notificationStatus: string; message: string }) => void;
+  onMoved: (r: { startsAt: string; endsAt: string; notificationStatus: string; message: string; reminderNotice: string | null }) => void;
   appointment: MoveDialogAppointment;
   studioTimezone: string;
   timeFormat: "12h" | "24h";
@@ -59,6 +62,11 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
   const [moveError, setMoveError] = useState<string | null>(null);
   const [loadingSlots, startLoad] = useTransition();
   const [submitting, setSubmitting] = useState(false);
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  const sameDayOpenRef = useRef(false);
+  useEffect(() => {
+    sameDayOpenRef.current = sameDay !== null;
+  }, [sameDay]);
   const submittingRef = useRef(false);
 
   const [mode, setMode] = useState<Mode>("available_slot");
@@ -82,11 +90,13 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
   const currentTimeLabel = useMemo(() => formatTimeForStudio(new Date(appointment.startsAt), tz, timeFormat), [appointment.startsAt, tz, timeFormat]);
   const newDayLabel = useMemo(() => (selected ? localLongDate(new Date(selected.start), tz) : null), [selected, tz]);
 
-  const customInstant = useMemo(() => {
-    if (!DATE_RE.test(date) || !customTime) return null;
-    const d = utcInstantFromLocal(date, customTime, tz);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }, [date, customTime, tz]);
+  const [customOccurrence, setCustomOccurrence] = useState<string | null>(null);
+  const customChoice = useMemo(() => {
+    if (!customTime) return null;
+    return appointmentStartFromLocal(date, customTime, tz, timeFormat, customOccurrence);
+  }, [date, customTime, tz, timeFormat, customOccurrence]);
+  const customInstant = customChoice?.ok ? customChoice.instant : null;
+  const customProblem = customChoice && !customChoice.ok ? customChoice : null;
   const customDayLabel = customInstant ? localLongDate(customInstant, tz) : null;
   const customTimeLabel = customInstant ? formatTimeForStudio(customInstant, tz, timeFormat) : null;
 
@@ -142,6 +152,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     setMoveError(null);
     setMode("available_slot");
     setCustomTimeInput("");
+    setCustomOccurrence(null);
     setTypeCustomTime(false);
     setAckOverride(false);
     setCanUseCustomTime(false);
@@ -158,6 +169,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
+      if (sameDayOpenRef.current) return;
       if (e.key === "Escape" && !submitting) {
         e.preventDefault();
         onClose();
@@ -181,8 +193,8 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
         }
       }
     }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [open, submitting, onClose]);
 
   useEffect(() => {
@@ -221,6 +233,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     if (submitting || mode === "available_slot") return;
     setMode("available_slot");
     setCustomTimeInput("");
+    setCustomOccurrence(null);
     setTypeCustomTime(false);
     setAckOverride(false);
     setMoveError(null);
@@ -247,7 +260,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     hasSlot: !!selected,
     loadingSlots,
     date,
-    customTime,
+    customTime: customProblem ? "" : customTime,
     ackOverride,
     currentStartsAt: appointment.startsAt,
     proposedStartsAt,
@@ -272,16 +285,16 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
       : "Confirm reassign"
     : "Confirm move";
 
-  const confirmMove = () => {
+  const confirmMove = (sameDayAck: string | null = null) => {
     if (submittingRef.current || !canConfirm) return;
-    let chosen: { slotStartsAt: string } | { localTime: string };
+    let chosen: { slotStartsAt: string } | { localTime: string; occurrence: string | null };
     let ack = false;
     if (mode === "available_slot") {
       if (!selected) return;
       chosen = { slotStartsAt: selected.start };
     } else {
-      if (!DATE_RE.test(date) || !customTime || !ackOverride) return;
-      chosen = { localTime: customTime };
+      if (!customInstant || !ackOverride) return;
+      chosen = { localTime: customTime, occurrence: customOccurrence };
       ack = true;
     }
     const submitMode = mode;
@@ -301,6 +314,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           mode: submitMode,
           outsideAvailabilityConfirmed: ack,
           targetPractitionerId: reassignEnabled ? target : null,
+          sameDayAck,
         });
       } catch {
         submittingRef.current = false;
@@ -309,11 +323,17 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
         return;
       }
       if (res.ok) {
+        setSameDay(null);
         onMoved(res);
         return;
       }
       submittingRef.current = false;
       setSubmitting(false);
+      if ("sameDay" in res) {
+        setSameDay(res.sameDay);
+        return;
+      }
+      setSameDay(null);
       setMoveError(res.error);
       if (res.code === "conflict" && submitMode === "available_slot") {
         setSelected(null);
@@ -456,7 +476,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
                   step={typeCustomTime ? undefined : 900}
                   placeholder={typeCustomTime ? "3:30 PM or 15:30" : undefined}
                   value={customTimeInput}
-                  onChange={(e) => { setCustomTimeInput(e.currentTarget.value); setMoveError(null); }}
+                  onChange={(e) => { setCustomTimeInput(e.currentTarget.value); setCustomOccurrence(null); setMoveError(null); }}
                   onBlur={(e) => {
                     if (!typeCustomTime) setCustomTimeInput(e.currentTarget.value);
                   }}
@@ -478,6 +498,17 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
                 {typeCustomTime ? "Use time picker" : "Type a time instead"}
               </button>
               <p className="mt-1 text-xs text-neutral-500">Studio time zone: {tz}</p>
+              {customProblem && (
+                <LocalTimeProblem
+                  problem={customProblem}
+                  disabled={submitting}
+                  onPick={(option) => {
+                    setCustomTimeInput(option.localTime);
+                    setCustomOccurrence(option.occurrence);
+                    setMoveError(null);
+                  }}
+                />
+              )}
               <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
                 Custom time can be outside regular operating hours. Existing appointments, buffers and blocked time still apply.
               </p>
@@ -542,7 +573,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           )}
           <div className="flex items-center justify-end gap-3">
             <button type="button" onClick={() => { if (!submitting) onClose(); }} disabled={submitting} className={buttonClasses({ variant: "quiet" })}>Keep current time</button>
-            <button type="button" onClick={confirmMove} disabled={!canConfirm || submitting} aria-busy={submitting} aria-describedby={disabledReason ? "move-confirm-reason" : undefined} className={buttonClasses({ variant: "primary" })}>
+            <button type="button" onClick={() => confirmMove()} disabled={!canConfirm || submitting} aria-busy={submitting} aria-describedby={disabledReason ? "move-confirm-reason" : undefined} className={buttonClasses({ variant: "primary" })}>
               {submitting && (
                 <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/40 border-t-white dark:border-neutral-900/40 dark:border-t-neutral-900" />
               )}
@@ -551,6 +582,18 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           </div>
         </div>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        pending={submitting}
+        onKeepBoth={(ack) => {
+          setSameDay(null);
+          confirmMove(ack);
+        }}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setSelected(null);
+        }}
+      />
     </div>
   );
 }

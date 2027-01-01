@@ -15,16 +15,11 @@ describe("SetupStateNotice", () => {
 });
 
 describe("what the page says about booking, outside the overview", () => {
-  const signals = {
-    studioName: "Studio", practitionerName: "Owner", hasSlug: true, bookingPage: { state: "ready" }, activeServices: 1, appointments: 2, clients: 1, sessions: 0, treatmentAreas: 0,
-    hasFrequency: false, hasProbe: false, hasProbeLot: false, hasReactionOrTolerance: false, hasNextVisitNote: false, liveTreatmentConsent: null,
-    sterileItems: 0, disinfectants: 0, paymentAttempts: 1, runtimeLivemode: true, nextStepSignalsAvailable: true,
-  };
   const reminders = async (readiness: object) => {
     const { SetupReminders } = await import("@/app/(app)/dashboard/secondary-stack");
     return renderToStaticMarkup(await SetupReminders({
-      studio: { id: "s1" }, staffManaged: Promise.resolve(false), onboardingV2On: true,
-      bookingReadiness: Promise.resolve(readiness), gettingStartedSignals: Promise.resolve(signals),
+      studio: { id: "s1" }, staffManaged: Promise.resolve(false),
+      bookingReadiness: Promise.resolve(readiness), gettingStartedSignals: null,
     } as never));
   };
   it("new-client booking that the owner turned off is said, with the way to change it", async () => {

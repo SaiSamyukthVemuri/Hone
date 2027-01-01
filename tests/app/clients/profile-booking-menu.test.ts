@@ -34,7 +34,7 @@ const menu = [
 function render(services: Awaited<ReturnType<typeof getActiveServices>>, isOwner: boolean, initiallyOpen: boolean) {
   const page = document.createElement("div");
   page.innerHTML = renderToStaticMarkup(createElement(BookAppointment, {
-    services, isOwner, initiallyOpen, clientId: "client", defaultDate: "2030-01-07", timezone: "UTC",
+    services, isOwner, initiallyOpen, clientId: "client", defaultDate: "2030-01-07", timezone: "UTC", timeFormat: "12h",
     currentPractitionerId: "viewer", currentPractitionerName: "Viewer", practitionerCapacityEnabled: false,
   }));
   return page;

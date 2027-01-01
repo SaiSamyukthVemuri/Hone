@@ -58,7 +58,7 @@ it("updates the visit at its end time when previewing, and keeps keyboard focus 
   expect(card().getAttribute("aria-label")).toBe("Jo · Alex Sample · 2:00 PM–3:00 PM · Electrolysis · Done");
   expect(card().querySelector('[data-status-mark="done"]')?.getAttribute("aria-hidden")).toBe("true");
   expect(dialog()?.textContent).toContain("Done");
-  expect(dialog()?.querySelector("a")?.getAttribute("href")).toBe("/calendar/a?view=week");
+  expect(dialog()?.querySelector("a")?.getAttribute("href")).toBe("/calendar/a?view=week#appointment-details");
   act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
   expect(dialog()).toBeNull();
   expect(document.activeElement).toBe(button);

@@ -20,8 +20,7 @@ export function itemIdentity(item: AttentionItem): AttentionIdentity | null {
 }
 
 export function studioIdentity(item: DashboardTodoItem): AttentionIdentity | null {
-  const stamp = item.kind === "supply_expiry" ? item.occurredAt : (item.state ?? null);
-  const raw = typeof stamp === "string" ? stamp.trim() : "";
+  const raw = item.state?.trim() ?? "";
   return raw === "" ? null : { itemKey: item.id, instanceToken: safeToken(raw) };
 }
 

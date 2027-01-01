@@ -60,7 +60,8 @@ export function zoneLabel(d: Date, tz: string): string {
 const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function partsFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = PARTS_FORMATTERS.get(tz);
-  if (!f) {
+  if (f) partsSlot.hit(tz);
+  else {
     f = new Intl.DateTimeFormat("en-CA", {
       timeZone: tz,
       year: "numeric",
@@ -72,10 +73,50 @@ function partsFormatterFor(tz: string): Intl.DateTimeFormat {
       hour12: false,
       weekday: "short",
     });
-    if (PARTS_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) PARTS_FORMATTERS.set(tz, f);
+    if (PARTS_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) PARTS_FORMATTERS.set(tz, f);
+    else partsSlot.store(PARTS_FORMATTERS, tz, f);
   }
   return f;
 }
+
+const EXTRA_MISS_LIMIT = 8;
+
+function lastSlot() {
+  let originalZone: string;
+  let extraMisses = 0;
+  let consecutiveMisses = 0;
+  let zone: string;
+  let pending: string | undefined;
+  return {
+    hit(tz: string) {
+      if (tz === zone && tz !== originalZone && extraMisses > 0) extraMisses--;
+      pending = undefined;
+    },
+    store(cache: Map<string, Intl.DateTimeFormat>, tz: string, formatter: Intl.DateTimeFormat) {
+      if (cache.size === MAX_FORMATTERS_PER_KIND) {
+        consecutiveMisses = pending === tz ? consecutiveMisses + 1 : 1;
+        pending = tz;
+        if (tz === originalZone) extraMisses++;
+        if (extraMisses < EXTRA_MISS_LIMIT) {
+          if (consecutiveMisses < 2) return;
+        } else if (tz !== originalZone) {
+          if (consecutiveMisses < EXTRA_MISS_LIMIT) return;
+          extraMisses = 0;
+        }
+        cache.delete(zone);
+      } else {
+        originalZone = tz;
+      }
+      cache.set(tz, formatter);
+      zone = tz;
+      pending = undefined;
+    },
+  };
+}
+
+const partsSlot = lastSlot();
+const dateSlot = lastSlot();
+const timeSlot = lastSlot();
 
 function partsInTz(date: Date, tz: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -117,6 +158,25 @@ export function utcInstantFromLocal(
   return new Date(corrected);
 }
 
+export type LocalTimeResolution =
+  | { kind: "exact"; instant: Date }
+  | { kind: "ambiguous"; earlier: Date; later: Date }
+  | { kind: "skipped"; earlier: Date; later: Date };
+
+// Constraint: daylight saving policy (Dec 2026): a skipped time has no instant, a repeated one needs a choice.
+export function resolveLocalTime(localDate: string, localTime: string, tz: string): LocalTimeResolution {
+  const naive = Date.parse(`${localDate}T${localTime}:00.000Z`);
+  const before = tzOffsetMinutes(new Date(naive - 86_400_000), tz);
+  const after = tzOffsetMinutes(new Date(naive + 86_400_000), tz);
+  const hits = [...new Set([before, after, tzOffsetMinutes(new Date(naive), tz)])]
+    .map((o) => naive - o * 60_000)
+    .filter((ms) => localDateString(new Date(ms), tz) === localDate && localTimeString(new Date(ms), tz) === localTime)
+    .sort((a, b) => a - b);
+  if (hits.length === 1) return { kind: "exact", instant: new Date(hits[0]) };
+  if (hits.length > 1) return { kind: "ambiguous", earlier: new Date(hits[0]), later: new Date(hits[hits.length - 1]) };
+  return { kind: "skipped", earlier: new Date(naive - after * 60_000), later: new Date(naive - before * 60_000) };
+}
+
 export function localDateString(d: Date, tz: string): string {
   const { at, zone } = onStudioClock(d, tz);
   return dateFormatterFor(zone).format(at);
@@ -126,9 +186,11 @@ const MAX_FORMATTERS_PER_KIND = 64;
 const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function dateFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = DATE_FORMATTERS.get(tz);
-  if (!f) {
+  if (f) dateSlot.hit(tz);
+  else {
     f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
-    if (DATE_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) DATE_FORMATTERS.set(tz, f);
+    if (DATE_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) DATE_FORMATTERS.set(tz, f);
+    else dateSlot.store(DATE_FORMATTERS, tz, f);
   }
   return f;
 }
@@ -145,9 +207,11 @@ export function localTimeString(d: Date, tz: string): string {
 const TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = TIME_FORMATTERS.get(tz);
-  if (!f) {
+  if (f) timeSlot.hit(tz);
+  else {
     f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
-    if (TIME_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) TIME_FORMATTERS.set(tz, f);
+    if (TIME_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) TIME_FORMATTERS.set(tz, f);
+    else timeSlot.store(TIME_FORMATTERS, tz, f);
   }
   return f;
 }

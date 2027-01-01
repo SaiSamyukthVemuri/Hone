@@ -46,7 +46,8 @@ describe("mobile navigation: today / prev day / next day / week strip", () => {
     expect(MOBILE).toMatch(/router\.push\(withDashboardRebook\(withSelection\(`\/calendar\?day=\$\{addDays/);
   });
   it("page anchors the week to ?day= and computes the initial selected day (tz-safe strings)", () => {
-    expect(PAGE).toMatch(/params\.day \?\? params\.week \?\? startOfWeek\(today\)/);
+    expect(PAGE).toMatch(/day \?\? week \?\? startOfWeek\(today\)/);
+    expect(PAGE).toMatch(/const day = isRealLocalDate\(params\.day\)/);
     expect(PAGE).toMatch(/const initialSelectedDate =/);
   });
 });
@@ -72,7 +73,7 @@ describe("mobile timeline: labels, now-line, timezone + 12h/24h", () => {
 });
 describe("mobile cards + create flow reuse existing paths (no new server actions)", () => {
   it("appointment card links to the existing detail page with returnTo", () => {
-    expect(TIMELINE).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
+    expect(TIMELINE).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}#appointment-details`\}/);
   });
   it("block card opens the existing edit drawer via onEditBlock", () => {
     expect(TIMELINE).toMatch(/onClick=\{\(\) => onEditBlock\(tb\)\}/);
@@ -99,7 +100,7 @@ describe("mobile cards + create flow reuse existing paths (no new server actions
 });
 describe("month view tapping a date preserves the EXACT date (not the week start)", () => {
   it("page consumes ?day= as the selected day (already wired), anchoring the containing week", () => {
-    expect(PAGE).toMatch(/params\.day \?\? params\.week \?\? startOfWeek\(today\)/);
+    expect(PAGE).toMatch(/day \?\? week \?\? startOfWeek\(today\)/);
   });
 });
 describe("mobile + chooser (Book / Block) and block-time reuse", () => {

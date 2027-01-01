@@ -79,11 +79,11 @@ describe("other studio reminders return when their state changes", () => {
     expect(shownKinds([four], dismissal(three))).toEqual(["records_details"]);
   });
   it("a supply reminder is the item plus its expiry date: a new expiry, or another supply, shows again", () => {
-    const supply = (id: string, expiry: string) => ({ id: `supply_expiry:${id}`, kind: "supply_expiry", subject: { kind: "supply", id, label: "Gel" }, reason: "Expires soon", detail: null, action: { href: "/x", label: "Open" }, priority: 5, occurredAt: expiry, tone: "normal" }) as unknown as DashboardTodoItem;
+    const supply = (id: string, expiry: string) => find(todoItems({ supplies: [{ id, item_description: "Gel", manufacturer_name: "", expiry_date: expiry }] }), "supply_expiry")!;
     const a = supply("s1", "2026-12-01");
     const stored = dismissal(a);
-    expect(studioIdentity(a)!.instanceToken).toBe("2026-12-01");
-    expect(studioIdentity(supply("s1", "2027-01-15"))!.instanceToken).not.toBe(stored[0].instanceToken);
+    expect(studioIdentity(a)!.instanceToken).toBe("expiring-2026-12-01");
+    expect(studioIdentity(supply("s1", "2026-11-20"))!.instanceToken).not.toBe(stored[0].instanceToken);
     expect(studioIdentity(supply("s2", "2026-12-01"))!.itemKey).not.toBe(stored[0].itemKey);
   });
 });

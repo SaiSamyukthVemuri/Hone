@@ -1,5 +1,6 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as slotRange from "@/lib/booking/public-slot-range";
 const { requestClient, current } = vi.hoisted(() => ({
   requestClient: vi.fn(),
   current: vi.fn(),
@@ -18,14 +19,17 @@ const practitioner = { id: "owner", active: true, role: "owner" };
 const input = { serviceId: "svc", fromDate: "2026-11-25", toDate: "2026-11-26" };
 const tables: Record<string, Record<string, unknown>[]> = {};
 const reads: string[] = [];
+const reservationReads = () => reads.filter(query => query.startsWith("studio_calendar_reservations?"));
 let unavailable: string | undefined;
-function fixtureClient() {
+function fixtureClient(deniedResource?: string) {
   return createSupabaseClient("https://studio.example", "test", {
     global: { fetch: async (request, init) => {
       const url = new URL(String(request));
       const table = url.pathname.split("/").at(-1)!;
-      reads.push(table);
-      if (table === unavailable) return Response.json({ message: "private diagnostic", code: "42501" }, { status: 403 });
+      reads.push(table + url.search);
+      if (table === unavailable || (deniedResource && url.searchParams.get("resource_key") === "eq." + deniedResource)) {
+        return Response.json({ message: "private diagnostic", code: "42501" }, { status: 403 });
+      }
       let rows = tables[table] ?? [];
       for (const [column, filter] of url.searchParams) {
         if (column === "select" || column === "order" || column === "offset" || column === "limit") continue;
@@ -70,7 +74,10 @@ beforeEach(() => {
   }];
   tables.studio_blockouts = [];
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 describe("calendar opening search", () => {
   it("offers only future, eligible team slots across the requested days using studio-local times", async () => {
     const result = await findCalendarOpeningsAction(input);
@@ -94,7 +101,37 @@ describe("calendar opening search", () => {
     const week = await findCalendarOpeningsAction({ ...input, toDate: "2026-12-01" });
     expect(week.ok).toBe(true);
     expect(reads).toHaveLength(oneDay);
-    expect(reads.filter(table => table === "studio_calendar_reservations")).toHaveLength(2);
+    expect(reservationReads()).toHaveLength(2);
+  });
+  it("finds the first matching day per practitioner and ranks every batch by date, time, name and ID", async () => {
+    tables.practitioners = [
+      ["tomorrow", "A"], ["owner", "B"], ["first", "Zoe"], ["second", "Zoe"], ["z", "Maya"], ["y", "Maya"],
+    ].map(([id, display_name]) => ({ ...tables.practitioners[0], id, display_name }));
+    tables.studio_availability_overrides = [{
+      studio_id: "home", practitioner_id: "tomorrow", effective_date: input.fromDate, is_open: false,
+    }];
+    const load = vi.spyOn(slotRange, "loadSlotsForAuthorizedDates");
+    const range = await findCalendarOpeningsAction(input);
+    expect(range.ok).toBe(true);
+    if (!range.ok) return;
+    expect(range.openings[0]).toMatchObject({ date: input.fromDate, localTime: "13:00", practitionerId: "y" });
+    expect(range.openings.some(o => o.date === input.toDate)).toBe(true);
+    const rangeReads = reads.splice(0).sort();
+    load.mockClear();
+
+    const next = await findCalendarOpeningsAction({ ...input, firstOnly: true });
+    expect(next).toEqual({ ok: true, openings: [range.openings[0]] });
+    expect([...reads].sort()).toEqual(rangeReads);
+    expect(load.mock.calls.map(([, ctx, , , opts]) => [ctx.practitionerId, opts?.stopAfterFirstMatch]))
+      .toEqual(tables.practitioners.map(p => [p.id, true]));
+  });
+  it("refuses a partial next opening when a later batch cannot read reservations", async () => {
+    tables.practitioners = ["a", "b", "c", "d", "e"].map(id => ({ ...tables.practitioners[0], id }));
+    requestClient.mockResolvedValue(fixtureClient("e"));
+    expect(await findCalendarOpeningsAction({ ...input, firstOnly: true })).toEqual({
+      ok: false, error: "Could not load available times. Please try again.",
+    });
+    expect(reservationReads()).toHaveLength(5);
   });
   it("bounds results per day, includes later dates and discloses the omitted offers", async () => {
     for (let i = 0; i < 50; i++) tables.practitioners.push({
@@ -106,6 +143,9 @@ describe("calendar opening search", () => {
     for (const date of [input.fromDate, input.toDate]) {
       expect(result.openings.filter(slot => slot.date === date)).toHaveLength(48);
     }
+    expect(await findCalendarOpeningsAction({ ...input, firstOnly: true })).toEqual({
+      ok: true, openings: [result.openings[0]],
+    });
   });
   it("keeps offered wall times inside the real Toronto spring-forward day", async () => {
     vi.setSystemTime(new Date("2027-03-14T05:00:00Z"));
@@ -133,11 +173,17 @@ describe("calendar opening search", () => {
     if (!result.ok) return;
     expect(result.openings.some(s => s.practitionerId === "other-service")).toBe(true);
     expect(result.openings.some(s => s.start === "2026-11-25T18:00:00.000Z")).toBe(false);
-    expect(reads.filter(t => t === "studio_calendar_reservations")).toHaveLength(1);
+    expect(reservationReads()).toHaveLength(1);
+    reads.length = 0;
+    expect(await findCalendarOpeningsAction({ ...input, firstOnly: true })).toEqual({
+      ok: true, openings: [result.openings[0]],
+    });
+    expect(reservationReads()).toHaveLength(1);
   });
   it("limits a member to their own eligible schedule and refuses a forged team selection", async () => {
     current.mockResolvedValue({ studio, practitioner: { ...practitioner, role: "practitioner" } });
     expect((await findCalendarOpeningsAction({ ...input, practitionerId: "maya" })).ok).toBe(false);
+    expect((await findCalendarOpeningsAction({ ...input, practitionerId: "maya", firstOnly: true })).ok).toBe(false);
     expect(reads).toHaveLength(0);
     const own = await findCalendarOpeningsAction(input);
     expect(own.ok && new Set(own.openings.map(s => s.practitionerId))).toEqual(new Set(["owner"]));

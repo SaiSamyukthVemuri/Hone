@@ -213,6 +213,16 @@ export default async function SessionDetailPage({
       p_studio_id: studio.id,
       p_target_session_id: session.id,
     });
+  const attachedPlanPromise = session.treatment_plan_id
+    ? getTreatmentPlanWithCount(studio.id, session.treatment_plan_id)
+    : null;
+  const readSessionCounts = async () => {
+    if (attachedPlanPromise && (await attachedPlanPromise)) return [null, 0] as const;
+    return Promise.all([
+      getSessionNumberForClient(studio.id, id, session.id),
+      getPriorLaserSessionCount(studio.id, id, session.started_at),
+    ]);
+  };
   const readElectrolysisContext = () =>
     Promise.all([
       readBlockChain(),
@@ -226,11 +236,10 @@ export default async function SessionDetailPage({
         switches: read.kind === "on" ? read.settings : null,
         soleMachine: read.kind === "off" && !session.chart_completed_at ? await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id) : null,
       })),
-      getProbeLotSuggestions(studio.id),
-      getProbeLotInventory(studio.id),
-      getSessionNumberForClient(studio.id, id, session.id),
-      getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, convertRead, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      getProbeLotSuggestions(studio.id, studio.timezone),
+      getProbeLotInventory(studio.id, studio.timezone),
+      readSessionCounts(),
+    ]).then(([blockChain, multiplexOffer, convertRead, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, [runningTotal, priorLaserCount]]) => ({
       blockChain, multiplexOffer, convertRead, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
@@ -308,9 +317,7 @@ export default async function SessionDetailPage({
     timed("session-chart.plans", () =>
       Promise.all([
         getActiveTreatmentPlansForClient(studio.id, id),
-        session.treatment_plan_id
-          ? getTreatmentPlanWithCount(studio.id, session.treatment_plan_id)
-          : Promise.resolve(null),
+        attachedPlanPromise,
       ]),
     ),
     timed("session-chart.previous-note", readPreviousVisit),
