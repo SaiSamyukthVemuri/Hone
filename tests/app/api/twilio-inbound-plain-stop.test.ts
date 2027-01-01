@@ -227,6 +227,7 @@ const SENT_BY_HONE = (() => {
 })();
 
 const KEEPS_TEXTS = [
+  "I told you don't stop the reminders",
   "Please don't\nstop texting me",
   "Do not\r\nunsubscribe me",
   "I don\u2019t want you to\nstop the reminders",
@@ -378,6 +379,18 @@ describe("every word order of a request is read the same way", () => {
     ]);
     expect(messages.length).toBeGreaterThan(1500);
     expect(misread(messages, false)).toEqual([]);
+  });
+
+  it("a client who says they did not stop texts keeps them", () => {
+    const deeds = ["unsubscribe", "opt out", "opt out of texts", "stop the texts", "cancel my reminders", "turn off my reminders", "remove my number"];
+    const messages = ["I didn't", "I did not", "I won't", "I will not", "I wouldn't", "I would not", "I haven't", "I shouldn't"].flatMap((no) => deeds.map((deed) => `${no} ${deed}`));
+    expect(misread([...messages, "Didn't unsubscribe", "Did not opt out"], false)).toEqual([]);
+  });
+
+  it("a client whose request was not acted on is opted out", () => {
+    const deeds = ["unsubscribe me", "opt me out", "stop the texts", "stop texting me", "remove me from your list", "cancel the texts"];
+    const messages = ["You didn't", "You did not", "You never", "You don't", "Why didn't you", "Why won't you", "You still haven't"].flatMap((no) => deeds.map((deed) => `${no} ${deed}`));
+    expect(misread([...messages, "I can't unsubscribe", "I cannot opt out", "I couldn't unsubscribe", "Didn't unsubscribe me"], true)).toEqual([]);
   });
 
   it("not wanting texts opts out, with or without a stop after it", () => {
