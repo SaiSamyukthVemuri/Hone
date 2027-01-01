@@ -46,4 +46,10 @@ describe("isAllDayInterval detects all-day by local-midnight boundaries (item #4
   it("is FALSE for a midnight-to-midnight span longer than one day", () => {
     expect(isAllDayInterval(iso("2026-06-10", "00:00"), iso("2026-06-12", "00:00"), TZ)).toBe(false);
   });
+  it("is FALSE for a block that starts mid-day and ends at the next local midnight", () => {
+    expect(isAllDayInterval(iso("2026-06-10", "13:00"), iso("2026-06-11", "00:00"), TZ)).toBe(false);
+  });
+  it("is FALSE for a block that starts at local midnight and ends mid-day the next day", () => {
+    expect(isAllDayInterval(iso("2026-06-10", "00:00"), iso("2026-06-11", "13:00"), TZ)).toBe(false);
+  });
 });
