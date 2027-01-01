@@ -9,6 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SNAPSHOT = "supabase/schema-snapshot.json";
 const USAGE = `node scripts/set-policy-publish-day.mjs YYYY-MM-DD   (the day the new Terms and Privacy pages go live, Toronto time)
    or: node scripts/set-policy-publish-day.mjs --privacy YYYY-MM-DD   (the later day the Privacy Policy and the SMS Terms go live with texting)
+   or: node scripts/set-policy-publish-day.mjs --privacy-check   (on the release day, before the apply and again before the merge: that day is today)
    or: node scripts/set-policy-publish-day.mjs --same-as <tested commit>   (after the commit: only the day differs, so that commit's full run still counts)
    or: node scripts/set-policy-publish-day.mjs --before-merge   (after git fetch: the corrected pages are in main, with the words kept here)`;
 const DATES_FILE = "lib/legal/policy-dates.ts";
@@ -114,6 +115,16 @@ function sameAs(tested) {
   console.log(`SAME: ${names.length === 0 ? "no file differs" : "only the publish day differs"}, so the full run of ${tested} counts for this commit too.`);
 }
 
+export function privacyDayProblem({ today, pages, migration }) {
+  const day = theDay(pages, PRIVACY_DAY)[0];
+  if (existingAccountsDay(day) === null) return "The Privacy Policy and the SMS Terms have no publish day yet.";
+  const saved = theDay(migration, SAVED_PRIVACY.texting);
+  if (saved.length !== 2 || saved.some((one) => one !== day)) return `0664 names another day than the pages (${day}).`;
+  if (day < today) return `The pages say ${day}, earlier than the release (today is ${today} in Toronto).`;
+  if (day > today) return `The pages say ${day}, which has not come yet (today is ${today} in Toronto).`;
+  return null;
+}
+
 const inFolder = (folder, number) => path.join(ROOT, folder, readdirSync(path.join(ROOT, folder)).find((name) => name.startsWith(number + "_")));
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date());
 
@@ -133,6 +144,11 @@ function setPrivacyDay(day) {
 function main() {
   if (process.argv[2] === "--before-merge") return beforeMerge();
   if (process.argv[2] === "--same-as") return sameAs(process.argv[3] ?? "");
+  if (process.argv[2] === "--privacy-check") {
+    const problem = privacyDayProblem({ today: today(), pages: readFileSync(path.join(ROOT, DATES_FILE), "utf8"), migration: readFileSync(inFolder("supabase/migrations", "0664"), "utf8") });
+    if (problem) throw new Error(`STOP. ${problem} Set it with --privacy while 0664 is not applied.`);
+    return console.log("ok: the Privacy Policy, the SMS Terms and 0664 name today.");
+  }
   if (process.argv[2] === "--privacy") return setPrivacyDay(process.argv[3] ?? "");
   const day = process.argv[2] ?? "";
   const file = inFolder("supabase/migrations", "0596");

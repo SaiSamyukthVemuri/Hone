@@ -18,3 +18,4 @@ export function planPrivacyDay(input: {
 export function correctionMissing(pages: readonly { name: string; main: string; kept: string }[]): string | null;
 
 export function onlyTheDayDiffers(files: readonly { file: string; tested: string; now: string }[]): string | null;
+export function privacyDayProblem(input: { today: string; pages: string; migration: string }): string | null;

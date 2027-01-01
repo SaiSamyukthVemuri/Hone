@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { POLICY_CORRECTED_ON } from "@/lib/legal/policy-dates";
-import { correctionMissing, onlyTheDayDiffers, planPrivacyDay, planPublishDay } from "@/scripts/set-policy-publish-day.mjs";
+import { correctionMissing, onlyTheDayDiffers, planPrivacyDay, planPublishDay, privacyDayProblem } from "@/scripts/set-policy-publish-day.mjs";
 import { fileForVersion } from "../migrations/helpers/migration-state";
 
 const pages = readFileSync("lib/legal/policy-dates.ts", "utf8");
@@ -83,6 +83,14 @@ describe("the Privacy Policy and the SMS Terms get the later day of the texting 
     ["a 0664 in another shape", { migration: "select 1;" }, "nothing was changed"],
   ])("refuses %s", (_name, over, message) => {
     expect(() => privacy(over)).toThrow(message);
+  });
+
+  it("lets the texting release go only on the day its pages and 0664 name", () => {
+    const set = privacy();
+    expect(privacyDayProblem({ today: "2027-03-09", pages: set.pages, migration: set.migration })).toBeNull();
+    expect(privacyDayProblem({ today: "2027-03-10", pages: set.pages, migration: set.migration })).toContain("earlier than the release");
+    expect(privacyDayProblem({ today: "2027-03-08", pages: set.pages, migration: set.migration })).toContain("has not come yet");
+    expect(privacyDayProblem({ today: "2027-03-09", pages: set.pages, migration: sql })).toContain("0664 names another day");
   });
 
   it("another day of texting needs no second full run", () => {
