@@ -119,6 +119,14 @@ describe("0743 recurring break extension and closures", () => {
     expect(at).toEqual([...at].sort((x, y) => x - y));
   });
 
+  it("changes only the locks of the staff cancel", () => {
+    const before = lastBody(readFileSync("supabase/migrations/0220_receptionist_scheduling.sql", "utf8"), "cancel_appointment_core");
+    const after = lastBody(UP, "cancel_appointment_core");
+    const locks = /  -- Studio row, capacity lock[\s\S]*?perform public\.acquire_studio_capacity_lock\(p_studio_id\);\n/;
+    expect(after).toMatch(/for no key update;\n  perform public\.acquire_studio_capacity_lock\(p_studio_id\);\n  select \* into v_appt/);
+    expect(after.replace(locks, "")).toBe(before);
+  });
+
   it("only deletes break occurrences that have not begun", () => {
     const deletes = [...UP.matchAll(/delete from public\.studio_recurring_break_occurrences[\s\S]*?;/g)].map((m) => m[0]);
     expect(deletes).toHaveLength(1);

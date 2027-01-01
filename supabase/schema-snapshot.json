@@ -3,7 +3,7 @@
   "migrations": {
     "count": 386,
     "last": "0743_recurring_break_extension_and_closures.sql",
-    "sha256": "6ddb39c3117f674c319b812476bed2b847bc5e0e1056e606c61b746a4364d598"
+    "sha256": "a8d4b58b19d272e15707e07c4d421cef0efa8fc26351c052cbc96ef957582804"
   },
   "public": {
     "tables": [
@@ -809,6 +809,7 @@
       "record_waitlist_sms_consent_by_practitioner",
       "record_welcome_email_result",
       "recurring_break_horizon_days",
+      "recurring_break_resources",
       "recurring_break_scope_overlaps_reservation",
       "redeem_and_book_waitlist_invitation",
       "redeem_new_client_waitlist_invitation",

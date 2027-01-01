@@ -112,7 +112,6 @@ declare
   v_gaps       integer;
   v_outcome    text;
   v_worst      text := 'kept';
-  v_whole      integer;
   v_constraint text;
   c            record;
   b            record;
@@ -134,16 +133,24 @@ begin
     v_resources := case when p_resource_key = any (v_resources) then array[p_resource_key] else array[]::uuid[] end;
   end if;
 
-  -- Most breaks have no visit in them: write every missing copy whole in one insert, and stop when none is left over.
-  insert into public.studio_calendar_reservations
-    (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
-  select v_occ.studio_id, case when v_cap_on then u.rk end, u.rk, 'recurring_break_occurrence', v_occ.id,
-         v_occ.starts_at, v_occ.ends_at
-  from unnest(v_resources) u(rk)
-  on conflict do nothing;
-  get diagnostics v_whole = row_count;
-  if v_whole = cardinality(v_resources) then
-    return 'kept';
+  -- Most breaks are new and have no visit in them: write every copy whole in one insert. Anything in the way undoes it, and the loop trims instead.
+  if not exists (
+    select 1 from public.studio_calendar_reservations r
+     where r.source_kind = 'recurring_break_occurrence' and r.source_id = v_occ.id
+  ) then
+    begin
+      insert into public.studio_calendar_reservations
+        (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
+      select v_occ.studio_id, case when v_cap_on then u.rk end, u.rk, 'recurring_break_occurrence', v_occ.id,
+             v_occ.starts_at, v_occ.ends_at
+      from unnest(v_resources) u(rk);
+      return 'kept';
+    exception when exclusion_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+      if v_constraint is distinct from 'no_overlapping_calendar_reservations_per_resource' then
+        raise;
+      end if;
+    end;
   end if;
 
   -- The copies are read by source alone: with resource_key in the lookup, stale statistics pick the overlap index and read the whole calendar.
@@ -769,7 +776,7 @@ revoke execute on function public.sync_blockout_to_calendar_reservation() from p
 revoke execute on function public.sync_blockout_to_calendar_reservation() from anon;
 revoke execute on function public.sync_blockout_to_calendar_reservation() from authenticated;
 
--- The 0220 body, except for the locks: a cancel that held only the visit row deadlocked with a closure save.
+-- The 0220 body, except for the locks: a cancel that held only the visit row deadlocked with a move of the same visit and with a closure save.
 create or replace function public.cancel_appointment_core(
   p_actor_kind     text,
   p_appointment_id uuid,
@@ -808,18 +815,16 @@ begin
     return 'not_authorized';
   end if;
 
-  -- A started visit is answered before any lock: marking it complete or no-show holds the visit row and then needs the studio row.
-  if exists (
-    select 1 from public.appointments a
-     where a.id = p_appointment_id and a.studio_id = p_studio_id
-       and a.status = 'confirmed' and a.starts_at <= now()
-  ) then
-    return 'not_cancelable';
-  end if;
-
-  -- Studio row, capacity lock, visit row: the order every other visit command uses.
-  v_appt := public.lock_appointment_for_command(p_appointment_id, p_studio_id);
-  if v_appt.id is null then
+  -- Studio row, capacity lock, visit row: the order the other visit commands use. NO KEY UPDATE, as closures take it (0297):
+  -- it still lets foreign keys through, so a waitlist exit or a visit being marked complete does not wait for a cancel.
+  perform 1 from public.studios s where s.id = p_studio_id for no key update;
+  perform public.acquire_studio_capacity_lock(p_studio_id);
+  select * into v_appt
+    from public.appointments a
+   where a.id = p_appointment_id
+     and a.studio_id = p_studio_id
+   for update;
+  if not found then
     return 'not_cancelable';
   end if;
 

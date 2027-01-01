@@ -7,6 +7,7 @@ import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioA, type Synt
 const TZ = "America/Toronto";
 const GATE = 743743;
 const CANCEL = `select public.practitioner_cancel_appointment($1,$2,$3,'test') as result`;
+const MOVE = `select (public.move_or_reassign_appointment($1,$2,$3,$3,$4,$5,$6,true)).result`;
 let S: SynthStudio;
 let serviceId: string;
 let day: string;
@@ -42,7 +43,7 @@ async function saveAndExtendLunch(): Promise<void> {
   ).rows[0].id as string;
   await adminQuery(`select * from public.extend_recurring_break_rule($1,$2::date)`, [ruleId, await plusDays(400)]);
 }
-// Test-only pause: a session with test.gate = 'on' stops after it freed the visit's own time and before it rewrites the break.
+// Constraint: test-only pause, a session with test.gate = 'on' stops after it freed the visit's own time and before it rewrites the break.
 async function pauseAfterFreeingAVisit(): Promise<void> {
   await adminQuery(`create or replace function public.zz_test_gate() returns trigger language plpgsql as $f$ begin
     if current_setting('test.gate', true) = 'on' and old.source_kind = 'appointment' then perform pg_advisory_xact_lock_shared(${GATE}); end if;
@@ -65,7 +66,7 @@ beforeEach(async () => {
       [randomUUID(), S.studioId],
     )
   ).rows[0].id as string;
-  // A Tuesday past the save horizon, so the visits exist before the nightly run brings the break to that day.
+  // Constraint: a Tuesday past the save horizon, so the visits exist before the nightly run brings the break to that day.
   day = (
     await adminQuery(`select (d + ((2 - extract(dow from d)::int + 7) % 7))::text d from (select $1::date d) x`, [await plusDays(390)])
   ).rows[0].d as string;
@@ -135,7 +136,7 @@ describe("releasing visits inside one recurring break at the same time", () => {
 });
 
 describe("a no-show marked inside a break that is still going on", () => {
-  it("keeps both results when the no-show races a cancel of a later visit in the same break", async () => {
+  for (const command of ["cancel", "move"] as const) it(`keeps both results when the no-show races a ${command} of a later visit in the same break`, async () => {
     const at = (await adminQuery(`select date_trunc('minute', now()) t`)).rows[0].t as Date;
     const t = (min: number) => new Date(at.getTime() + min * 60_000).toISOString();
     const visit = async (from: number, to: number) =>
@@ -170,7 +171,7 @@ describe("a no-show marked inside a break that is still going on", () => {
     const a = await pool.connect();
     const b = await pool.connect();
     let marked: unknown;
-    let cancelled: string;
+    let released: unknown;
     try {
       await gate.query(`select pg_advisory_lock(${GATE})`);
       await a.query("set test.gate = 'on'");
@@ -180,11 +181,15 @@ describe("a no-show marked inside a break that is still going on", () => {
         .query(`select public.mark_appointment_no_show($1,$2,$3) r`, [missed, S.studioId, S.practitionerId])
         .then((r) => r.rows[0].r, (e: { code?: string }) => e.code);
       await expect.poll(() => isBlocked(pidA), { timeout: 10_000 }).toBeGreaterThan(0);
-      const pending = outcome(b.query(CANCEL, [later, S.studioId, S.practitionerId]));
+      const pending = (
+        command === "cancel"
+          ? b.query(CANCEL, [later, S.studioId, S.practitionerId])
+          : b.query(MOVE, [later, S.studioId, S.practitionerId, t(20), t(30), t(24 * 60)])
+      ).then((r) => r.rows[0].result, (e: { code?: string }) => e.code);
       await expect.poll(() => isBlocked(pidB), { timeout: 10_000 }).toBeGreaterThan(0);
       await gate.query(`select pg_advisory_unlock(${GATE})`);
       marked = await marking;
-      cancelled = await pending;
+      released = await pending;
     } finally {
       await gate.query("select pg_advisory_unlock_all()");
       gate.release();
@@ -192,16 +197,47 @@ describe("a no-show marked inside a break that is still going on", () => {
       b.release();
     }
     const statuses = (await adminQuery(`select status from public.appointments where id = any($1) order by starts_at`, [[missed, later]])).rows;
-    expect({ marked, cancelled, statuses, copies: await copies() }).toEqual({
+    expect({ marked, released, statuses, copies: await copies() }).toEqual({
       marked: "marked",
-      cancelled: "ok",
-      statuses: [{ status: "no_show" }, { status: "cancelled" }],
+      released: command === "cancel" ? "cancelled" : "moved",
+      statuses: [{ status: "no_show" }, { status: command === "cancel" ? "cancelled" : "confirmed" }],
       copies: [[t(-30), t(-10)]],
     });
   });
 });
 
-describe("staff cancel against a command that marks the same visit", () => {
+describe("staff cancel against another command on the same visit", () => {
+  it("finishes both when the same visit is being moved", async () => {
+    const visit = await book("12:00");
+    const at = (await adminQuery(`select starts_at s, ends_at e, starts_at + interval '2 hours' n from public.appointments where id=$1`, [visit])).rows[0];
+    // Constraint: test-only pause, hold the cancel after it took the visit row and before it changes the visit.
+    await adminQuery(`create or replace function public.zz_test_gate() returns trigger language plpgsql as $f$ begin
+      if current_setting('test.gate', true) = 'on' then perform pg_advisory_xact_lock_shared(${GATE}); end if; return new; end $f$`);
+    await adminQuery(`create trigger zz_test_gate_trg before update on public.appointments for each row execute function public.zz_test_gate()`);
+    const gate = await pool.connect();
+    const a = await pool.connect();
+    const b = await pool.connect();
+    const answer = (p: Promise<{ rows: Array<{ result: string }> }>) => p.then((r) => r.rows[0].result, (e: { code?: string }) => e.code);
+    try {
+      await gate.query(`select pg_advisory_lock(${GATE})`);
+      await a.query("set test.gate = 'on'");
+      const pidA = await pidOf(a);
+      const pidB = await pidOf(b);
+      const cancelling = answer(a.query(CANCEL, [visit, S.studioId, S.practitionerId]));
+      await expect.poll(() => isBlocked(pidA), { timeout: 10_000 }).toBeGreaterThan(0);
+      const moving = answer(b.query(MOVE, [visit, S.studioId, S.practitionerId, at.s, at.e, at.n]));
+      await expect.poll(() => isBlocked(pidB), { timeout: 10_000 }).toBeGreaterThan(0);
+      await gate.query(`select pg_advisory_unlock(${GATE})`);
+      expect({ cancelling: await cancelling, moving: await moving }).toEqual({ cancelling: "cancelled", moving: "appointment_not_movable" });
+    } finally {
+      await gate.query("select pg_advisory_unlock_all()");
+      gate.release();
+      a.release();
+      b.release();
+      await adminQuery(`drop trigger if exists zz_test_gate_trg on public.appointments`);
+    }
+  });
+
   for (const [command, expected] of [["mark_appointment_no_show", "no_show"], ["mark_appointment_complete", "completed"]] as const)
     it(`answers not_cancelable while ${command} is running, and both commands finish`, async () => {
       const visit = (
@@ -211,7 +247,7 @@ describe("staff cancel against a command that marks the same visit", () => {
           [S.studioId, S.clientId, S.practitionerId],
         )
       ).rows[0].id as string;
-      // Test-only pause: hold the marking command after it took the visit row and before its audit row needs the studio.
+      // Constraint: test-only pause, hold the marking command after it took the visit row and before its audit row needs the studio.
       await adminQuery(`create or replace function public.zz_test_gate() returns trigger language plpgsql as $f$ begin
         if current_setting('test.gate', true) = 'on' then perform pg_advisory_xact_lock_shared(${GATE}); end if; return new; end $f$`);
       await adminQuery(`create trigger zz_test_gate_trg before insert on public.appointment_audit for each row execute function public.zz_test_gate()`);
@@ -244,7 +280,7 @@ describe("the nightly run rewriting a break while a visit in it is released", ()
     const first = await book("12:00");
     const last = await book("12:45");
     await saveAndExtendLunch();
-    // The first visit is gone but its break copy is stale, so the nightly run has something to rewrite.
+    // Constraint: the first visit is gone but its break copy is stale, so the nightly run has something to rewrite.
     await adminTx(async (q) => {
       await q(`set local session_replication_role = replica`);
       await q(`update public.appointments set status = 'cancelled' where id = $1`, [first]);
