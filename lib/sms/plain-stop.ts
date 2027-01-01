@@ -52,6 +52,7 @@ const ASK = `(?:stop|quit|cease|cancel|end|turn off|no more|(?:${DO_NOT}|no long
 
 const NOT_WANTED = "(?:dont|do not|didnt|did not|wouldnt|would not|never) (?:want|wanted|ask|asked|wish|like|say|said|mean|meant|need|tell|told)";
 const STOP_WORD = "(?:stop|quit|cease|cancel|end|turn off|switch off|unsubscribe|opt|remove|delete|lose|take|revoke)";
+const SOMEONE_ELSE = "(?:him|her|them|my old (?:number|phone)|(?:my|his|her|our|their) (?!(?:[a-z]+ )?(?:phone|cell|mobile|number|line)\\b)[a-z]+)\\b(?! and (?:me|i|myself)\\b)";
 const NOT_DONE = "didnt|did not|wont|will not|wouldnt|would not|havent|have not|shouldnt|should not";
 const STOPPED = "(?:stopped|ended|cancelled|canceled|turned off|switched off|removed|deleted|taken)";
 
@@ -70,7 +71,12 @@ const NOT_A_REQUEST = [
   `\\bi (?:${NOT_DONE}) (?:ever |just |actually )?${STOP_WORD}\\b`,
   `^(?:${NOT_DONE}) (?:unsubscribe|opt)\\b(?! me\\b)`,
   /\bunsubscribe (?:me )?from (?:(?:the|your|this|all) )*(?:emails?|newsletters?)\b/,
-  /\bstop to opt out\b/,
+  /\bstop to (?:opt out|unsubscribe|end|cancel)\b/,
+  `\\b(?:(?:if|when|once|should) (?:i|we)|(?:my|his|her|our) [a-z]+ (?:wants?|needs?|asked|would like) to) (?:ever |just )?${STOP_WORD}\\b`,
+  /\bdoes (?:the word )?(?:stop|unsubscribe|opt out)\b|^(?:what )?(?:would|will|is) (?:unsubscribe|unsubscribing|opting out)\b/,
+  /\bi(?:ll| will) (?:just |now )?(?:stop|quit|cease)\b/,
+  `\\b(?:stop|quit|cease|${DO_NOT}|never) (?:text|texting|message|messaging|msg|contact|contacting|call|calling) ${SOMEONE_ELSE}`,
+  `\\b${ASK}${TEXTS} (?:to|for) ${SOMEONE_ELSE}`,
 ].map((source) => new RegExp(source, "g"));
 
 const OTHER_CHANNEL = "(?:e ?mail|emailed|whatsapp|voice|phone)";
