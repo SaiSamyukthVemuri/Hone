@@ -6,8 +6,6 @@ const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m
 const UP_0427 = read("supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql");
 const UP = read("supabase/migrations/0458_studio_sms_toll_free_approval.sql");
 const DOWN = read("supabase/rollbacks/0458_studio_sms_toll_free_approval.down.sql");
-const UP_0737 = read("supabase/migrations/0737_shared_stop_history.sql");
-const DOWN_0737 = read("supabase/rollbacks/0737_shared_stop_history.down.sql");
 const carryBody = (sql: string) => {
   const start = sql.indexOf("create or replace function public.sms_carry_shared_stops(p_sender_id uuid)");
   const open = sql.indexOf("as $$", start) + "as $$".length;
@@ -42,17 +40,13 @@ describe("0458 down then up, in one rolled-back transaction", () => {
   it("the down restores 0427's current carry (with its once-per-sender marker), and the up restores 0458's", async () => {
     expect(carryBody(UP_0427)).toContain("insert into public.sms_shared_stop_carries");
     await inTx(async (q) => {
-      expect(await liveCarry(q)).toBe(carryBody(UP_0737));
-      await expectClosedCarry(q);
-      await q(inner(DOWN_0737));
-      await expectClosedCarry(q);
       expect(await liveCarry(q)).toBe(carryBody(UP));
+      await expectClosedCarry(q);
       await q(inner(DOWN));
       expect(await liveCarry(q)).toBe(carryBody(UP_0427));
+      await expectClosedCarry(q);
       await q(inner(UP));
       expect(await liveCarry(q)).toBe(carryBody(UP));
-      await q(inner(UP_0737));
-      expect(await liveCarry(q)).toBe(carryBody(UP_0737));
       await expectClosedCarry(q);
     });
   });
