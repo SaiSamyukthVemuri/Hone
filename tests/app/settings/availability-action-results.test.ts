@@ -64,10 +64,10 @@ describe("a failed write is a sentence with the next step and no database text",
     expect(fail(await deleteBlockoutAction(form({ id: "b1" })))).toMatch(/Try again/);
   });
   it("success returns ok", async () => {
-    expect(await upsertDayDefaultAction(form({ day_of_week: "1", is_open: "false" }))).toEqual({ ok: true });
-    expect(await saveWeeklyDefaultsAction(week())).toEqual({ ok: true });
-    expect(await upsertOverrideAction(form({ effective_date: "2027-01-05", is_open: "false" }))).toEqual({ ok: true });
-    expect(await deleteOverrideAction(form({ id: "o1" }))).toEqual({ ok: true });
+    expect(await upsertDayDefaultAction(form({ day_of_week: "1", is_open: "false" }))).toMatchObject({ ok: true });
+    expect(await saveWeeklyDefaultsAction(week())).toMatchObject({ ok: true });
+    expect(await upsertOverrideAction(form({ effective_date: "2027-01-05", is_open: "false" }))).toMatchObject({ ok: true });
+    expect(await deleteOverrideAction(form({ id: "o1" }))).toMatchObject({ ok: true });
     expect(await deleteBlockoutAction(form({ id: "b1" }))).toEqual({ ok: true });
   });
 });

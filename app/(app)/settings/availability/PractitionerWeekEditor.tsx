@@ -16,6 +16,8 @@ import {
   resetPractitionerOverrideAction,
   type AvailabilityActionResult,
 } from "./actions";
+import { OutsideHoursNotice } from "./OutsideHoursNotice";
+import type { OutsideHoursCheck } from "@/lib/booking/outside-hours";
 
 const DAY_NAMES = [
   "Sunday",
@@ -59,6 +61,7 @@ export function PractitionerWeekEditor({
   const color = resolvePractitionerColor(practitionerColor);
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [outsideHours, setOutsideHours] = useState<OutsideHoursCheck>();
   const [editingDow, setEditingDow] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ is_open: boolean; open: string; close: string }>({
     is_open: true,
@@ -82,6 +85,7 @@ export function PractitionerWeekEditor({
       const r = await action();
       if (r.ok) {
         setMsg({ ok: true, text: okText });
+        setOutsideHours(r.outsideHours);
         setEditingDow(null);
         setConfirmResetWeek(false);
         onOk?.();
@@ -185,6 +189,8 @@ export function PractitionerWeekEditor({
           {msg.text}
         </p>
       )}
+
+      <OutsideHoursNotice check={outsideHours} />
 
       <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
         {week.map((d) => (
