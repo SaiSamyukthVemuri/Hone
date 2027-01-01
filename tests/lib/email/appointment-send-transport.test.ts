@@ -155,7 +155,12 @@ describe("MSG-004 cancellation transport result is observable", () => {
   });
   it.each([["client@harness.local", true], ["reject+cancel@harness.local", false], ["throw+cancel@harness.local", false]] as const)("returns the fake transport outcome for %s", async (to, ok) => {
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
-    expect(await cancellation(to)).toMatchObject({ ok });
+    // Constraint: the template read is answered at once, because a failed read retries in the background and lands in a later test.
+    const read = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json([]));
+    try {
+      expect(await cancellation(to)).toMatchObject({ ok });
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally { read.mockRestore(); }
   });
 });
 describe("reminder claim outcome preserves legacy boolean callers", () => {
