@@ -31,7 +31,8 @@ select count(*) filter (where x.kind = 'client') as client_stamps,
  where x.phone is not null;
 
 -- 3. Senders whose set-up has begun and has no finished number. being_set_up must be 0 before 0650: a set-up that ends after it leaves a
--- number with no recorded owner. After 0650 another try is refused until the studio has its own Twilio account.
+-- number with no recorded owner. A crashed set-up stays in this count, so report it and settle it first. After 0650 another try is refused
+-- until the studio has its own Twilio account, unless its number was already saved here.
 select count(*) filter (where s.status = 'provisioning') as being_set_up,
        count(*) filter (where s.status in ('selecting', 'error')) as waiting_for_another_try,
        count(*) as mid_provisioning
