@@ -53,6 +53,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+const { isFreeTextOptOut } = await import("@/lib/sms/plain-stop");
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
 
 const URL_ = "https://hone.care/api/twilio/inbound-sms";
@@ -347,6 +348,38 @@ describe("a message that is not a request to stop texts writes nothing", () => {
     expect(h.clientUpdates).toEqual([]);
     expect(h.suppressed).toEqual([]);
     expect(h.audits).toEqual([]);
+  });
+});
+
+const NOUNS = ["texts", "the texts", "my reminders", "appointment reminders", "these messages", "text messages", "your texts"];
+const STOP_VERBS = ["stop", "cancel", "end", "turn off", "quit"];
+const STOPPED_FORMS = ["stopped", "cancelled", "canceled", "turned off", "ended", "switched off"];
+const UNWANTED = ["I don't want", "I do not want", "I didn't ask for", "I never asked for", "I don't need", "I wouldn't want", "I don't wish for"];
+
+const misread = (messages: string[], optsOut: boolean) => messages.filter((m) => isFreeTextOptOut(m) !== optsOut);
+
+describe("every word order of a request is read the same way", () => {
+  it("not wanting texts to stop keeps them", () => {
+    const messages = NOUNS.flatMap((noun) => [
+      ...STOP_VERBS.flatMap((verb) => [
+        ...["Don't", "Do not", "Please don't", "Never", "Please do not ever"].flatMap((no) => [`${no} ${verb} ${noun}`, `${no} ${verb} sending ${noun}`]),
+        ...UNWANTED.flatMap((no) => [`${no} you to ${verb} ${noun}`, `${no.replace(/ for$/, "")} to ${verb} ${noun}`, `${no} ${noun} to ${verb}`]),
+      ]),
+      ...STOPPED_FORMS.flatMap((stopped) => UNWANTED.flatMap((no) => [`${no} ${noun} ${stopped}`, `${no} ${noun} to be ${stopped}`])),
+      `I don't want to stop getting ${noun}`, `I don't want to lose ${noun}`, `I don't want ${noun} to go away`,
+    ]);
+    expect(messages.length).toBeGreaterThan(1500);
+    expect(misread(messages, false)).toEqual([]);
+  });
+
+  it("not wanting texts opts out, with or without a stop after it", () => {
+    const messages = NOUNS.flatMap((noun) => [
+      ...["", "Please ", "Can you ", "Hi, "].flatMap((lead) => STOP_VERBS.map((verb) => `${lead}${verb} ${noun}`)),
+      ...["Stop sending me", "Please quit sending", "I don't want", "I do not want any more", "I no longer want", "I don't need", "No more", "Don't send me",
+        "I don't want to get", "I don't want to receive", "I want you to stop", "I asked you to stop", "I told you to stop"].map((ask) => `${ask} ${noun}`),
+      ...["stop", "please stop", "just stop", "so stop"].flatMap((end) => [`I don't want ${noun}, ${end}`, `I don't want ${noun} ${end}`]),
+    ]);
+    expect(misread(messages, true)).toEqual([]);
   });
 });
 
