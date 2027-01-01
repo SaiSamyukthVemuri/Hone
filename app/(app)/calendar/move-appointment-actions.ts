@@ -419,8 +419,6 @@ export async function moveAppointmentAction(input: {
     message:
       notificationStatus === "sent"
         ? `Appointment ${verb}.`
-        : notificationStatus === "degraded"
-        ? `Appointment ${verb}, but the client notification could not be delivered.`
-        : `Appointment ${verb}. ${CLIENT_EMAIL_PROBLEM_COPY[notificationStatus]}`,
+        : `Appointment ${verb}. ${CLIENT_EMAIL_PROBLEM_COPY[notificationStatus === "degraded" ? "unconfirmed" : notificationStatus]}`,
   };
 }

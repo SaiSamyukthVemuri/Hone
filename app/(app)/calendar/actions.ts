@@ -873,7 +873,10 @@ async function dispatchBookingEmails(p: DispatchParams, report: EmailReport) {
     manageUrl,
   });
   if (!p.clientEmail && p.studio.send_confirmation_emails && !smsResult?.ok) report.clientEmail = "no_address";
-  if (await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, p.clientPhone))) report.clientEmail = null;
+  await confirmationNotice.recover(
+    () => confirmationRecoveryProof(smsResult, p.clientPhone),
+    (result) => { report.clientEmail = clientEmailProblem(result); },
+  );
 
   if (p.studio.notify_practitioner_on_new_booking === false) {
     return;

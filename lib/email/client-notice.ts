@@ -115,7 +115,7 @@ export function clientNotice(admin: SupabaseClient, original: AppointmentScope) 
       if (slot === "unavailable" && scope.purpose === "appointment_confirmation") pending = { to, send };
       return withheld(slot);
     },
-    async recover(readProof: () => ConfirmationRecoveryProof | null): Promise<boolean> {
+    async recover(readProof: () => ConfirmationRecoveryProof | null, report?: (result: EmailSendResult) => void): Promise<boolean> {
       const queued = pending;
       pending = null;
       if (!queued) return false;
@@ -128,7 +128,10 @@ export function clientNotice(admin: SupabaseClient, original: AppointmentScope) 
         return false;
       }
       const slot = await claim(admin, scope, queued.to, proof);
-      if (typeof slot === "string" || !(await deliver(admin, slot.id, queued.send)).ok) return false;
+      if (typeof slot === "string") return false;
+      const result = await deliver(admin, slot.id, queued.send);
+      report?.(result);
+      if (!result.ok) return false;
       try {
         const { recordEmailResult } = await import("./send-appointment");
         await bounded(recordEmailResult(admin, scope.subjectId, "confirmation", true));

@@ -152,6 +152,13 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
     });
   });
 
+  it.each([["timed out", { ok: false, error: "timeout", retryable: true }, "unconfirmed"], ["went out", { ok: true }, null]])(
+    "tells staff the truth when the fallback confirmation %s", async (_what, delivered, clientEmail) => {
+      booking.clientEmail.mockResolvedValueOnce({ ok: false, error: "unknown", retryable: false, notice: "unavailable" } as never);
+      booking.recovered = delivered;
+      expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment", ...(clientEmail ? { clientEmail } : {}) });
+    });
+
   it("retains self-assigned owner notifications", async () => {
     booking.assignedId = "A";
     booking.assigned = { ...booking.assigned, id: "A", display_name: "Owner A", email: "a@example.test" };

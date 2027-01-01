@@ -400,6 +400,30 @@ describe("a withheld client email says why", () => {
     expect(alerts).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["went out", () => provider.send.mockResolvedValueOnce(accepted), null],
+    ["timed out", () => provider.send.mockRejectedValueOnce(new Error("timeout")), "unconfirmed"],
+    ["was refused", () => provider.send.mockResolvedValueOnce({ data: null, error: { statusCode: 422, name: "validation_error", message: "private" } }), "not_sent"],
+  ] as const)("says whether a fallback confirmation %s", async (_what, answer, problem) => {
+    rpc.mockResolvedValueOnce(outage).mockResolvedValueOnce(fallback);
+    answer();
+    const n = clientNotice(admin, scope);
+    expect(clientEmailProblem(await send(n))).toBe("not_sent");
+    const report = vi.fn();
+    expect(await n.recover(routeProof, report)).toBe(problem === null);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(clientEmailProblem(report.mock.calls[0]![0])).toBe(problem);
+  });
+
+  it("reports nothing when the fallback never reached the provider", async () => {
+    rpc.mockResolvedValueOnce(outage).mockResolvedValueOnce(closed);
+    const n = clientNotice(admin, scope);
+    await send(n);
+    const report = vi.fn();
+    expect(await n.recover(routeProof, report)).toBe(false);
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("alerts when a moved appointment cannot be read back for its email", async () => {
     const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: null, error: { code: "08006" } }) };
     expect(await notifyAppointmentMoved({ rpc, from: () => chain } as unknown as SupabaseClient, {

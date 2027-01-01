@@ -108,6 +108,8 @@ describe("custom_time — owner authorization", () => {
     },
   );
   it.each([
+    ["degraded", "moved", "Appointment moved. We couldn’t confirm that the client’s email went out. Please check that they know."],
+    ["degraded", "reassigned", "Appointment reassigned. We couldn’t confirm that the client’s email went out. Please check that they know."],
     ["no_address", "moved", "Appointment moved. There is no confirmed email address for this client, so no email went out. Please let them know yourself."],
     ["sent", "moved", "Appointment moved."],
   ])("keeps the move and words a %s email after %s truthfully", async (status, result, message) => {
