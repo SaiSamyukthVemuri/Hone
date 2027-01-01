@@ -155,16 +155,20 @@ describe("HON-108 Getting Started menu entry", () => {
         expect(entry(h)).toBeNull();
       });
 
-      it("a reopen never shows the previous open's answer while its own read is pending", async () => {
-        completeResult = async () => true;
+      it("stays hidden while the status is being read, on the first open and on a reopen", async () => {
+        let answer: (complete: boolean) => void = () => {};
+        completeResult = () => new Promise<boolean>((resolve) => { answer = resolve; });
         const h = render(menu.el("owner"));
         await open(h, menu.trigger);
+        expect(h.querySelector('a[href="/settings"]')).not.toBeNull();
         expect(entry(h)).toBeNull();
+        answer(false);
+        await settle();
+        expect(entry(h)).not.toBeNull();
         await open(h, menu.trigger);
-        completeResult = () => new Promise<boolean>(() => {});
         await open(h, menu.trigger);
         expect(completeAction).toHaveBeenCalledTimes(2);
-        expect(entry(h)).not.toBeNull();
+        expect(entry(h)).toBeNull();
       });
 
       it("a slow answer from an earlier open cannot overwrite the current one", async () => {
@@ -256,6 +260,18 @@ describe("HON-108 Getting Started search shortcut", () => {
     expect(completeAction).toHaveBeenCalledTimes(1);
     expect(entry(h)).not.toBeNull();
     expect(entry(h)?.getAttribute("data-prefetch")).toBe("false");
+  });
+
+  it("keeps the shortcut hidden until the status is read", async () => {
+    let answer: (complete: boolean) => void = () => {};
+    completeResult = () => new Promise<boolean>((resolve) => { answer = resolve; });
+    const h = render(search("owner"));
+    await openSearch(h);
+    expect(h.querySelector('a[href="/settings"]')).not.toBeNull();
+    expect(entry(h)).toBeNull();
+    await act(async () => { answer(false); });
+    await settle();
+    expect(entry(h)).not.toBeNull();
   });
 
   it("drops the shortcut once setup is complete, but a typed search still finds the page", async () => {

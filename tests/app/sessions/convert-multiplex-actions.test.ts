@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   madeError: false,
   rpcError: false,
   itemLot: "LOT-SYN-77" as string | null,
+  timezone: "UTC",
   item: {} as Record<string, unknown>,
   areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
   claims: [] as Array<{ idempotency_key: string; block_id: string }>,
@@ -24,7 +25,7 @@ const h = vi.hoisted(() => ({
   rev: 1,
   claimsError: false,
 }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1", timezone: h.timezone } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, softDeleteSessionBlockAction: h.retireBlock, updateTreatmentAreaWithEntryAction: h.update }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ readingsForBlockAction: h.readings, recordSetupSubmissionAction: h.record }));
@@ -648,6 +649,27 @@ describe("a retry never creates a second area; every key the form sends wins and
         expect(h.create.mock.calls[0]![0].probeInventoryItemId, now).toBe(link);
       }
     } finally {
+      vi.useRealTimers();
+    }
+  });
+  it.each([
+    ["America/Toronto", "2026-06-16T03:59:59Z", "inv-1"],
+    ["America/Toronto", "2026-06-16T04:00:00Z", null],
+    ["Australia/Sydney", "2026-06-15T13:59:59Z", "inv-1"],
+    ["Australia/Sydney", "2026-06-15T14:00:00Z", null],
+  ])("the inventory link expires at the studio's own midnight: %s at %s", async (timezone, now, link) => {
+    vi.useFakeTimers();
+    h.timezone = timezone;
+    try {
+      vi.setSystemTime(new Date(now));
+      h.create.mockClear();
+      h.claims = [];
+      world({ probe_inventory_item_id: "inv-1", probe_lot_confirmed: false });
+      h.item = { expiry_date: "2026-06-15" };
+      await convertAreaToMultiplexAction(INPUT);
+      expect(h.create.mock.calls[0]![0].probeInventoryItemId).toBe(link);
+    } finally {
+      h.timezone = "UTC";
       vi.useRealTimers();
     }
   });

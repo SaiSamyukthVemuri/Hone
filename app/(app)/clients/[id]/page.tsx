@@ -125,6 +125,7 @@ import { ClientBirthdayCard } from "@/components/client-birthday-card";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
+import { ContactLinks } from "../ContactLinks";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
@@ -272,7 +273,8 @@ export default async function ClientCheatSheetPage({
     portalMessages,
     portalMessageReplies,
     consentTemplatesCheck,
-    consentLatestSignatures,
+    healthSignatures,
+    signatureSummaries,
     activeCard,
     importedMemory,
     portalAccessEvents,
@@ -325,11 +327,14 @@ export default async function ClientCheatSheetPage({
       ? getPortalMessageRepliesForPractitionerView(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getPortalMessageRepliesForPractitionerView>>),
     needsConsent
-      ? checkConsentTemplatesForStudio(studio.id, { includeCardAuthorization: isOwner })
-      : Promise.resolve({ status: "ok", templates: [] } as Awaited<ReturnType<typeof checkConsentTemplatesForStudio>>),
-    needsConsent
+      ? checkConsentTemplatesForStudio(studio.id, { includeCardAuthorization: isOwner, summaryOnly: true })
+      : Promise.resolve({ status: "ok" as const, templates: [] }),
+    activeTab === "health"
       ? getLatestSignaturesForPractitionerView(studio.id, client.id, { includeCardAuthorization: isOwner })
-      : Promise.resolve([] as Awaited<ReturnType<typeof getLatestSignaturesForPractitionerView>>),
+      : Promise.resolve([]),
+    needsConsent && activeTab !== "health"
+      ? getLatestSignaturesForPractitionerView(studio.id, client.id, { includeCardAuthorization: isOwner, summaryOnly: true })
+      : Promise.resolve(null),
     needsCard
       ? getActiveCardForStudioClient(studio.id, client.id)
       : Promise.resolve(null),
@@ -379,6 +384,7 @@ export default async function ClientCheatSheetPage({
 
   const consentTemplatesUnavailable = consentTemplatesCheck.status === "unavailable";
   const consentTemplatesAll = consentTemplatesCheck.status === "ok" ? consentTemplatesCheck.templates : [];
+  const consentLatestSignatures = signatureSummaries ?? healthSignatures;
 
   const intake = intakeSummary ?? healthIntake;
   const portalPendingTasks = computePortalPendingTasks({
@@ -795,6 +801,7 @@ export default async function ClientCheatSheetPage({
                   <StatusPill>Archived</StatusPill>
                 )}
               </div>
+              <ContactLinks phone={client.phone} email={client.email} />
               <p data-testid="client-profile-subline" className="mt-0.5 text-xs text-fg-muted">
                 {client.pronouns && <span>{client.pronouns} · </span>}
                 {client.archived_at ? "Archived client" : "Client profile"}
@@ -1104,7 +1111,7 @@ export default async function ClientCheatSheetPage({
               version: t.version,
               is_live: t.is_live,
             }))}
-          latestSignatures={consentLatestSignatures}
+          latestSignatures={healthSignatures}
           consentUnavailable={consentTemplatesUnavailable}
           nowMs={visitNowMs}
         />
