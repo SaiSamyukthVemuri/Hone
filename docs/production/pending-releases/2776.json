@@ -1,0 +1,20 @@
+{
+  "pr": 2776,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0409_sms_consent_ledger.sql",
+    "supabase/migrations/0410_sms_stop_start_ledger.sql",
+    "supabase/migrations/0423_studio_sms_sender_for_send.sql",
+    "supabase/migrations/0426_sms_consent_renewal.sql",
+    "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql",
+    "supabase/migrations/0428_waitlist_sms_reconsent.sql",
+    "supabase/migrations/0449_sms_destination_blocks.sql",
+    "supabase/migrations/0458_studio_sms_toll_free_approval.sql",
+    "supabase/migrations/0650_studio_sms_sender_account.sql",
+    "supabase/migrations/0730_sms_stop_copy_origin.sql",
+    "supabase/migrations/0731_personal_sms_renewal.sql"
+  ],
+  "release_receipt": "01-ops/2776-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Six of the eleven state that they are applied before the application ships, so the package is applied in number order and verified before this change merges."
+}

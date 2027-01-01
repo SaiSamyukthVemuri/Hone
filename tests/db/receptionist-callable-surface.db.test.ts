@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 import { defaultPortalPresentation } from "@/lib/portal/presentation";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type UserQuery, type SeededStudio } from "./helpers/harness";
 import { refused, shapeOf, vacuityPlan } from "./receptionist-callable-surface.classify";
 import { callableSurface, type CallableSurface } from "./receptionist-callable-surface.history";
 import { GLOBAL_REFERENCE } from "./receptionist-callable-surface.map";
@@ -44,6 +45,7 @@ let apptId = "";
 let serviceId = "";
 let permissionKey = "";
 let imageId = "";
+const renewalClientId = randomUUID();
 const ids = {} as Record<"recA" | "recB" | "inactive" | "pracB" | "stranger", string>;
 const rnd = randomUUID();
 
@@ -151,6 +153,7 @@ function callSql(f: FnRow): string | null {
   return `select to_jsonb(t) as j from ${fn} as t`;
 }
 function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
+  if (f.name === "owner_sms_renewals") return [studio.studioId, null, 5];
   if (f.name === "edit_studio_portal_presentation") return [studio.studioId, 1, "publish", null];
   if (f.name === "receptionist_find_openings_v2") {
     const date = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -244,6 +247,14 @@ let INSERT_UNPROVEN: CallableSurface["insertUnproven"];
 beforeAll(async () => {
   A = await seedStudio("surf-a");
   B = await seedStudio("surf-b");
+  // Security: a prior agreement and a contact change give both the owner RPC and private revision table a real row.
+  await adminQuery(
+    `insert into public.clients (id, studio_id, name, phone, sms_consent_at, sms_consent_source)
+     values ($1,$2,'Renewal fixture',$3,now(),'public_booking')`,
+    [renewalClientId, A.studioId, randomNanpTestNumber("555")],
+  );
+  await adminQuery("update public.clients set email = $3 where id = $1 and studio_id = $2",
+    [renewalClientId, A.studioId, renewalClientId + "@harness.local"]);
   // Security: owner writes also seed the expense events and category audit for nonempty cross-role probes.
   await asUser(A.userId, async (q) => {
     const receipt = randomUUID();
@@ -395,6 +406,33 @@ describe("C1: every executable function is classified", () => {
 });
 
 describe("C2 + C4: the actor matrix with real ids", () => {
+  it("keeps appointment renewal context and confirmation private even from the owner who can read the status", async () => {
+    const subject = [A.studioId, renewalClientId];
+    const stored = await adminQuery("select 1 from public.sms_renewal_revisions where client_id = $1", [renewalClientId]);
+    expect(stored.rowCount).toBe(1);
+    const privateRow = (q: UserQuery) => q("select 1 from public.sms_renewal_revisions where client_id = $1", [renewalClientId]);
+    await expect(asUser(A.userId, privateRow)).rejects.toMatchObject({ code: "42501" });
+    await expect(asRole("service_role", privateRow)).rejects.toMatchObject({ code: "42501" });
+    const list = (q: UserQuery) => q("select * from public.owner_sms_renewals($1,null,5)", [A.studioId]);
+    const result = await asUser(A.userId, list);
+    expect(result.rows.length).toBe(1);
+    expect(result.rows[0].client_id === renewalClientId).toBe(true);
+    expect(Object.keys(result.rows[0]).sort()).toEqual(["client_id", "has_email", "status"]);
+    expect(result.rows[0].status).toBe("needed");
+    expect(result.rows[0].has_email).toBe(true);
+    await expect(asRole("anon", list)).rejects.toMatchObject({ code: "42501" });
+    await expect(asUser(B.userId, list)).rejects.toMatchObject({ code: "42501" });
+    for (const sql of [
+      "select public.sms_renewal_context($1,$2,null,null,null,null)",
+      "select public.renew_appointment_sms_consent($1,$2,null,null,null,null,null,null,null,null,null)",
+    ]) {
+      const call = (q: UserQuery) => q(sql, subject);
+      await expect(asRole("anon", call)).rejects.toMatchObject({ code: "42501" });
+      await expect(asUser(A.userId, call)).rejects.toMatchObject({ code: "42501" });
+      await expect(asUser(ids.recA, call)).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
   it("every non-owner actor is refused, or gets nothing, from every gated command, with no write; the receptionist's refusal kind is pinned exactly", async () => {
     const wrong: string[] = [];
     const dump: Record<string, string> = {};
@@ -452,6 +490,10 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       if (!c || c.cls === "pure" || c.cls === "platform" || c.cls === "invite") continue;
       const o = await probe(owner, f, A);
       const r = await probe(actors.recA, f, A);
+      if (f.name === "owner_sms_renewals") {
+        expect(o).toEqual({ kind: "data", rows: 1, writes: 0 });
+        expect(sig(r)).toBe("error:42501|not allowed");
+      }
       if (f.name === "edit_studio_portal_presentation") {
         expect(o, "the owner publishes the seeded draft inside the rolled-back probe").toMatchObject({ kind: "data", writes: 1 });
       }

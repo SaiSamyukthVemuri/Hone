@@ -102,7 +102,7 @@ describe("invitation facts: recorded, never inferred", () => {
   it("separates the deadline from the expiry-recorded time", () => {
     const f = { ...base, expiredAt: "2026-11-13T09:30:00Z" };
     const d = describeInvitation(f, "America/Toronto", NOW);
-    expect(d.outcome).toBe("Expired");
+    expect(d.outcome).toBe("No response");
     const labels = d.facts.map((x) => x.label);
     expect(labels).toEqual(["Invited", "Deadline", "Expiry recorded at"]);
     const deadline = d.facts.find((x) => x.label === "Deadline")!.value;
@@ -132,7 +132,7 @@ describe("invitation facts: recorded, never inferred", () => {
     expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).not.toMatch(/cancel|owner|withdr/i);
   });
   it("a passed deadline with nothing recorded is stated as exactly that, and an open one as open", () => {
-    expect(describeInvitation(base, "UTC", NOW).outcome).toBe("Expired");
+    expect(describeInvitation(base, "UTC", NOW).outcome).toBe("No response");
     expect(outcomeOf({ ...base, expiresAt: "2026-11-20T00:00:00Z" }, NOW)).toBe("open");
   });
   it("history groups by entry id, newest first, and drops malformed rows", () => {

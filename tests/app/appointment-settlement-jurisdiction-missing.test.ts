@@ -4,6 +4,7 @@ vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/billing/tax/sale-tax-rate-server", () => ({ getAppointmentSaleTax: async () => ({ kind: "off" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 import {
   recordAppointmentSettlementAction,
@@ -31,7 +32,10 @@ beforeEach(() => {
     studio: { id: STUDIO },
   });
   rpc = vi.fn();
-  client.mockResolvedValue({ rpc });
+  const q: Record<string, unknown> = {};
+  q.select = q.eq = () => q;
+  q.maybeSingle = async () => ({ data: { appointment_id: APPT }, error: null });
+  client.mockResolvedValue({ rpc, from: () => q });
   logged = [];
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
     logged.push(args.map(String).join(" "));

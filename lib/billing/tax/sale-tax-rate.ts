@@ -1,6 +1,8 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { divRoundHalfUp } from "@/lib/billing/tax/engine";
-import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_HIDDEN_SERVICE_HINT, TAX_NOT_IN_FORCE_MESSAGE, TAX_REPLACED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
+import { localDateString } from "@/lib/booking/tz";
 import { dbFailureCode } from "@/lib/logging/error-class";
 
 export type AppointmentSaleTax =
@@ -10,7 +12,7 @@ export type AppointmentSaleTax =
 
 export type SaleTaxBreakdown = { subtotalCents: number; taxCents: number; totalCents: number; label: string | null };
 
-type RpcClient = {
+type RpcClient = Pick<SupabaseClient, "from"> & {
   rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
 };
 
@@ -48,9 +50,46 @@ async function readAgainIfDropped(read: () => ReturnType<RpcClient["rpc"]>): Pro
   return answer;
 }
 
-function refusedRead(step: "active" | "rate", code: string): AppointmentSaleTax {
+function refusedRead(step: "active" | "rate" | "choice", code: string): AppointmentSaleTax {
   console.error(JSON.stringify({ event: "sale_tax_read_refused", step, code }));
   return REFUSED;
+}
+
+type VisitRow = {
+  starts_at?: string;
+  service_id?: string | null;
+  service?: { active?: boolean } | Array<{ active?: boolean }> | null;
+  studio?: { timezone?: string | null } | Array<{ timezone?: string | null }> | null;
+};
+type TaxPeriod = { id: string; effective_from: string; effective_to: string | null };
+const one = <T,>(row: T | T[] | null | undefined): T | null | undefined => (Array.isArray(row) ? row[0] : row);
+
+// Constraint: a tax ended and not replaced means untaxed; otherwise another tax in force that day is a missed tax.
+async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmentId: string): Promise<AppointmentSaleTax> {
+  const visit = await admin.from("appointments").select("starts_at, service_id, service:services(active), studio:studios(timezone)")
+    .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
+  if (visit.error) return refusedRead("choice", readFailureCode(visit.error));
+  const row = visit.data as VisitRow | null;
+  if (!row?.service_id) return refusedRead("choice", "unexpected_shape");
+  const chosen = await admin.from("studio_tax_services").select("choice, studio_tax_id").eq("studio_id", studioId).eq("service_id", row.service_id).maybeSingle();
+  if (chosen.error) return refusedRead("choice", readFailureCode(chosen.error));
+  const { choice, studio_tax_id: taxId } = (chosen.data ?? {}) as { choice?: unknown; studio_tax_id?: unknown };
+  if (choice === "exempt") return { kind: "taxed", label: null, rateMilliPct: null };
+  const timezone = one(row.studio)?.timezone;
+  if (choice !== "named_tax" || !row.starts_at || !timezone) return refusedRead("choice", "unexpected_shape");
+
+  const taxes = await admin.from("studio_taxes").select("id, effective_from, effective_to").eq("studio_id", studioId);
+  if (taxes.error) return refusedRead("choice", readFailureCode(taxes.error));
+  const periods = (taxes.data ?? []) as TaxPeriod[];
+  const named = periods.find((tax) => tax.id === taxId);
+  if (!named) return refusedRead("choice", "unexpected_shape");
+  const day = localDateString(new Date(row.starts_at), timezone);
+  const inForce = periods.filter((tax) => tax.effective_from <= day && (tax.effective_to === null || tax.effective_to >= day));
+  const ended = named.effective_to !== null && named.effective_to < day;
+  const missed = ended ? inForce.some((tax) => tax.effective_from > named.effective_from) : inForce.length > 0;
+  if (!missed) return { kind: "taxed", label: null, rateMilliPct: null };
+  const message = ended ? TAX_REPLACED_MESSAGE : TAX_NOT_IN_FORCE_MESSAGE;
+  return { kind: "refused", message: one(row.service)?.active === false ? message + TAX_HIDDEN_SERVICE_HINT : message };
 }
 
 export async function loadAppointmentSaleTax(
@@ -58,7 +97,7 @@ export async function loadAppointmentSaleTax(
   studioId: string,
   appointmentId: string | null,
 ): Promise<AppointmentSaleTax> {
-  let step: "active" | "rate" = "active";
+  let step: "active" | "rate" | "choice" = "active";
   try {
     const active = await readAgainIfDropped(() => admin.rpc("studio_tax_active", { p_studio: studioId }));
     if (active.failure) return refusedRead(step, active.failure);
@@ -85,7 +124,10 @@ export async function loadAppointmentSaleTax(
     }
     if (row?.result !== "assessed") return refusedRead(step, "unexpected_shape");
     const { label, rate_milli_pct: rateMilliPct } = row;
-    if (label === null && rateMilliPct === null) return { kind: "taxed", label, rateMilliPct };
+    if (label === null && rateMilliPct === null) {
+      step = "choice";
+      return await saleTaxWithoutRate(admin, studioId, appointmentId);
+    }
     if (
       typeof label !== "string" || !label || label.startsWith(" ") || label.endsWith(" ") || Array.from(label).length > 50 ||
       typeof rateMilliPct !== "number" || !Number.isInteger(rateMilliPct) || rateMilliPct < 1 || rateMilliPct > 30000

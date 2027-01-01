@@ -25,8 +25,8 @@ const TAXES = [
   { id: "future", label: "HST", rate: "12%", starts: "Starts Jan 1, 2027", withdrawable: true },
 ];
 
-function mount(props: { taxId: string | null; decided: boolean }) {
-  act(() => root!.render(createElement(ServiceTaxSelect, { serviceId: "svc-1", name: "Facial", taxes: TAXES, ...props })));
+function mount(props: { taxId: string | null; decided: boolean; endedLabel?: string }) {
+  act(() => root!.render(createElement(ServiceTaxSelect, { serviceId: "svc-1", name: "Facial", taxes: TAXES, endedLabel: null, ...props })));
   return host!.querySelector("select")!;
 }
 
@@ -84,5 +84,14 @@ describe("ServiceTaxSelect", () => {
     expect(select.value).toBe("");
     await choose(select, "exempt");
     expect(h.posted).toEqual([{ service_id: "svc-1", studio_tax_id: "exempt" }]);
+  });
+
+  it("names a tax that has ended, and can still store Not taxed or a newer tax", async () => {
+    const select = mount({ taxId: null, decided: true, endedLabel: "Old tax" });
+    expect(select.value).toBe("");
+    expect(select.options[select.selectedIndex].text).toBe("Old tax (ended)");
+    await choose(select, "exempt");
+    expect(h.posted).toEqual([{ service_id: "svc-1", studio_tax_id: "exempt" }]);
+    expect(select.value).toBe("exempt");
   });
 });

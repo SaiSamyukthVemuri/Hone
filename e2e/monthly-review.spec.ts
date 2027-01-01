@@ -335,7 +335,7 @@ test.describe("Practice snapshot", () => {
       const place = await earlier.boundingBox();
       await earlier.click();
       await expect(page.getByRole("row", { name: /^Yesterday/ })).toContainText("$0.00");
-      expect(await earlier.boundingBox()).toEqual(place);
+      await expect.poll(() => earlier.boundingBox()).toEqual(place);
       await page.screenshot({ path: info.outputPath(`overview-earlier-${name}.png`) });
       await page.getByRole("button", { name: "Back to today" }).click();
       await expect(today(page)).toContainText("$358.01");

@@ -64,6 +64,12 @@ test("visit card: one action row and one row of links, yellow pins, blue reminde
         const { x, y, right, bottom, height } = element.getBoundingClientRect();
         return { x, y, right, bottom, height };
       }));
+      if (width >= 768) {
+        for (const group of [row.getByTestId("today-row-actions"), links]) {
+          const tops = await group.locator("a, button").evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().top)));
+          expect(new Set(tops).size, `one line of buttons at ${width}px: ${tops}`).toBe(1);
+        }
+      }
       for (const [index, box] of boxes.entries()) {
         const finePointer = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
         expect(box.height).toBeGreaterThanOrEqual(finePointer ? 32 : 44);

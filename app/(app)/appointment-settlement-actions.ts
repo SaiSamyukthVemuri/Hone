@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
@@ -130,6 +131,11 @@ async function staleSeenFee(seen: number, studioId: string, appointmentId: strin
   return (await resolveAppointmentQuotedAmountCents(studioId, appointmentId, timezone, isOwner)) !== seen;
 }
 
+async function taxRefusal(studioId: string, appointmentId: string): Promise<SettlementActionResult | null> {
+  const tax = await getAppointmentSaleTax(studioId, appointmentId);
+  return tax.kind === "refused" ? { ok: false, code: "tax_unavailable", message: tax.message } : null;
+}
+
 async function refresh(): Promise<void> {
   revalidatePath("/dashboard");
   revalidatePath("/calendar", "layout");
@@ -169,6 +175,8 @@ export async function recordAppointmentSettlementAction(
     return failure("fee_changed");
   }
   const adjustment = adjusted && "p_final_fee_cents" in adjusted ? adjusted : null;
+  const refused = await taxRefusal(studioId, appointmentId);
+  if (refused) return refused;
   const supabase = await createClient();
   const args = {
     p_studio_id: studioId,
@@ -375,6 +383,13 @@ export async function supersedeAppointmentSettlementAction(
   if (formData.get("note") && note === null) return failure("invalid_input");
 
   const supabase = await createClient();
+  if (method !== "waived") {
+    const target = await supabase.from("appointment_settlements").select("appointment_id").eq("studio_id", studioId).eq("id", settlementId).maybeSingle();
+    if (target.error) return failure("tax_unavailable");
+    if (!target.data) return failure("not_found");
+    const refused = await taxRefusal(studioId, target.data.appointment_id as string);
+    if (refused) return refused;
+  }
   const { data, error } = await supabase.rpc("supersede_appointment_settlement", {
     p_studio_id: studioId,
     p_expected_settlement_id: settlementId,
