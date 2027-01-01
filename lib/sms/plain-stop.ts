@@ -62,6 +62,7 @@ const ASK = `(?:stop|quit|cease|cancel|end|turn off|no more|(?:${DO_NOT}|no long
 
 const NOT_WANTED = "(?:dont|do not|didnt|did not|wouldnt|would not|never) (?:want|wanted|ask|asked|wish|like|say|said|mean|meant|need|tell|told)";
 const STOP_WORD = "(?:stop|quit|cease|cancel|end|turn off|switch off|unsubscribe|opt|remove|delete|lose|take|revoke)";
+const NOT_DONE = "didnt|did not|wont|will not|wouldnt|would not|havent|have not|shouldnt|should not";
 const STOPPED = "(?:stopped|ended|cancelled|canceled|turned off|switched off|removed|deleted|taken)";
 
 // Constraint: each match is cut out of its clause, so it cancels only the words it covers.
@@ -72,10 +73,12 @@ const NOT_A_REQUEST = [
   `\\b${ASK}(?:contacting|${TEXTS})(?: me| us)? (?:again )?(?:${AT_TIMES}|so (?:much|often|many|late|early))\\b`,
   /(?<!\b(?:you|u) )\b(?:dont|do not|never|not to) (?:ever |please )?(?:remove|delete|lose|take|turn off|revoke|cease)\b/,
   /\bne (?:(?:me|pas|veux|souhaite|desire|etre) ){0,4}(?:desabonn|desinscri)[a-z]*/,
-  /\b(?:dont|do not|never|not to|ne) (?:ever |please )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
+  /(?<!^(?:(?:and|but|so|why|because) )?(?:you|u) )\b(?:dont|do not|never|not to|ne) (?:ever |please )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\bdid (?:you|u|they|it|we|i) (?:guys |all )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\b(?:bus|train|tram|subway|metro|streetcar|next|last|my|the|a|one|more|non) stop\b/,
   /\bi (?:cant|cannot|wont|will not) stop\b/,
+  `\\bi (?:${NOT_DONE}) (?:ever |just |actually )?${STOP_WORD}\\b`,
+  `^(?:${NOT_DONE}) (?:unsubscribe|opt)\\b(?! me\\b)`,
   /\bunsubscribe (?:me )?from (?:(?:the|your|this|all) )*(?:emails?|newsletters?)\b/,
   /\bstop to opt out\b/,
   /\bstop pour vous desabonner\b/,
