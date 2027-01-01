@@ -2,6 +2,7 @@ export type DisinfectantDueStatus =
   | "replaced"
   | "overdue"
   | "due_today"
+  | "due_tomorrow"
   | "due_soon"
   | "scheduled"
   | "none";
@@ -30,11 +31,13 @@ export function disinfectantDueStatus(
   if (!due || !YMD.test(due) || !YMD.test(today)) return "none";
   if (due < today) return "overdue";
   if (due === today) return "due_today";
-  return daysBetween(today, due) <= dueSoonDays ? "due_soon" : "scheduled";
+  const daysLeft = daysBetween(today, due);
+  if (daysLeft === 1) return "due_tomorrow";
+  return daysLeft <= dueSoonDays ? "due_soon" : "scheduled";
 }
 
 export function isDisinfectantAlert(status: DisinfectantDueStatus): boolean {
-  return status === "overdue" || status === "due_today" || status === "due_soon";
+  return status === "overdue" || status === "due_today" || status === "due_tomorrow" || status === "due_soon";
 }
 
 export function disinfectantStatusLabel(status: DisinfectantDueStatus): string {
@@ -43,6 +46,8 @@ export function disinfectantStatusLabel(status: DisinfectantDueStatus): string {
       return "Overdue: replace now";
     case "due_today":
       return "Due today";
+    case "due_tomorrow":
+      return "Due tomorrow";
     case "due_soon":
       return "Due soon";
     default:
