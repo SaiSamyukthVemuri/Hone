@@ -104,7 +104,6 @@ test("owner configures 48-hour and same-day fees, enables separately, and cannot
   await expect(toggle).toBeDisabled();
 });
 
-// The owner sets the studio's country and client currency in Settings, Payments, Country & currency.
 const VIEWPORTS = [
   { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
   { name: "phone-390", use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
