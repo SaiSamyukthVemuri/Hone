@@ -273,7 +273,8 @@ export default async function ClientCheatSheetPage({
     portalMessages,
     portalMessageReplies,
     consentTemplatesCheck,
-    consentLatestSignatures,
+    healthSignatures,
+    signatureSummaries,
     activeCard,
     importedMemory,
     portalAccessEvents,
@@ -326,11 +327,14 @@ export default async function ClientCheatSheetPage({
       ? getPortalMessageRepliesForPractitionerView(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getPortalMessageRepliesForPractitionerView>>),
     needsConsent
-      ? checkConsentTemplatesForStudio(studio.id, { includeCardAuthorization: isOwner })
-      : Promise.resolve({ status: "ok", templates: [] } as Awaited<ReturnType<typeof checkConsentTemplatesForStudio>>),
-    needsConsent
+      ? checkConsentTemplatesForStudio(studio.id, { includeCardAuthorization: isOwner, summaryOnly: true })
+      : Promise.resolve({ status: "ok" as const, templates: [] }),
+    activeTab === "health"
       ? getLatestSignaturesForPractitionerView(studio.id, client.id, { includeCardAuthorization: isOwner })
-      : Promise.resolve([] as Awaited<ReturnType<typeof getLatestSignaturesForPractitionerView>>),
+      : Promise.resolve([]),
+    needsConsent && activeTab !== "health"
+      ? getLatestSignaturesForPractitionerView(studio.id, client.id, { includeCardAuthorization: isOwner, summaryOnly: true })
+      : Promise.resolve(null),
     needsCard
       ? getActiveCardForStudioClient(studio.id, client.id)
       : Promise.resolve(null),
@@ -380,6 +384,7 @@ export default async function ClientCheatSheetPage({
 
   const consentTemplatesUnavailable = consentTemplatesCheck.status === "unavailable";
   const consentTemplatesAll = consentTemplatesCheck.status === "ok" ? consentTemplatesCheck.templates : [];
+  const consentLatestSignatures = signatureSummaries ?? healthSignatures;
 
   const intake = intakeSummary ?? healthIntake;
   const portalPendingTasks = computePortalPendingTasks({
@@ -1106,7 +1111,7 @@ export default async function ClientCheatSheetPage({
               version: t.version,
               is_live: t.is_live,
             }))}
-          latestSignatures={consentLatestSignatures}
+          latestSignatures={healthSignatures}
           consentUnavailable={consentTemplatesUnavailable}
           nowMs={visitNowMs}
         />
