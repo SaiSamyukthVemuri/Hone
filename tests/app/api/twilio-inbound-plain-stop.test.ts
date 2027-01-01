@@ -60,6 +60,16 @@ beforeEach(() => {
 });
 
 const OPTS_OUT = [
+  "Don't cancel my appointment but stop texting me",
+  "I don't want to cancel my visit just stop the texts",
+  "Did you cancel my visit? I said stop texting me",
+  "The bus stop is closed please stop texting me",
+  "Stop texting me and send reminders by email",
+  "Stop sending me reminders by email or text",
+  "Stop texting me right now",
+  "Stop texting me until further notice",
+  "Don't text me until I say so",
+  "Please stop texting me at night, actually stop texting me",
   "Please stop texting me, email appointment reminders are fine",
   "Stop texting me. E-mail reminders are fine",
   "Stop texting me, reminders are fine by email",
@@ -197,6 +207,16 @@ const SENT_BY_HONE = (() => {
 })();
 
 const KEEPS_TEXTS = [
+  "Can you stop sending the reminders by email and text me instead",
+  "Stop sending me appointment reminders by email",
+  "No more reminders by email please",
+  "I don't want notifications via e-mail",
+  "Stop messaging me by email",
+  "Stop texting me until Monday",
+  "Please stop texting me at night",
+  "Please stop sending reminders before 9am",
+  "No more texts during work please",
+  "Stop texting me so late",
   "Please don't remove me from your list",
   "Do not delete my number",
   "Don't take me off your list",
