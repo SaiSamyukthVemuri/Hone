@@ -24,7 +24,7 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
     bulkCategorize: (ids, key) => bulkCategorizeAction(ids, key),
     saveCategories: (set) => saveCategoriesAction(set),
     saveBudgets: (plan) => saveBudgetsAction(plan),
-    saveIncome: (input) => saveIncomeAction(input),
+    saveIncome: (input) => saveIncomeAction(input, studioId),
     voidIncome: (id) => voidIncomeAction(id),
     importHistory: (start, end) => importHistoryAction(studioId, start, end),
     importBatch: async (input) => {

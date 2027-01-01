@@ -57,6 +57,13 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
   });
   afterAll(async () => { await db.end(); });
 
+  it("the reversal trigger can read its studio's roster but not another studio's", async () => {
+    const roster = (userId: string) => as(userId, async () =>
+      (await db.query("select id from public.practitioners order by id")).rows.map((row) => row.id));
+    expect(await roster(ids.ownerA)).toEqual([ids.pOwnerA, ids.pStaffA]);
+    expect(await roster(ids.ownerB)).toEqual([ids.pOwnerB]);
+  });
+
   it("owners keep categories, budgets and income to their own studio", async () => {
     await as(ids.ownerA, async () => {
       await ins("practice_expense_categories", { studio_id: ids.studioA, key: "custom_lamp", label: "Magnifier lamps", kind: "equipment" });
@@ -114,13 +121,20 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
       await income(ids.studioA, ids.pOwnerA, { import_batch_id: ids.batchA });
     });
     await expect(as(ids.ownerB, () => expense(ids.studioB, ids.pOwnerB, { import_batch_id: ids.batchA }))).rejects.toThrow();
-    await as(ids.ownerA, async () => {
-      await db.query("update public.practice_expenses set voided_at = now(), voided_by = $1 where import_batch_id = $2", [ids.pOwnerA, ids.batchA]);
-      await db.query("update public.practice_external_income set voided_at = now(), voided_by = $1 where import_batch_id = $2", [ids.pOwnerA, ids.batchA]);
-      await db.query("update public.practice_import_batches set reversed_at = now(), reversed_by = $1 where id = $2", [ids.pOwnerA, ids.batchA]);
-    });
-    const left = await as(ids.ownerA, async () => (await db.query("select count(*)::int n from public.practice_expenses where import_batch_id = $1 and voided_at is null", [ids.batchA])).rows[0].n);
-    expect(left).toBe(0);
+    const reverse = (actor: string) => as(ids.ownerA, () => db.query(
+      "update public.practice_import_batches set reversed_at = now(), reversed_by = $1 where id = $2", [actor, ids.batchA],
+    ));
+    await expect(reverse(ids.pStaffA)).rejects.toThrow(/Invalid import reversal/);
+    expect((await reverse(ids.pOwnerA)).rowCount).toBe(1);
+    const records = await as(ids.ownerA, () => db.query(
+      `select voided_by, voided_at is not null as voided from public.practice_expenses where import_batch_id = $1
+       union all
+       select voided_by, voided_at is not null from public.practice_external_income where import_batch_id = $1`, [ids.batchA],
+    ));
+    expect(records.rows).toEqual([
+      { voided_by: ids.pOwnerA, voided: true },
+      { voided_by: ids.pOwnerA, voided: true },
+    ]);
     await expect(as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { import_batch_id: ids.batchA }))).rejects.toThrow(/import was undone/);
     await expect(as(ids.ownerA, () => income(ids.studioA, ids.pOwnerA, { import_batch_id: ids.batchA }))).rejects.toThrow(/import was undone/);
     await expect(as(ids.ownerA, () => ins("practice_import_batches", { id: crypto.randomUUID(), studio_id: ids.studioA, source: "x", expense_count: 0, income_count: 0, created_by: ids.pOwnerA }))).rejects.toThrow(/fingerprint/);

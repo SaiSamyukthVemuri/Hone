@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { Done, FeesResult, ImportInput, SaveExpenseResult, SaveRecurringInput, UploadReceiptResult } from "@/components/practice-finance/api";
+import type { Done, FeesResult, ImportInput, SaveExpenseResult, SaveIncomeInput, SaveRecurringInput, UploadReceiptResult } from "@/components/practice-finance/api";
 import type { BudgetPlan } from "@/lib/practice-finance/budgets";
 import { categorySetProblem, isCategoryKey, type CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch } from "@/lib/practice-finance/data";
@@ -215,12 +215,15 @@ async function honeFrom(supabase: Awaited<ReturnType<typeof createClient>>, who:
   return data?.created_at ? localDateString(new Date(data.created_at as string), who.studio.timezone) : null;
 }
 
-export async function saveIncomeAction(input: { clientRequestId: string; form: ExternalIncomeInput }): Promise<{ ok: true; income: ExternalIncome } | { ok: false; errors?: Partial<Record<keyof ExternalIncomeInput, string>>; message?: string }> {
+export async function saveIncomeAction(input: SaveIncomeInput, pageStudioId?: string): Promise<{ ok: true; income: ExternalIncome } | { ok: false; errors?: Partial<Record<keyof ExternalIncomeInput, string>>; message?: string }> {
   const signedIn = await getCurrentPractitionerWithStudio();
-  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  if (signedIn.practitioner.role !== "owner" || (pageStudioId !== undefined && pageStudioId !== signedIn.studio.id)) return REFUSED;
+  const edit = input.correction;
+  if (edit !== undefined && (!edit || pageStudioId !== signedIn.studio.id || !UUID.test(edit.original?.id) ||
+      edit.original.voidedAt !== null || !UUID.test(edit.requestId) || input.clientRequestId !== undefined)) return REFUSED;
   const who = await studioBooks(signedIn);
   if (!who) return REFUSED;
-  if (!UUID.test(input.clientRequestId)) return { ok: false, message: "That request wasn't valid. Refresh and try again." };
+  if (!input.correction && !UUID.test(input.clientRequestId)) return { ok: false, message: "That request wasn't valid. Refresh and try again." };
   const supabase = await createClient();
   const from = await honeFrom(supabase, who);
   if (from === "error") return { ok: false, message: "Try again." };
@@ -228,7 +231,28 @@ export async function saveIncomeAction(input: { clientRequestId: string; form: E
   if (!categories) return REFUSED;
   const v = validateIncome(input.form, who.currency, who.today, from, categories);
   if (!v.ok) return { ok: false, errors: v.errors };
-  const row = { studio_id: who.studio.id, client_request_id: input.clientRequestId, received_on: v.draft.receivedOn, category_key: v.draft.categoryKey, amount_cents: v.draft.amountCents, tax_cents: v.draft.taxCents, currency: v.draft.currency, original_currency: v.draft.originalCurrency ?? null, original_amount_cents: v.draft.originalAmountCents ?? null, description: v.draft.description, created_by: who.practitioner.id };
+  const fields = (item: typeof v.draft) => ({
+    received_on: item.receivedOn, category_key: item.categoryKey, amount_cents: item.amountCents, tax_cents: item.taxCents,
+    currency: item.currency, original_currency: item.originalCurrency ?? null,
+    original_amount_cents: item.originalAmountCents ?? null, description: item.description,
+  });
+  if (input.correction) {
+    const { original, requestId } = input.correction;
+    if (original.currency !== who.currency) return { ok: false, message: "Check the currency at the top of Books first." };
+    const { data, error } = await supabase.rpc("correct_practice_income", {
+      p_studio_id: who.studio.id, p_income_id: original.id, p_request_id: requestId,
+      p_expected: fields(original), p_replacement: fields(v.draft),
+    });
+    if (error?.code === "40001" || error?.code === "23505") {
+      return { ok: false, message: "This entry has changed. Reload Books to see the latest amount." };
+    }
+    if (error || !data || !UUID.test(data.id) || data.id === original.id || data.import_batch_id !== original.importBatchId) {
+      return { ok: false, message: "Could not confirm the correction. Retry without changing it or reload Books." };
+    }
+    revalidatePath("/financials/books");
+    return { ok: true, income: { ...v.draft, id: data.id, importBatchId: data.import_batch_id, voidedAt: null } };
+  }
+  const row = { studio_id: who.studio.id, client_request_id: input.clientRequestId, ...fields(v.draft), created_by: who.practitioner.id };
   const cols = INCOME_COLS;
   let { data, error } = await supabase.from("practice_external_income").insert(row).select(cols).single();
   if (error?.code === "23505") ({ data, error } = await supabase.from("practice_external_income").select(cols).eq("studio_id", who.studio.id).eq("client_request_id", input.clientRequestId).single());

@@ -1,0 +1,8 @@
+{
+  "pr": 2762,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0729_correct_practice_income.sql"],
+  "release_receipt": "01-ops/2762-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The Books correction action calls correct_practice_income, which first exists in migration 0729."
+}

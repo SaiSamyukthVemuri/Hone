@@ -89,11 +89,11 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       return { ok: true, set };
     },
     async saveBudgets() { log("Simulated: budgets saved"); return { ok: true }; },
-    async saveIncome({ form }) {
-      const v = validateIncome(form, data.studio.currency, data.todayLocal, data.honeRevenueFrom);
+    async saveIncome({ form, correction }) {
+      const v = validateIncome(form, data.studio.currency, data.todayLocal, data.honeRevenueFrom, savedCategories);
       if (!v.ok) return { ok: false, errors: v.errors };
       log("Simulated: income saved");
-      return { ok: true, income: incomeFrom(v.draft, null) };
+      return { ok: true, income: incomeFrom(v.draft, correction?.original.importBatchId ?? null) };
     },
     async voidIncome() { log("Simulated: income removed (kept in history)"); return { ok: true }; },
     async importHistory(start, end) {

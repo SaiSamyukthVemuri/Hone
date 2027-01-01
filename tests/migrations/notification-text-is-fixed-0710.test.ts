@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
-import { countVersion, fileForVersion, isRepoMax, migrationFiles } from "./helpers/migration-state";
+import { countVersion, fileForVersion, migrationFiles } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0710")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0710_notification_text_is_fixed.down.sql", "utf8");
@@ -9,9 +9,8 @@ const squash = (s: string) => stripComments(s).replace(/\s+/g, " ").trim();
 const T = "public.practitioner_notifications";
 
 describe("0710 direct rights on the notification table", () => {
-  it("is the newest migration, in one transaction with a lock timeout, up and down", () => {
+  it("runs in one transaction with a lock timeout, up and down", () => {
     expect(countVersion("0710")).toBe(1);
-    expect(isRepoMax("0710")).toBe(true);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);
       expect(f).toMatch(/^commit;$/m);

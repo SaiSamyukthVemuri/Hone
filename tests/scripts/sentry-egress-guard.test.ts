@@ -230,7 +230,7 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
   });
 });
 describe("what it records stays private to the user running the lane", () => {
-  it("creates its directory 0700 and its record file 0600, with the sink socket inside", () => {
+  it("creates its directory 0700 and record file 0600, with a private socket when permitted", () => {
     const parent = makeTmpDir("sentry-egress-guard-");
     const dir = path.join(parent, "egress");
     const log = path.join(dir, "egress.jsonl");
@@ -244,11 +244,18 @@ describe("what it records stays private to the user running the lane", () => {
           GUARD,
           "-e",
           `${INTERLOCK}
+          const { Server } = require("node:net");
+          const listen = Server.prototype.listen;
+          let denied = false;
+          Server.prototype.listen = function (...args) {
+            this.once("error", (err) => { denied = err.code === "EPERM"; });
+            return listen.apply(this, args);
+          };
           const req = require("node:https").request(
             { hostname: ${JSON.stringify(INGEST_HOST)}, path: ${JSON.stringify(ENVELOPE_PATH)}, method: "POST" },
             (res) => { res.resume(); res.on("end", () => {
               const sockets = require("node:fs").readdirSync(${JSON.stringify(dir)}).filter((f) => f.endsWith(".sock"));
-              console.log(JSON.stringify({ status: res.statusCode, sockets: sockets.length }));
+              console.log(JSON.stringify({ status: res.statusCode, sockets: sockets.length, denied }));
             }); },
           );
           req.end(${JSON.stringify(ENVELOPE)});`,
@@ -261,11 +268,36 @@ describe("what it records stays private to the user running the lane", () => {
         },
       );
       expect(res.status, res.stderr).toBe(0);
-      expect(lastJson(res.stdout)).toEqual({ status: 200, sockets: 1 });
+      const { denied, ...result } = lastJson(res.stdout);
+      expect(result).toEqual({ status: 200, sockets: denied ? 0 : 1 });
       expect(statSync(dir).mode.toString(8).slice(-3)).toBe("700");
       expect(statSync(log).mode.toString(8).slice(-3)).toBe("600");
     } finally {
       rmSync(parent, { recursive: true, force: true });
+    }
+  });
+  it.each(["EPERM", "EACCES"])("a denied socket bind (%s) never opens a network connection", (code) => {
+    const probe = runWithGuard(`${INTERLOCK}
+      const net = require("node:net");
+      net.Server.prototype.listen = function () {
+        process.nextTick(() => this.emit("error", Object.assign(new Error("denied"), { code: ${JSON.stringify(code)} })));
+        return this;
+      };
+      net.Socket.prototype.connect = () => { throw new Error("unexpected socket connection"); };
+      const req = require("node:https").request(
+        { hostname: ${JSON.stringify(INGEST_HOST)}, path: ${JSON.stringify(ENVELOPE_PATH)}, method: "POST" },
+        (res) => { res.resume(); res.on("end", () => console.log(JSON.stringify({ status: res.statusCode }))); },
+      );
+      req.on("error", (e) => console.log(JSON.stringify({ error: e.code })));
+      req.end(${JSON.stringify(ENVELOPE)});
+    `);
+    expect(probe.status, probe.stderr).toBe(0);
+    if (code === "EPERM") {
+      expect(lastJson(probe.stdout)).toEqual({ status: 200 });
+      expect(envelopes(probe)[0].items[0].exceptions?.[0]?.value).toBe("guard probe");
+    } else {
+      expect(lastJson(probe.stdout)).toEqual({ error: code });
+      expect(envelopes(probe)).toHaveLength(0);
     }
   });
 });

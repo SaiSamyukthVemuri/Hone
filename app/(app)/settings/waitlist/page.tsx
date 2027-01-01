@@ -256,15 +256,16 @@ export default async function WaitlistSettingsPage({
         }),
       );
     }
+    if (servicesError || !serviceRows) {
+      return { bookableServices: [], allowanceService: undefined, allowance: { ok: false } as const };
+    }
     const bookableServices = (
-      servicesError
-        ? []
-        : ((serviceRows ?? []) as Array<{
-            id: string;
-            name: string;
-            modality: string | null;
-            active: boolean | null;
-          }>)
+      serviceRows as Array<{
+        id: string;
+        name: string;
+        modality: string | null;
+        active: boolean | null;
+      }>
     )
       .filter((s) =>
         isBookableByNewClient({
@@ -616,7 +617,7 @@ export default async function WaitlistSettingsPage({
           <h2 className="text-base font-semibold">Consultation availability</h2>
           <span className="text-sm text-fg-muted">Next {DEFAULT_BOOKING_WINDOW_DAYS} days</span>
         </div>
-        {allowance?.ok && allowanceText ? (
+        {allowance?.ok && allowanceService && allowanceText ? (
           <>
             <div className="my-4 flex flex-wrap items-center gap-x-8 gap-y-2">
               <div data-testid="allowance-headline" className="grid min-w-0 flex-1 grid-cols-2 gap-4">
@@ -636,6 +637,11 @@ export default async function WaitlistSettingsPage({
               {allowanceService.name}. {allowanceText.note}
             </p>
           </>
+        ) : allowance === null ? (
+          <p data-testid="allowance-setup" className="my-4 text-sm text-fg-muted">
+            To check availability, add or activate a consultation in{" "}
+            <WaitlistNavLink className="underline" href="/settings/services">Services</WaitlistNavLink>.
+          </p>
         ) : (
           <p data-testid="allowance-unavailable" className="my-4 text-sm text-fg-muted">
             We couldn&rsquo;t check availability just now. <WaitlistNavLink className="underline" href="">Reload the page</WaitlistNavLink> to see how many people you can invite.
@@ -643,7 +649,7 @@ export default async function WaitlistSettingsPage({
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line py-1">
-          <span data-testid="allowance-as-of" className="text-xs text-fg-muted">Checked at {allowanceAsOf}</span>
+          {allowance?.ok && <span data-testid="allowance-as-of" className="text-xs text-fg-muted">Checked at {allowanceAsOf}</span>}
           <div className="[&_a]:inline-flex [&_a]:items-center [&_p]:sr-only"><OverInviteLink isOwner={practitioner.role === "owner"} /></div>
         </div>
       </section>

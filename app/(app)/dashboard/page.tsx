@@ -567,7 +567,7 @@ export default async function DashboardPage({
           </Link>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 sm:contents">
-          <DashboardGreeting displayName={practitioner.display_name} />
+          <DashboardGreeting displayName={practitioner.display_name} now={renderNow} timezone={studio.timezone} />
           <div className="sm:col-start-2 sm:row-span-2 sm:row-start-1">
             <OverviewToggle />
           </div>

@@ -65,9 +65,6 @@ export function checkOrderPreserved(c: LocalCase) {
   return "compared";
 }
 
-// Hone documents its convention for a skipped wall-clock time (tests/lib/booking/tz-dst-two-pass.test.ts):
-// "it maps one hour before the wall-clock string", i.e. the time is read with the offset in force
-// AFTER the change. This checks that convention in every zone, not just Toronto.
 export function checkSkippedTimeFollowsConvention(c: LocalCase) {
   const date = pickDay(c);
   const time = hhmm(c.minute);
@@ -77,7 +74,11 @@ export function checkSkippedTimeFollowsConvention(c: LocalCase) {
   expect(after.resolution).toBe("gap");
   const naive = Date.parse(`${date}T${time}:00Z`);
   const offsetAfter = Date.parse(`${localDateString(new Date(after.ms), c.tz)}T${localTimeString(new Date(after.ms), c.tz)}:00Z`) - after.ms;
-  expect(utcInstantFromLocal(date, time, c.tz).toISOString(), `${c.tz} ${date} ${time}`).toBe(new Date(naive - offsetAfter).toISOString());
+  const earlier = new Date(naive - offsetAfter);
+  const expected = localDateString(earlier, c.tz) === date ? earlier : new Date(after.ms);
+  const resolved = utcInstantFromLocal(date, time, c.tz);
+  expect(resolved.toISOString(), `${c.tz} ${date} ${time}`).toBe(expected.toISOString());
+  expect(localDateString(resolved, c.tz)).toBe(date);
   return "skipped time";
 }
 
@@ -85,7 +86,9 @@ export function checkSkippedTimeFollowsConvention(c: LocalCase) {
 // ranges, the dashboard, upcoming lists and slot windows all start a day this way.
 export function checkDayStartIsOnThatDay(c: LocalCase) {
   const date = pickDay(c);
-  expect(localDateString(utcInstantFromLocal(date, "00:00", c.tz), c.tz), `${c.tz} ${date}`).toBe(date);
+  const start = utcInstantFromLocal(date, "00:00", c.tz);
+  expect(localDateString(start, c.tz), `${c.tz} ${date}`).toBe(date);
+  expect(localDateString(new Date(start.getTime() - 1), c.tz), `${c.tz} ${date}`).not.toBe(date);
   return exists(date, "00:00", c.tz) ? "midnight exists" : "midnight skipped";
 }
 

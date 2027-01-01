@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { scoreForecasts } from "../review/forecast";
 import { analysisMonths, reviewHistory, reviewScope } from "../review/history";
 import { reviewReport, visitAmounts, type Money } from "../review/report";
+import { loadServiceForecast } from "./service-forecast";
 import { readReferralSources } from "./referral-sources-read";
 
 type Identity = {
@@ -47,7 +48,7 @@ async function readAmounts(db: SupabaseClient, studio: Identity["studio"], curre
   return amounts;
 }
 
-export async function loadMonthlyReview(identity: Identity, selected: unknown, now: Date) {
+export async function loadMonthlyReview(identity: Identity, selected: unknown, now: Date, includeForecast = false) {
   try {
     const history = await loadHistory(identity, now);
     if (!history) return null;
@@ -58,14 +59,15 @@ export async function loadMonthlyReview(identity: Identity, selected: unknown, n
     const months = analysisMonths(month, today);
     if (!months) return null;
     const base = { month, lastMonth, today, currency, quality };
-    if (quality.overlaps) return { ...base, report: null };
+    if (quality.overlaps) return { ...base, report: null, projection: null };
     const scope = reviewScope(visits, months);
-    const [sources, money] = await Promise.all([
+    const [projection, sources, money] = await Promise.all([
+      includeForecast && currency ? loadServiceForecast(identity.practitioner, identity.studio, now, currency) : null,
       readReferralSources(db, identity.studio.id, scope.sourceIds).catch(() => null),
       readAmounts(db, identity.studio, currency, scope, now).catch(() => null),
     ]);
     const report = reviewReport(months, today, scope, sources?.ok ? sources.value : null, money);
-    return { ...base, report };
+    return { ...base, report, projection };
   } catch {
     return null;
   }

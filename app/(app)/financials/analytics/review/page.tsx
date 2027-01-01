@@ -5,7 +5,6 @@ import { formatExact } from "@/lib/business-analytics/money-format";
 import { loadMonthlyReview } from "@/lib/business-analytics/server/monthly-review";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { ClientValue } from "./client-value";
-import { loadServiceForecast } from "@/lib/business-analytics/server/service-forecast";
 import { ForecastPanel } from "./forecast-panel";
 import { ForecastCheck } from "./forecast-check";
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
@@ -23,17 +22,14 @@ export default async function MonthlyReview({ searchParams }: { searchParams: Pr
   if (practitioner.role !== "owner" || !practitioner.active || practitioner.studio_id !== studio.id) return <p>Only the studio owner can see the monthly review.</p>;
   const params = await searchParams;
   const now = new Date();
-  const result = await loadMonthlyReview(identity, params.month, now);
+  const result = await loadMonthlyReview(identity, params.month, now, params.forecast === "1");
   if (!result) return <div className="space-y-3">
     <h1 className="text-2xl font-semibold">Monthly review</h1>
     <p role="alert">Hone needs a closed month and a complete appointment history. Check for missing clients or duplicate records and try again.</p>
     {sourceLink}
   </div>;
 
-  const { month, lastMonth, quality, report, currency } = result;
-  const projection = currency && report && params.forecast === "1"
-    ? await loadServiceForecast(practitioner, studio, now, currency)
-    : null;
+  const { month, lastMonth, quality, report, currency, projection } = result;
   const issues = [
     ["Additional completed appointments for the same client and start time", quality.overlaps],
     ["Past appointments awaiting an outcome", quality.unresolved],

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 385,
-    "last": "0710_notification_text_is_fixed.sql",
-    "sha256": "5053782c147d5983bca4ddd3139ba0e00451c812e9e6bda247b2f57a1c506a97"
+    "count": 386,
+    "last": "0729_correct_practice_income.sql",
+    "sha256": "1d389c906176c601d20140e89e4a1a6e6e2e681ee37482a526c83958ae85234f"
   },
   "public": {
     "tables": [
@@ -395,6 +395,7 @@
       "consume_portal_signup_link",
       "copy_session_setup",
       "correct_finalized_session",
+      "correct_practice_income",
       "count_competing_waitlist_invitations",
       "count_waitlist_competing_invitations_internal",
       "count_waitlist_times_feedback",

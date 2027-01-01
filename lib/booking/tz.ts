@@ -109,12 +109,16 @@ export function utcInstantFromLocal(
 ): Date {
   const naive = new Date(`${localDate}T${localTime}:00.000Z`);
   const firstOffsetMin = tzOffsetMinutes(naive, tz);
-  let corrected = naive.getTime() - firstOffsetMin * 60_000;
+  const corrected = naive.getTime() - firstOffsetMin * 60_000;
   const secondOffsetMin = tzOffsetMinutes(new Date(corrected), tz);
-  if (secondOffsetMin !== firstOffsetMin) {
-    corrected = naive.getTime() - secondOffsetMin * 60_000;
-  }
-  return new Date(corrected);
+  if (secondOffsetMin === firstOffsetMin) return new Date(corrected);
+
+  const second = new Date(naive.getTime() - secondOffsetMin * 60_000);
+  if (tzOffsetMinutes(second, tz) === secondOffsetMin) return second;
+
+  const first = new Date(corrected);
+  const [beforeGap, afterGap] = first < second ? [first, second] : [second, first];
+  return localDateString(beforeGap, tz) === localDate ? beforeGap : afterGap;
 }
 
 export function localDateString(d: Date, tz: string): string {
@@ -186,9 +190,11 @@ export function isAllDayInterval(
 ): boolean {
   const start = new Date(startsAtIso);
   const end = new Date(endsAtIso);
-  if (localTimeString(start, tz) !== "00:00") return false;
-  if (localTimeString(end, tz) !== "00:00") return false;
-  return addDays(localDateString(start, tz), 1) === localDateString(end, tz);
+  const startDay = localDateString(start, tz);
+  const endDay = localDateString(end, tz);
+  return addDays(startDay, 1) === endDay
+    && localDateString(new Date(start.getTime() - 1), tz) !== startDay
+    && localDateString(new Date(end.getTime() - 1), tz) !== endDay;
 }
 
 export function formatClockLabel(hhmm: string, format: TimeFormat): string {

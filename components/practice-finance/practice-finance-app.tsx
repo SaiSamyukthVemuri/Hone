@@ -212,7 +212,10 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
             {SECTIONS.map((s) => <button key={s.key} type="button" aria-pressed={section === s.key} onClick={() => setSection(s.key)} className={cx("rounded-full border px-3 py-1.5 text-sm", FOCUS_RING, section === s.key ? "border-accent bg-accent text-on-accent" : "border-line-strong")}>{s.label}</button>)}
           </div>
           {section === "list" ? expenseList : null}
-          {section === "income" ? <IncomePanel api={api} categories={categories} onCategories={setCategories} income={income} currency={currency} taxLabel={taxLabel} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} onChange={({ upsert, voided }) => setIncome((prev) => (upsert ? [...prev.filter((x) => x.id !== upsert.id), upsert] : prev.map((x) => (x.id === voided ? { ...x, voidedAt: new Date().toISOString() } : x))))} /> : null}
+          {section === "income" ? <IncomePanel api={api} categories={categories} onCategories={setCategories} income={income} currency={currency} taxLabel={taxLabel} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} onChange={({ upsert, voided }) => setIncome((prev) => [
+            ...prev.filter((x) => x.id !== upsert?.id).map((x) => x.id === voided ? { ...x, voidedAt: new Date().toISOString() } : x),
+            ...(upsert ? [upsert] : []),
+          ])} /> : null}
           {section === "categories" ? <CategoriesPanel api={api} categories={categories} onSaved={setCategories} /> : null}
           {section === "import" ? (
             <ImportPanel api={api} taxPolicy={taxPolicy} categories={categories} currency={currency} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} expenses={expenses} income={income} batches={batches}
