@@ -55,9 +55,25 @@ beforeEach(() => {
   logged = [];
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 const leaks = (s: string) => HOSTILE_VALUES.filter((v) => s.includes(v));
-describe("a failed block insert never carries the database's text", () => {
+describe.each(["0", "1"])("failed block privacy with HONE_PERF_TIMING=%s", (timing) => {
+  beforeEach(() => { vi.stubEnv("HONE_PERF_TIMING", timing); });
+  function failureLog(overlap: boolean) {
+    const events = logged.map(line => JSON.parse(line));
+    const timings = events.filter(e => e.event === "perf_route_timing");
+    const failures = events.filter(e => e.event === "calendar_timed_block_insert_failed");
+    expect(timings).toHaveLength(timing === "1" ? 1 : 0);
+    expect(failures).toHaveLength(overlap ? 0 : 1);
+    expect(logged).toHaveLength(timings.length + failures.length);
+    if (timing === "1") {
+      expect(timings[0].spans).toEqual([
+        expect.objectContaining({ span: "calendar.block-confirmation", outcome: "unconfirmed" }),
+      ]);
+      expect(logged.join("\n")).not.toContain("synthetic lunch");
+    }
+    return failures[0];
+  }
   for (const [code, sentence] of Object.entries(EXPECT)) {
     it(`${code}: the fixed sentence, none of the hostile text, a code-only log`, async () => {
       state.insertError = { code, message: hostileText, details: hostileText, hint: hostileText };
@@ -65,9 +81,9 @@ describe("a failed block insert never carries the database's text", () => {
       expect(r).toEqual({ ok: false, error: sentence });
       expect(leaks(JSON.stringify(r))).toEqual([]);
       expect(leaks(logged.join("\n"))).toEqual([]);
+      const line = failureLog(code === "23P01");
       if (code !== "23P01") {
-        expect(logged).toHaveLength(1);
-        expect(JSON.parse(logged[0])).toMatchObject({ event: "calendar_timed_block_insert_failed", code });
+        expect(line).toMatchObject({ event: "calendar_timed_block_insert_failed", code });
       }
     });
   }
@@ -78,7 +94,8 @@ describe("a failed block insert never carries the database's text", () => {
       expect(r).toEqual({ ok: false, error: GENERIC });
       expect(leaks(JSON.stringify(r))).toEqual([]);
       expect(leaks(logged.join("\n"))).toEqual([]);
-      const line = JSON.parse(logged[0]);
+      const line = failureLog(false);
+      expect(line.event).toBe("calendar_timed_block_insert_failed");
       expect(["XX000", "P0001", "PGRST116", "unknown"]).toContain(line.code);
       expect(line.code).not.toContain(HOSTILE.constraint);
     });

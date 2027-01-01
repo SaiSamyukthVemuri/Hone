@@ -1,5 +1,7 @@
 "use server";
 
+import { timed } from "@/lib/observability/perf-timing";
+
 import { cookies } from "next/headers";
 import { attentionCookieName, choiceCookie, overviewCookieName, parseTodayView, todayViewCookieName } from "@/lib/dashboard/dashboard-choices";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
@@ -10,13 +12,13 @@ async function remember(cookieName: (practitionerId: string) => string, value: s
 }
 
 export async function chooseTodayViewAction(view: unknown): Promise<void> {
-  await remember(todayViewCookieName, parseTodayView(view));
+  await timed("dashboard.today-preference", () => remember(todayViewCookieName, parseTodayView(view)));
 }
 
 export async function chooseOverviewAction(open: unknown): Promise<void> {
-  await remember(overviewCookieName, open === true ? "open" : "closed");
+  await timed("dashboard.overview-preference", () => remember(overviewCookieName, open === true ? "open" : "closed"));
 }
 
 export async function chooseAttentionAction(collapsed: unknown): Promise<void> {
-  await remember(attentionCookieName, collapsed === true ? "collapsed" : "open");
+  await timed("dashboard.attention-preference", () => remember(attentionCookieName, collapsed === true ? "collapsed" : "open"));
 }

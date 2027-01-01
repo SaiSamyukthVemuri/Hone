@@ -391,8 +391,8 @@ describe("calendar page wiring (source pins)", () => {
   });
 
   it("both the appointment and blocked-time ranges use the same bounds", () => {
+    expect(CAL_PAGE).toContain("loadCalendarAppointments(studio.id, startUtc, endUtc)");
     for (const fn of [
-      "getAppointmentsForRange",
       "getTimedBlocksForRange",
       "getRecurringBreakOccurrencesForRange",
     ]) {

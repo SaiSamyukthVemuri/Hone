@@ -188,7 +188,7 @@ export type AppointmentWithPractitionerColor = RangeAppointment & {
   } | null;
 };
 
-type AppointmentRangeOptions = { endsAfterIso?: string };
+type AppointmentRangeOptions = { endsAfterIso: string } | { startsInOrCrosses: Date };
 
 export async function getAppointmentsForRange(
   studioId: string,
@@ -207,7 +207,11 @@ export async function getAppointmentsForRange(
       .eq("studio_id", studioId)
       .gte("starts_at", startIso)
       .lt("starts_at", endIso);
-    if (options?.endsAfterIso !== undefined) query = query.gt("ends_at", options.endsAfterIso);
+    if (options && "endsAfterIso" in options) query = query.gt("ends_at", options.endsAfterIso);
+    if (options && "startsInOrCrosses" in options) {
+      const boundary = options.startsInOrCrosses.toISOString();
+      query = query.or(`starts_at.gte.${boundary},ends_at.gt.${boundary}`);
+    }
     if (afterId !== null) query = query.gt("id", afterId);
     return query.order("id").range(0, 999);
   };

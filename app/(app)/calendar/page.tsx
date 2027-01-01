@@ -7,7 +7,6 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import type { ServiceMenuItem } from "@/lib/booking/format";
 import {
   getActiveServices,
-  getAppointmentsForRange,
   getAvailabilityDefaults,
   getBlockouts,
   getOverridesForRange,
@@ -78,7 +77,7 @@ import { CalendarOpeningBooking } from "./CalendarOpeningPreview";
 import { CalendarBlockTime } from "./CalendarBlockTime";
 import { CalendarSidebar } from "./CalendarSidebar";
 import { buildTimeInsights, insightPeriod } from "@/lib/calendar/time-insights";
-import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
+import { loadCalendarAppointments } from "./load-calendar-appointments";
 import { practitionerInitials } from "@/lib/calendar/practitioner-identity";
 import { buildSidebarModel } from "@/lib/calendar/sidebar-model";
 import {
@@ -213,15 +212,14 @@ export default async function CalendarPage({
   const reads = initialReads ?? startGridReads(studio.id);
 
   const [
-    appointments,
+    { appointments, boundaryCrossers },
     [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
     availabilityOverrides,
-    boundaryCrossers,
     rebookSource,
   ] = await Promise.all([
-    getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
+    loadCalendarAppointments(studio.id, startUtc, endUtc),
     reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
@@ -230,7 +228,6 @@ export default async function CalendarPage({
       endUtc.toISOString(),
     ),
     getOverridesForRange(studio.id, weekStart, weekEnd),
-    getBoundaryCrossingAppointments(studio.id, startUtc),
     getCalendarRebookSource(studio.id, params.rebook),
   ]);
   reads.domain.end();
@@ -565,7 +562,7 @@ async function renderMonthView(opts: {
 
   const domain = startPerfSpan("calendar.domain");
   const [
-    appointments,
+    { appointments, boundaryCrossers },
     availabilityDefaults,
     availabilityOverrides,
     blockouts,
@@ -573,14 +570,9 @@ async function renderMonthView(opts: {
     recurringOccurrences,
     activePractitioners,
     services,
-    boundaryCrossers,
     rebookSource,
   ] = await Promise.all([
-    getAppointmentsForRange(
-      studio.id,
-      startUtc.toISOString(),
-      endUtc.toISOString(),
-    ),
+    loadCalendarAppointments(studio.id, startUtc, endUtc),
     getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, monthAnchor, monthEnd),
     getBlockouts(studio.id),
@@ -592,7 +584,6 @@ async function renderMonthView(opts: {
     ),
     getPractitionersForStudio(studio.id),
     getActiveServices(studio.id),
-    getBoundaryCrossingAppointments(studio.id, startUtc),
     getCalendarRebookSource(studio.id, opts.rebookId),
   ]);
   domain.end();
@@ -750,15 +741,14 @@ async function renderTeamDayView(opts: {
       )
     : null;
   const [
-    appointments,
+    { appointments, boundaryCrossers },
     [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
     availabilityOverrides,
-    boundaryCrossers,
     rebookSource,
   ] = await Promise.all([
-    getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
+    loadCalendarAppointments(studio.id, startUtc, endUtc),
     reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
@@ -767,7 +757,6 @@ async function renderTeamDayView(opts: {
       endUtc.toISOString(),
     ),
     getOverridesForRange(studio.id, date, date),
-    getBoundaryCrossingAppointments(studio.id, startUtc),
     rebookLookup,
   ]);
   reads.domain.end();

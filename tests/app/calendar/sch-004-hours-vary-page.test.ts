@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
   defaults: [] as Array<Record<string, unknown>>,
   overrides: [] as Array<Record<string, unknown>>,
   active: [] as Array<{ id: string }>,
-  ranges: [] as Array<[string, string]>,
+  ranges: [] as Array<[string, string, string]>,
 }));
 vi.mock("@/lib/appointments/review-link", () => ({ shouldShowReviewLink: async () => false }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -22,8 +22,8 @@ vi.mock("@/lib/supabase/queries", () => ({
 }));
 vi.mock("@/lib/booking/queries", () => ({
   getActiveServices: async () => [],
-  getAppointmentsForRange: async (_studio: string, start: string, end: string) => {
-    state.ranges.push([start, end]);
+  getAppointmentsForRange: async (_studio: string, start: string, end: string, opts: { startsInOrCrosses: Date }) => {
+    state.ranges.push([start, opts.startsInOrCrosses.toISOString(), end]);
     return [];
   },
   getAvailabilityDefaults: async () => state.defaults,
@@ -112,8 +112,7 @@ describe("SCH-004 week view banner", () => {
   });
   it("loads the week by studio-local midnights across the November DST change", async () => {
     await render({ week: "2026-11-01" });
-    expect(state.ranges).toContainEqual(["2026-11-01T04:00:00.000Z", "2026-11-08T05:00:00.000Z"]);
-    expect(state.ranges).toContainEqual(["2026-10-31T04:00:00.000Z", "2026-11-01T04:00:00.000Z"]);
+    expect(state.ranges).toEqual([["2026-10-31T04:00:00.000Z", "2026-11-01T04:00:00.000Z", "2026-11-08T05:00:00.000Z"]]);
   });
 });
 describe("SCH-004 month view banner", () => {
@@ -140,6 +139,6 @@ describe("SCH-004 month view banner", () => {
     state.studio.timezone = "Pacific/Kiritimati";
     state.defaults.push(day(0, null, null, "P"));
     expect(await render({ view: "month", month: "2026-07-01" })).toContain(BANNER);
-    expect(state.ranges).toContainEqual(["2026-06-30T10:00:00.000Z", "2026-07-31T10:00:00.000Z"]);
+    expect(state.ranges).toEqual([["2026-06-29T10:00:00.000Z", "2026-06-30T10:00:00.000Z", "2026-07-31T10:00:00.000Z"]]);
   });
 });

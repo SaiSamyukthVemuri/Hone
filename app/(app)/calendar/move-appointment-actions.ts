@@ -1,5 +1,7 @@
 "use server";
 
+import { timed } from "@/lib/observability/perf-timing";
+
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -314,31 +316,34 @@ export async function moveAppointmentAction(input: {
     }
   }
 
-  const { data: rows, error } = await admin.rpc("move_or_reassign_appointment", {
-    p_appointment_id: appointmentId,
-    p_studio_id: studio.id,
-    p_actor_practitioner_id: practitioner.id,
-    p_target_practitioner_id: target,
-    p_expected_starts_at: expectedStartsAt,
-    p_expected_ends_at: expectedEndsAt,
-    p_new_starts_at: newStart.toISOString(),
-    p_allow_outside_availability: mode === "custom_time",
+  const { row, failureCode } = await timed("calendar.move-confirmation", async () => {
+    const { data: rows, error } = await admin.rpc("move_or_reassign_appointment", {
+      p_appointment_id: appointmentId,
+      p_studio_id: studio.id,
+      p_actor_practitioner_id: practitioner.id,
+      p_target_practitioner_id: target,
+      p_expected_starts_at: expectedStartsAt,
+      p_expected_ends_at: expectedEndsAt,
+      p_new_starts_at: newStart.toISOString(),
+      p_allow_outside_availability: mode === "custom_time",
+    });
+    const row = (Array.isArray(rows) ? rows[0] : rows) as
+      | { result: string; new_starts_at: string; new_ends_at: string }
+      | undefined;
+    return { ok: !error && row?.result === "moved", row, failureCode: error ? dbErrorCode(error) : null };
   });
 
-  if (error) {
-    if ((error as { code?: string }).code === "23P01") {
+  if (failureCode) {
+    if (failureCode === "23P01") {
       return { ok: false, code: "conflict", error: "This time overlaps another appointment or a block. Choose a different time." };
     }
-    if ((error as { code?: string }).code === "HB001") {
+    if (failureCode === "HB001") {
       return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
     }
-    console.error(JSON.stringify({ event: "move_appointment_rpc_error", code: dbErrorCode(error) }));
+    console.error(JSON.stringify({ event: "move_appointment_rpc_error", code: failureCode }));
     return { ok: false, error: "We couldn't move the appointment. Please try again." };
   }
 
-  const row = (Array.isArray(rows) ? rows[0] : rows) as
-    | { result: string; new_starts_at: string; new_ends_at: string }
-    | undefined;
   switch (row?.result) {
     case "moved":
       break;

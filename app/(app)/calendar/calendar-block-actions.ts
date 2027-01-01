@@ -1,5 +1,7 @@
 "use server";
 
+import { timed } from "@/lib/observability/perf-timing";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -90,24 +92,27 @@ export async function createCalendarTimedBlockAction(
     created_by: practitioner.id,
   };
   if (practitionerId) row.practitioner_id = practitionerId;
-  const { error } = await supabase.from("studio_timed_blocks").insert(row);
-  if (error) {
-    if (error.code === "23P01") {
+  const { failureCode } = await timed("calendar.block-confirmation", async () => {
+    const { error } = await supabase.from("studio_timed_blocks").insert(row);
+    return { ok: error === null, failureCode: error ? dbErrorCode(error) : null };
+  });
+  if (failureCode) {
+    if (failureCode === "23P01") {
       return {
         ok: false,
         error: "That time overlaps an existing block or appointment.",
       };
     }
-    const scoped = scopedBlockErrorMessage(error.code, practitioner.role === "owner", practitionerId !== null);
+    const scoped = scopedBlockErrorMessage(failureCode, practitioner.role === "owner", practitionerId !== null);
     if (scoped) return { ok: false, error: scoped };
     console.error(
       JSON.stringify({
         event: "calendar_timed_block_insert_failed",
-        code: dbErrorCode(error),
+        code: failureCode,
         timestamp: new Date().toISOString(),
       }),
     );
-    return { ok: false, error: classifiedBlockError(error.code) };
+    return { ok: false, error: classifiedBlockError(failureCode) };
   }
 
   revalidatePath("/calendar");

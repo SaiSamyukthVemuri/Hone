@@ -14,6 +14,9 @@ export const PERF_SPAN_IDS = [
   "client-profile.domain",
   "calendar.identity",
   "calendar.domain",
+  "calendar.block-confirmation",
+  "calendar.notes-confirmation",
+  "calendar.move-confirmation",
   "records.identity",
   "records.domain",
   "analytics.identity",
@@ -28,6 +31,11 @@ export const PERF_SPAN_IDS = [
   "waitlist.identity",
   "waitlist.domain",
   "dashboard.identity",
+  "dashboard.today-preference",
+  "dashboard.overview-preference",
+  "dashboard.attention-preference",
+  "dashboard.dismiss-confirmation",
+  "dashboard.restore-confirmation",
   "dashboard.roster",
   "dashboard.boundary",
   "dashboard.bulk",
@@ -53,6 +61,7 @@ export const PERF_SPAN_IDS = [
   "session-start.identity",
   "session-start.lineage",
   "session-start.rpc",
+  "session-start.confirmation",
   "session-start.appointment-complete",
   "session-start.postcare",
   "session-start.revalidate",
@@ -101,7 +110,7 @@ export type PerfSurface =
   | "session-start"
   | "session-chart";
 
-type PerfOutcome = "ok" | "threw";
+type PerfOutcome = "ok" | "threw" | "unconfirmed";
 
 type PerfSpanRecord = {
   span: PerfSpanId;
@@ -341,7 +350,15 @@ export async function timed<T>(
   const startedAt = performance.now();
   try {
     const result = await runWithSentrySpan(span, fn);
-    record(span, startedAt, performance.now() - startedAt, "ok");
+    let outcome: PerfOutcome = "ok";
+    if (span.endsWith("confirmation")) {
+      try {
+        if ((result as { ok?: unknown } | null)?.ok !== true) outcome = "unconfirmed";
+      } catch {
+        outcome = "unconfirmed";
+      }
+    }
+    record(span, startedAt, performance.now() - startedAt, outcome);
     return result;
   } catch (err) {
     record(span, startedAt, performance.now() - startedAt, "threw");

@@ -79,62 +79,66 @@ export async function startSessionAction(formData: FormData): Promise<void> {
     if (linkedChart) redirect(`/clients/${encodeURIComponent(clientId)}/sessions/${encodeURIComponent(linkedChart)}`);
   }
 
-  const rpcSpan = startPerfSpan("session-start.rpc");
-  let { data: startRows, error: startErr } = await supabase.rpc("start_session", {
-    p_client_id: clientId,
-    p_modality: modality as Modality,
-    p_appointment_id: appointmentId,
-    p_coalesce_minutes: COALESCE_MINUTES,
-    p_studio_id: studio.id,
-  });
-
-  if (startErr?.code === "PGRST202") {
-    console.error(
-      JSON.stringify({
-        event: "start_session_studio_aware_signature_missing",
-        errorClass: "PGRST202",
-        modality,
-        hadAppointmentContext: appointmentId !== null,
-        at: new Date().toISOString(),
-      }),
-    );
-    ({ data: startRows, error: startErr } = await supabase.rpc("start_session", {
+  const { sessionId, reusedExisting } = await timed("session-start.confirmation", async () => {
+    const rpcSpan = startPerfSpan("session-start.rpc");
+    let { data: startRows, error: startErr } = await supabase.rpc("start_session", {
       p_client_id: clientId,
       p_modality: modality as Modality,
       p_appointment_id: appointmentId,
       p_coalesce_minutes: COALESCE_MINUTES,
-    }));
-  }
-  rpcSpan.end();
+      p_studio_id: studio.id,
+    });
 
-  if (startErr) {
-    if (isBillingLockError(startErr)) redirect(sessionStartBillingPausedHref(clientId, appointmentId));
-    if (appointmentId && mapSessionCommandError(startErr) === ASSIGNED_ELSEWHERE_RAISED) {
-      redirect(sessionStartRefusalHref(clientId, appointmentId, "assigned_elsewhere"));
+    if (startErr?.code === "PGRST202") {
+      console.error(
+        JSON.stringify({
+          event: "start_session_studio_aware_signature_missing",
+          errorClass: "PGRST202",
+          modality,
+          hadAppointmentContext: appointmentId !== null,
+          at: new Date().toISOString(),
+        }),
+      );
+      ({ data: startRows, error: startErr } = await supabase.rpc("start_session", {
+        p_client_id: clientId,
+        p_modality: modality as Modality,
+        p_appointment_id: appointmentId,
+        p_coalesce_minutes: COALESCE_MINUTES,
+      }));
     }
-    throw new Error(`Failed to start session: ${mapSessionCommandError(startErr)}`);
-  }
-  const started = Array.isArray(startRows)
-    ? (startRows[0] as { session_id?: string; reused?: boolean } | undefined)
-    : (startRows as { session_id?: string; reused?: boolean } | null);
-  if (!started?.session_id) {
-    throw new Error(`Failed to start session: ${GENERIC_SESSION_COMMAND_ERROR}`);
-  }
-  const sessionId: string = started.session_id;
-  const reusedExisting = started.reused === true;
+    rpcSpan.end();
 
-  if (appointmentId) {
-    const { data: linkedSession, error: linkError } = await supabase
-      .from("sessions")
-      .select("appointment_id")
-      .eq("id", sessionId)
-      .eq("studio_id", studio.id)
-      .eq("client_id", clientId)
-      .maybeSingle();
-    if (linkError || !linkedSession || linkedSession.appointment_id !== appointmentId) {
-      throw new Error("The chart could not be linked to this appointment. Refresh the appointment and try again.");
+    if (startErr) {
+      if (isBillingLockError(startErr)) redirect(sessionStartBillingPausedHref(clientId, appointmentId));
+      if (appointmentId && mapSessionCommandError(startErr) === ASSIGNED_ELSEWHERE_RAISED) {
+        redirect(sessionStartRefusalHref(clientId, appointmentId, "assigned_elsewhere"));
+      }
+      throw new Error(`Failed to start session: ${mapSessionCommandError(startErr)}`);
     }
-  }
+    const started = Array.isArray(startRows)
+      ? (startRows[0] as { session_id?: string; reused?: boolean } | undefined)
+      : (startRows as { session_id?: string; reused?: boolean } | null);
+    if (!started?.session_id) {
+      throw new Error(`Failed to start session: ${GENERIC_SESSION_COMMAND_ERROR}`);
+    }
+    const sessionId: string = started.session_id;
+    const reusedExisting = started.reused === true;
+
+    if (appointmentId) {
+      const { data: linkedSession, error: linkError } = await supabase
+        .from("sessions")
+        .select("appointment_id")
+        .eq("id", sessionId)
+        .eq("studio_id", studio.id)
+        .eq("client_id", clientId)
+        .maybeSingle();
+      if (linkError || !linkedSession || linkedSession.appointment_id !== appointmentId) {
+        throw new Error("The chart could not be linked to this appointment. Refresh the appointment and try again.");
+      }
+    }
+
+    return { ok: true, sessionId, reusedExisting };
+  });
 
   if (appointmentId) {
     revalidatePath(`/calendar/${appointmentId}`);

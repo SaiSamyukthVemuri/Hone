@@ -80,14 +80,17 @@ describe("mini calendar: today vs selected, Today action", () => {
 describe("time insights in the sidebar", () => {
   it("all three views compute it from the loaded appointments plus boundary crossers, and pass it on", () => {
     expect([...PAGE.matchAll(/insights=\{insights\}/g)].length).toBe(3);
-    expect([...PAGE.matchAll(/getBoundaryCrossingAppointments\(studio\.id, startUtc\)/g)].length).toBe(3);
+    expect([...PAGE.matchAll(/loadCalendarAppointments\(studio\.id, startUtc, endUtc\)/g)]).toHaveLength(3);
+    expect([...PAGE.matchAll(/appointments: \[\.\.\.appointments, \.\.\.boundaryCrossers\]/g)]).toHaveLength(3);
     expect(PAGE).toContain("periodLabel: monthYearLabel(monthAnchor)");
     expect(PAGE).toContain("periodLabel: weekRangeLabel(weekStart, weekEnd)");
   });
   it("the boundary read uses the view's own query function, so it cannot widen access", () => {
-    const src = readFileSync("lib/calendar/boundary-appointments.ts", "utf8");
-    expect(src).toContain("getAppointmentsForRange(");
-    expect(src).not.toMatch(/\.from\(|createClient|service_role/);
+    for (const path of ["lib/calendar/boundary-appointments.ts", "app/(app)/calendar/load-calendar-appointments.ts"]) {
+      const src = readFileSync(path, "utf8");
+      expect(src).toContain("getAppointmentsForRange(");
+      expect(src).not.toMatch(/\.from\(|createClient|service_role/);
+    }
   });
 });
 
