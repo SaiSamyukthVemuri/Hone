@@ -49,6 +49,7 @@ export function buildAppointmentMovedEmail(p: {
   bookingReference: string;
   durationMinutes?: number | null;
   otherChanges?: boolean;
+  lengthChanged?: boolean;
 }): { subject: string; html: string; text: string } {
   const { kind, studioName, serviceName, practitionerName, manageUrl, rescheduleUrl } = p;
   const dateStr = localLongDate(p.startsAt, p.timezone);
@@ -57,13 +58,15 @@ export function buildAppointmentMovedEmail(p: {
   let headline: string;
   let bodyHtml: string;
   let bodyText: string;
+  const length = p.durationMinutes ? ` It lasts ${p.durationMinutes} minutes.` : "";
   if (kind === "reassigned") {
     const who = practitionerName ? `<strong>${esc(practitionerName)}</strong>` : "a different practitioner";
     const whoText = practitionerName ? practitionerName : "a different practitioner";
     subject = `Your appointment with ${studioName} has been updated`;
     headline = "Your appointment has a new practitioner.";
-    bodyHtml = `Your <strong>${esc(serviceName)}</strong> appointment at <strong>${esc(studioName)}</strong> on <strong>${esc(dateStr)} at ${esc(timeStr)}</strong> will now be with ${who}. The time is unchanged.`;
-    bodyText = `Your ${serviceName} appointment at ${studioName} on ${dateStr} at ${timeStr} will now be with ${whoText}. The time is unchanged.`;
+    const unchanged = p.lengthChanged ? length : " The time is unchanged.";
+    bodyHtml = `Your <strong>${esc(serviceName)}</strong> appointment at <strong>${esc(studioName)}</strong> on <strong>${esc(dateStr)} at ${esc(timeStr)}</strong> will now be with ${who}.${unchanged}`;
+    bodyText = `Your ${serviceName} appointment at ${studioName} on ${dateStr} at ${timeStr} will now be with ${whoText}.${unchanged}`;
   } else if (kind === "moved_and_reassigned") {
     const who = practitionerName ? ` with <strong>${esc(practitionerName)}</strong>` : "";
     const whoText = practitionerName ? ` with ${practitionerName}` : "";
@@ -74,7 +77,6 @@ export function buildAppointmentMovedEmail(p: {
   } else if (kind === "updated") {
     const who = practitionerName ? ` with <strong>${esc(practitionerName)}</strong>` : "";
     const whoText = practitionerName ? ` with ${practitionerName}` : "";
-    const length = p.durationMinutes ? ` It lasts ${p.durationMinutes} minutes.` : "";
     subject = `Your appointment with ${studioName} has been updated`;
     headline = "Your appointment has been updated.";
     bodyHtml = `Your appointment at <strong>${esc(studioName)}</strong> is now <strong>${esc(serviceName)}</strong> on <strong>${esc(dateStr)} at ${esc(timeStr)}</strong>${who}.${esc(length)}`;
@@ -138,6 +140,7 @@ export async function notifyAppointmentMoved(
     appOrigin: string;
     resultKind?: MoveNotificationKind;
     otherChanges?: boolean;
+    lengthChanged?: boolean;
   },
 ): Promise<MoveNotificationStatus> {
   try {
@@ -195,6 +198,7 @@ export async function notifyAppointmentMoved(
       bookingReference: emailBookingReference(row.id),
       durationMinutes: row.duration_minutes,
       otherChanges: input.otherChanges === true,
+      lengthChanged: input.lengthChanged === true,
     });
 
     const res = await sendEmailSafely({

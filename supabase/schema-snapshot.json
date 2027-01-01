@@ -3,7 +3,7 @@
   "migrations": {
     "count": 386,
     "last": "0745_edit_appointment.sql",
-    "sha256": "4f3c43a11ef57341cd28640c01fe14b6038a93711ce0e1c03ed5ca0ce432de12"
+    "sha256": "1f1799ba0e70f20e639acf511d55495ec1e2fdf78d06e09d1a210db684fb802e"
   },
   "public": {
     "tables": [
@@ -506,6 +506,7 @@
       "get_visit_payment_position",
       "get_visit_payment_positions",
       "guard_appointment_audit_append_only",
+      "guard_appointment_edit_notice_activation",
       "guard_availability_practitioner_scope",
       "guard_capacity_flag_activation",
       "guard_clearable_clinical_lineage",

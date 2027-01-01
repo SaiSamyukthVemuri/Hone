@@ -15,15 +15,19 @@
 --     reassign, cannot set a duration other than the service default and cannot book outside availability. The owner can.
 --     A duration other than the service default is 15 to 360 minutes in steps of 15.
 --   * Protection: only a confirmed appointment that has not started. A service or duration change is also refused when the
---     visit has a chart, a bill, a payment, a settlement, a manual fee or postcare (appointment_has_blocking_dependents and
---     appointment_has_blocking_settlement), because the quoted price is read from the current service.
+--     visit has a chart, a bill, a payment, a paid or waived settlement, a fee or postcare, because the quoted price is read from
+--     the current service. appointment_has_blocking_dependents and appointment_has_blocking_settlement answer most of it. Neither
+--     sees a cancellation or no-show fee in payment_charge_attempts, so that table is read here, and as in the public reschedule
+--     (0171) an attempt counts unless it was cancelled or failed.
 --   * Scheduling: capacity eligibility and working hours through validate_appointment_availability, excluding this row. The
 --     0029 exclusion (23P01) and the buffer trigger (HB001) still decide overlap; another appointment is never moved.
 --   * Reminders: a new start time leaves the reminder columns as they are, exactly as move_appointment_core does.
---   * Calendar: a service change at the same time bumps sync_version so the synced event is rewritten.
+--   * Calendar: a service change at the same time bumps sync_version, so the synced event is sent again. It holds only a fixed title
+--     and the times, so nothing in it changes.
 --   * Audit: one appointment_audit row, action 'edited', with the previous and new values. Notes are recorded as lengths.
 --   * studios.appointment_edit_notice_enabled (default false): whether a service or duration change emails the client. It is
---     off for every studio until the owner of Hone turns it on. Time and practitioner changes keep the existing move email.
+--     off for every studio until the owner of Hone turns it on: as for onboarding_v2_enabled (0140), a trigger refuses a change by
+--     a signed-in user, the studio owner included. Time and practitioner changes keep the existing move email.
 --
 -- The old application never calls edit_appointment, so the function is inert until the new one ships.
 -- ROLLBACK: supabase/rollbacks/0745_edit_appointment.down.sql.
@@ -35,6 +39,29 @@ alter table public.studios
   add column if not exists appointment_edit_notice_enabled boolean not null default false;
 comment on column public.studios.appointment_edit_notice_enabled is
   '0745 HON-302: email the client when staff change an appointment''s service or duration. Off by default.';
+
+create or replace function public.guard_appointment_edit_notice_activation()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if new.appointment_edit_notice_enabled is distinct from old.appointment_edit_notice_enabled
+     and current_user in ('anon', 'authenticated') then
+    raise exception
+      'appointment_edit_notice_enabled is operator-controlled; role % may not change it',
+      current_user
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_appointment_edit_notice_activation() from public, anon, authenticated, service_role;
+
+create or replace trigger studios_guard_edit_notice_flag_trg
+  before update of appointment_edit_notice_enabled on public.studios
+  for each row
+  execute function public.guard_appointment_edit_notice_activation();
 
 create or replace function public.edit_appointment(
   p_appointment_id             uuid,
@@ -216,6 +243,15 @@ begin
     v_block := public.appointment_has_blocking_dependents(v_appt.id, p_studio_id);
     if v_block is null and public.appointment_has_blocking_settlement(p_studio_id, v_appt.id) then
       v_block := 'settled';
+    end if;
+    if v_block is null then
+      select case when c.charge_reason = 'session_payment' then 'payment_state' else 'manual_fee' end into v_block
+        from public.payment_charge_attempts c
+        left join public.sessions s on s.id = c.session_id and s.studio_id = c.studio_id
+       where c.studio_id = p_studio_id
+         and coalesce(c.appointment_id, s.appointment_id) = v_appt.id
+         and c.status not in ('cancelled', 'failed')
+       limit 1;
     end if;
     if v_block is not null then
       return query select ('protected_' || v_block)::text, v_appt.id, v_appt.starts_at, v_appt.ends_at,

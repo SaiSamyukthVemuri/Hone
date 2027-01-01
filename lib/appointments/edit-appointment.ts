@@ -103,6 +103,7 @@ export function editSameDayCheckNeeded(previousStartsAt: string, nextStartsAt: s
 
 export type EditRefusalCode =
   | "stale"
+  | "unconfirmed"
   | "conflict"
   | "outside_availability"
   | "buffer_gap"
@@ -116,11 +117,16 @@ const PROTECTED: Record<string, string> = {
   linked_session: "This visit has been charted, so its service and length can't change. You can still change the time or notes.",
   payment_state: "This visit has a payment or bill, so its service and length can't change. You can still change the time or notes.",
   settled: "This visit has been settled, so its service and length can't change. You can still change the time or notes.",
-  manual_fee: "A fee was charged for this visit, so its service and length can't change. You can still change the time or notes.",
+  manual_fee: "This visit has a cancellation or no-show fee, so its service and length can't change. You can still change the time or notes.",
   postcare_sent: "Aftercare was sent for this visit, so its service and length can't change.",
   postcare_in_flight: "Aftercare is being sent for this visit, so its service and length can't change right now.",
   rescheduled: "This appointment was rescheduled to a new booking, so it can't be edited.",
 };
+
+export const EDIT_UNCONFIRMED = {
+  code: "unconfirmed",
+  error: "We couldn't confirm that these changes were saved. Load the latest details to check, then try again if they are missing.",
+} as const;
 
 export function editRefusal(result: string): { code: EditRefusalCode; error: string } {
   if (result.startsWith("protected_")) {
@@ -129,12 +135,13 @@ export function editRefusal(result: string): { code: EditRefusalCode; error: str
   }
   switch (result) {
     case "stale_appointment":
-      return { code: "stale", error: "Someone else changed this appointment. Close this form and open it again to see the latest details." };
+      return { code: "stale", error: "This appointment has changed since this form was opened. Load the latest details and try again." };
     case "buffer_gap":
       return { code: "buffer_gap", error: "This change leaves less than the studio's usual gap before or after another appointment." };
     case "not_offered":
       return { code: "not_offered", error: "That start time isn't one of the open times for this length. Choose an open time." };
     case "buffer_conflict":
+      return { code: "conflict", error: "This change leaves less than the studio's usual gap before or after another appointment. Choose another start time or a shorter length." };
     case "conflict":
       return { code: "conflict", error: "This change overlaps another appointment or blocked time. Choose another start time or a shorter length." };
     case "outside_availability":

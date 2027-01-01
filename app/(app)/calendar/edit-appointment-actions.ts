@@ -14,6 +14,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClient } from "@/lib/clients/archive-guard";
 import {
   EDIT_NOTES_MAX,
+  EDIT_UNCONFIRMED,
   editNotificationPlan,
   editRefusal,
   editSameDayCheckNeeded,
@@ -106,7 +107,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string; 
     return { ok: false, error: NOT_EDITABLE };
   }
 
-  const [svcRes, prRes, linkRes, blockRes, settledRes] = await Promise.all([
+  const [svcRes, prRes, linkRes, blockRes, settledRes, attemptRes] = await Promise.all([
     admin
       .from("services")
       .select("id, name, default_duration_minutes, price_cents, active, sort_order")
@@ -128,8 +129,15 @@ export async function loadEditAppointmentAction(input: { appointmentId: string; 
             .limit(1),
         )
       : Promise.resolve({ data: null, error: null }),
+    admin
+      .from("payment_charge_attempts")
+      .select("charge_reason")
+      .eq("studio_id", studio.id)
+      .eq("appointment_id", appointmentId)
+      .not("status", "in", "(cancelled,failed)")
+      .limit(1),
   ]);
-  if (svcRes.error || prRes.error || linkRes.error || blockRes.error || settledRes.error) {
+  if (svcRes.error || prRes.error || linkRes.error || blockRes.error || settledRes.error || attemptRes.error) {
     console.error(JSON.stringify({ event: "edit_appointment_context_read_failed" }));
     return { ok: false, error: "Could not load this appointment. Please try again." };
   }
@@ -169,7 +177,9 @@ export async function loadEditAppointmentAction(input: { appointmentId: string; 
   }
 
   const blocking = typeof blockRes.data === "string" ? blockRes.data : null;
-  const lockKey = blocking ?? ((settledRes.data ?? []).length > 0 ? "settled" : null);
+  const attempt = ((attemptRes.data ?? []) as Array<{ charge_reason: string }>)[0];
+  const attemptKey = attempt ? (attempt.charge_reason === "session_payment" ? "payment_state" : "manual_fee") : null;
+  const lockKey = blocking ?? ((settledRes.data ?? []).length > 0 ? "settled" : attemptKey);
   const clientRow = (Array.isArray(appt.client) ? appt.client[0] : appt.client) as { name: string | null; preferred_name?: string | null } | null;
 
   return {
@@ -361,7 +371,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
 
   const capacityOn = studio.practitioner_capacity_enabled === true;
   const startChanged = newStart.getTime() !== Date.parse(appt.starts_at);
-  if (startChanged && isArchivedClient(appt.client)) return { ok: false, code: "invalid", error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
+  if ((startChanged || duration > appt.duration_minutes) && isArchivedClient(appt.client)) return { ok: false, code: "invalid", error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
   const placementChanged = startChanged || (capacityOn && practitionerId !== null && practitionerId !== appt.practitioner_id);
   if (placementChanged || (!capacityOn && duration !== appt.duration_minutes)) {
     let verdict: Awaited<ReturnType<typeof studioWideEditVerdict>> | "not_offered" = "ok";
@@ -433,14 +443,16 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
   if (error) {
     const code = (error as { code?: string }).code;
     if (code === "HB001" && ownerMayOverride) return { ok: false, ...editRefusal("buffer_gap") };
-    if (code === "23P01" || code === "HB001") return { ok: false, ...editRefusal("conflict") };
+    if (code === "HB001") return { ok: false, ...editRefusal("buffer_conflict") };
+    if (code === "23P01") return { ok: false, ...editRefusal("conflict") };
     console.error(JSON.stringify({ event: "edit_appointment_rpc_error", code: dbErrorCode(error) }));
-    return { ok: false, code: "invalid", error: SAVE_FAILED };
+    // Constraint: no database code, or a connection one (08), means the edit may have been saved.
+    return !code || code.startsWith("08") ? { ok: false, ...EDIT_UNCONFIRMED } : { ok: false, code: "invalid", error: SAVE_FAILED };
   }
   const row = (Array.isArray(rows) ? rows[0] : rows) as
     | { result: string; new_starts_at: string; new_ends_at: string; changed: string[] | null }
     | undefined;
-  if (!row) return { ok: false, code: "invalid", error: SAVE_FAILED };
+  if (!row) return { ok: false, ...EDIT_UNCONFIRMED };
   if (row.result === "buffer_conflict" && ownerMayOverride) return { ok: false, ...editRefusal("buffer_gap") };
   if (row.result === "practitioner_closed" && ownerMayOverride) {
     let blockedOut = true;
@@ -463,6 +475,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
         appOrigin,
         resultKind: plan.kind,
         otherChanges: plan.otherChanges,
+        lengthChanged: changed.includes("duration"),
       })
     : "not_sent";
   const reminderNotice =

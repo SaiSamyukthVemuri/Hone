@@ -4,11 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTimeForStudio, localDateString, localLongDate, localTimeString } from "@/lib/booking/tz";
 import { LocalTimeProblem } from "@/components/booking/LocalTimeProblem";
 import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { UNSAVED_CHANGES_MESSAGE } from "@/components/settings/unsaved-changes";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, cx } from "@/components/ui/control-base";
 import {
   EDIT_NOTES_MAX,
+  EDIT_UNCONFIRMED,
   editChanges,
   editDurationOptions,
   editPractitionerReady,
@@ -18,8 +21,7 @@ import {
   repeatedHourOccurrence,
 } from "@/lib/appointments/edit-appointment";
 import type { SameDayWarning } from "@/lib/booking/same-day-shared";
-import { actionFailureMessage } from "@/lib/actions/action-result";
-import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
+import { aheadPrice } from "@/lib/finance/booked-ahead-model";
 import {
   editAppointmentAction,
   loadEditAppointmentAction,
@@ -60,16 +62,32 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [refusal, setRefusal] = useState<{ code: string; text: string } | null>(null);
-  const [alternatives, setAlternatives] = useState<{ start: string; label: string }[] | null>(null);
+  const [alternatives, setAlternatives] = useState<{ start: string; label: string }[] | "loading" | "failed" | null>(null);
+  const slotsReq = useRef(0);
   const [override, setOverride] = useState(false);
   const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
-  const sameDayOpenRef = useRef(false);
+  const [leaving, setLeaving] = useState<"close" | "reload" | null>(null);
+  const warningOpenRef = useRef(false);
   useEffect(() => {
-    sameDayOpenRef.current = sameDay !== null;
-  }, [sameDay]);
+    warningOpenRef.current = sameDay !== null || leaving !== null;
+  }, [sameDay, leaving]);
   const loadReq = useRef(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+
+  const notesTyped = ctx !== null && normalizeEditNotes(notes) !== normalizeEditNotes(ctx.appointment.notes);
+  const requestClose = useCallback(() => {
+    if (submitting) return;
+    if (notesTyped) setLeaving("close");
+    else onClose();
+  }, [submitting, notesTyped, onClose]);
+  const focusFirst = useCallback(() => {
+    const panel = panelRef.current;
+    (panel?.querySelector("form") ?? panel)?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+  }, []);
+  useEffect(() => {
+    if (ctx) focusFirst();
+  }, [ctx, focusFirst]);
 
   const reset = useCallback((c: EditAppointmentContext) => {
     const a = c.appointment;
@@ -82,6 +100,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
     setNotes(a.notes ?? "");
     setSameDay(null);
     setRefusal(null);
+    slotsReq.current += 1;
     setAlternatives(null);
     setOverride(false);
   }, []);
@@ -112,36 +131,42 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
     if (!open) return;
     openerRef.current = (document.activeElement as HTMLElement) ?? null;
     setSubmitting(false);
+    setLeaving(null);
     load();
-    const t = window.setTimeout(() => panelRef.current?.focus(), 0);
+    const t = window.setTimeout(focusFirst, 0);
     return () => {
       window.clearTimeout(t);
       openerRef.current?.focus?.();
     };
-  }, [open, load]);
+  }, [open, load, focusFirst]);
 
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (sameDayOpenRef.current) {
+      if (warningOpenRef.current) {
         if (e.key === "Escape") e.stopPropagation();
         return;
       }
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        if (!submitting) onClose();
+        requestClose();
         return;
       }
       if (e.key === "Tab" && panelRef.current) {
         const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((n) => n.offsetParent !== null);
-        if (nodes.length === 0) return;
+        if (nodes.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
         const first = nodes[0];
         const last = nodes[nodes.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || active === panelRef.current || !panelRef.current.contains(active))) {
           e.preventDefault();
           last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
+        } else if (!e.shiftKey && active === last) {
           e.preventDefault();
           first.focus();
         }
@@ -149,7 +174,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, submitting, onClose]);
+  }, [open, requestClose]);
 
   const tz = ctx?.timezone ?? "UTC";
   const service = ctx?.services.find((s) => s.id === serviceId) ?? null;
@@ -213,19 +238,14 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
 
   const price = useMemo(() => {
     if (!ctx?.customPricing || !service) return null;
-    const r = resolveAuthoritativeSessionPaymentAmount({
-      service: { name: service.name, price_cents: service.priceCents },
-      appointmentDurationMinutes: duration,
-      customPricing: ctx.customPricing,
-      today: ctx.today,
-    });
-    if (r.kind === "resolved") return money(r.amountCents);
-    if (r.kind === "free") return "No charge";
-    return "Price not set";
-  }, [ctx, service, duration]);
+    const r = aheadPrice({ name: service.name, price_cents: service.priceCents }, duration, ctx.customPricing, start ? localDateString(start, tz) : date);
+    if (!r.known) return "Price not set";
+    return r.cents === 0 ? "No charge" : money(r.cents);
+  }, [ctx, service, duration, start, tz, date]);
 
   const clearOutcome = () => {
     setRefusal(null);
+    slotsReq.current += 1;
     setAlternatives(null);
     setOverride(false);
   };
@@ -242,13 +262,11 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
 
   const loadAlternatives = (forDate: string) => {
     if (!practitionerId && ctx?.practitionerRequired) return;
+    const req = ++slotsReq.current;
+    setAlternatives("loading");
     void (async () => {
-      try {
-        const r = await loadEditSlotsAction({ appointmentId, localDate: forDate, durationMinutes: duration, practitionerId: practitionerId || null });
-        setAlternatives(r.ok ? r.slots.slice(0, 12) : []);
-      } catch {
-        setAlternatives([]);
-      }
+      const r = await loadEditSlotsAction({ appointmentId, localDate: forDate, durationMinutes: duration, practitionerId: practitionerId || null }).catch(() => null);
+      if (req === slotsReq.current) setAlternatives(r?.ok ? r.slots : "failed");
     })();
   };
 
@@ -280,10 +298,10 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
           outsideAvailabilityConfirmed: override,
           sameDayAck,
         });
-      } catch (caught) {
+      } catch {
         setSubmitting(false);
         setSameDay(null);
-        setRefusal({ code: "invalid", text: actionFailureMessage(caught, "We couldn't save these changes. Check your connection and try again.") });
+        setRefusal({ code: EDIT_UNCONFIRMED.code, text: EDIT_UNCONFIRMED.error });
         return;
       }
       if (res.ok) {
@@ -326,7 +344,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="edit-appt-title">
-      <button type="button" aria-hidden="true" tabIndex={-1} onClick={() => { if (!submitting) onClose(); }} className="absolute inset-0 bg-black/40" />
+      <button type="button" aria-hidden="true" tabIndex={-1} onClick={requestClose} className="absolute inset-0 bg-black/40" />
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -334,7 +352,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
       >
         <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-4">
           <h2 id="edit-appt-title" className="font-serif text-lg font-semibold">Edit appointment</h2>
-          <button type="button" onClick={() => { if (!submitting) onClose(); }} disabled={submitting} aria-label="Close" className={cx(CONTROL_MIN_TOUCH, "min-w-[44px] justify-center rounded-lg px-2 text-fg-muted disabled:opacity-50", NAV_ROW_FEEDBACK, FOCUS_RING)}>✕</button>
+          <button type="button" onClick={requestClose} disabled={submitting} aria-label="Close" className={cx(CONTROL_MIN_TOUCH, "min-w-[44px] justify-center rounded-lg px-2 text-fg-muted disabled:opacity-50", NAV_ROW_FEEDBACK, FOCUS_RING)}>✕</button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
@@ -473,10 +491,10 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
               {refusal && (
                 <div role="alert" className="rounded-lg bg-danger-surface p-3 text-sm text-danger-fg" data-testid="edit-error">
                   {refusal.text}
-                  {refusal.code === "stale" && (
+                  {(refusal.code === "stale" || refusal.code === "unconfirmed") && (
                     <>
                       {" "}
-                      <button type="button" onClick={load} className="underline underline-offset-2">Load the latest details</button>
+                      <button type="button" onClick={() => (notesTyped ? setLeaving("reload") : load())} className="underline underline-offset-2">Load the latest details</button>
                     </>
                   )}
                 </div>
@@ -498,10 +516,19 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
 
               {alternatives && (
                 <div data-testid="edit-alternatives">
-                  <div className="text-sm font-medium">
-                    {alternatives.length > 0 ? `Times that fit ${duration} min on this day` : "No times fit this length on this day. Try another date or a shorter length."}
-                  </div>
-                  {alternatives.length > 0 && (
+                  {alternatives === "loading" ? (
+                    <p className="text-sm text-fg-muted" role="status">Loading available times…</p>
+                  ) : alternatives === "failed" ? (
+                    <p role="alert" className="text-sm text-danger-fg">
+                      Could not load available times.{" "}
+                      <button type="button" onClick={() => loadAlternatives(date)} className="underline underline-offset-2">Try again</button>
+                    </p>
+                  ) : (
+                    <div className="text-sm font-medium">
+                      {alternatives.length > 0 ? `Times that fit ${duration} min on this day` : "No times fit this length on this day. Try another date or a shorter length."}
+                    </div>
+                  )}
+                  {Array.isArray(alternatives) && alternatives.length > 0 && (
                     <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
                       {alternatives.map((s) => (
                         <button
@@ -529,7 +556,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
         <div className="flex shrink-0 flex-col gap-2 border-t border-line px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4">
           {disabledReason && <p id="edit-save-reason" className="text-sm text-fg-muted">{disabledReason}</p>}
           <div className="flex items-center justify-end gap-3">
-            <Button variant="quiet" onClick={() => { if (!submitting) onClose(); }} disabled={submitting}>Cancel</Button>
+            <Button variant="quiet" onClick={requestClose} disabled={submitting}>Cancel</Button>
             <Button
               variant="primary"
               onClick={() => save()}
@@ -548,6 +575,19 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
         pending={submitting}
         onKeepBoth={(ack) => save(ack)}
         onChooseAnother={() => setSameDay(null)}
+      />
+      <ConfirmDialog
+        open={leaving !== null}
+        title={leaving === "reload" ? "Replace your typed notes?" : "Leave without saving?"}
+        description={leaving === "reload" ? "The saved notes will replace what you typed here." : UNSAVED_CHANGES_MESSAGE}
+        confirmLabel={leaving === "reload" ? "Replace my notes" : "Leave"}
+        cancelLabel="Stay"
+        onConfirm={() => {
+          setLeaving(null);
+          if (leaving === "reload") load();
+          else onClose();
+        }}
+        onCancel={() => setLeaving(null)}
       />
     </div>
   );
