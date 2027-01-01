@@ -87,7 +87,7 @@ const STILL_WANTS_TEXTS = new RegExp(
 );
 
 const KEEP_TEXTING = new RegExp(
-  `^(?:(?:but|and|please|just|you can|do) )*(?:keep|continue) (?:texting|messaging|(?:(?:sending|getting|receiving|with|me|the|my|your|appointment|booking|visit) )*(?:texts|messages|reminders))\\b(?! (?:me )?and (?:i|ill|we)\\b)(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
+  `^(?:(?:but|and|please|just|you can|do) )*(?:keep|continue) (?:(?:texting|messaging)(?= (?:me|us)\\b|$)|(?:(?:sending|getting|receiving|with|me|the|my|your|appointment|booking|visit) )*(?:texts|messages|reminders))\\b(?! (?:me )?and (?:i|ill|we)\\b)(?! (?:to|for) ${SOMEONE_ELSE})(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
 );
 
 // Constraint: a phone's reaction quotes Hone's own "Reply STOP to opt out" back, and that is not a request.

@@ -384,6 +384,9 @@ describe("every word order of a request is read the same way", () => {
   it("a message that only mentions stopping, or is about someone else, keeps texts", () => {
     expect(misread([
       "Please unsubscribe me from the waitlist, keep texting appointment reminders",
+      "Stop texting my husband, please keep texting me",
+      "Stop texting my wife, keep sending my reminders",
+      "No more texts about sales, but keep texting",
       "Unsubscribe me from the waiting list",
       "Opt me out of the wait list",
       "Remove me from the waitlist",
@@ -441,6 +444,10 @@ describe("every word order of a request is read the same way", () => {
 
   it("a question or complaint that asks to stop opts out", () => {
     expect(misread([
+      "Stop texting me, keep texting my husband",
+      "Stop texting me. Keep sending the reminders to my wife",
+      "Stop texting me, keep messaging him",
+      "Stop texting me, continue texting her phone",
       "Unsubscribe me from the waitlist and texts",
       "Stop, you keep texting me",
       "Stop the texts, keep sending emails",
