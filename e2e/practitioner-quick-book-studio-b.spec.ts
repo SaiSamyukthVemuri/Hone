@@ -15,7 +15,7 @@ import {
   getOwnerPractitionerId,
   type E2eSeed,
 } from "./helpers/seed";
-import { loginByMagicLink } from "./helpers/flows";
+import { keepBothSameDay, loginByMagicLink } from "./helpers/flows";
 import { todayInTz } from "../lib/booking/tz";
 test.describe.configure({ mode: "serial" });
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
@@ -139,6 +139,7 @@ test.describe("desktop calendar Quick Book (capacity ON)", () => {
     const before = await apptIds(seed.studioId, clientId);
     await slot.last().click();
     await d.getByRole("button", { name: /^Book appointment$/ }).click();
+    await keepBothSameDay(page);
     await expect(d).toBeHidden({ timeout: 20_000 });
     await expect
       .poll(async () => (await apptIds(seed.studioId, clientId)).length, {
@@ -217,6 +218,7 @@ test.describe("mobile calendar Quick Book (capacity ON)", () => {
     await slot.first().click();
     await expect(submit).toBeEnabled();
     await submit.click();
+    await keepBothSameDay(page);
     await expect(d).toBeHidden({ timeout: 20_000 });
     await expect
       .poll(async () => (await apptIds(seed.studioId, clientId)).length, {
@@ -242,6 +244,7 @@ test.describe("mobile calendar Quick Book (capacity ON)", () => {
     const before = await apptIds(seed.studioId, clientId);
     await slot.first().click();
     await d.getByRole("button", { name: /^Book appointment$/ }).click();
+    await keepBothSameDay(page);
     await expect(d).toBeHidden({ timeout: 20_000 });
     await expect
       .poll(async () => (await apptIds(seed.studioId, clientId)).length, {
