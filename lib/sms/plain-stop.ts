@@ -70,7 +70,7 @@ const NOT_A_REQUEST = [
   /\bi (?:cant|cannot|wont|will not) stop\b/,
   `\\bi (?:${NOT_DONE}) (?:ever |just |actually )?${STOP_WORD}\\b`,
   `^(?:${NOT_DONE}) (?:unsubscribe|opt)\\b(?! me\\b)`,
-  /\bunsubscribe (?:me )?from (?:(?:the|your|this|all) )*(?:emails?|newsletters?)\b/,
+  /\b(?:unsubscribe|opt) (?:me )?(?:out )?(?:from|of) (?:(?:the|your|this|all|new|client) )*(?:emails?|e mails?|newsletters?|wait ?list|waiting list|calendar)\b(?! (?:and|or) (?:the |your |all )?(?:texts|text|sms|messages))/,
   /\bstop to (?:opt out|unsubscribe|end|cancel)\b/,
   `\\b(?:(?:if|when|once|should) (?:i|we)|(?:my|his|her|our) [a-z]+ (?:wants?|needs?|asked|would like) to) (?:ever |just )?${STOP_WORD}\\b`,
   /\bdoes (?:the word )?(?:stop|unsubscribe|opt out)\b|^(?:what )?(?:would|will|is) (?:unsubscribe|unsubscribing|opting out)\b/,
@@ -86,10 +86,14 @@ const STILL_WANTS_TEXTS = new RegExp(
     `(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
 );
 
+const KEEP_TEXTING = new RegExp(
+  `^(?:(?:but|and|please|just|you can|do) )*(?:keep|continue) (?:texting|messaging|(?:(?:sending|getting|receiving|with|me|the|my|your|appointment|booking|visit) )*(?:texts|messages|reminders))\\b(?! (?:me )?and (?:i|ill|we)\\b)(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
+);
+
 // Constraint: a phone's reaction quotes Hone's own "Reply STOP to opt out" back, and that is not a request.
 export function isFreeTextOptOut(body: string): boolean {
   const clauses = body.replace(RUN_ON_LINE, "$1$2 ").split(CLAUSE_BREAKS).map(plainWords);
-  if (clauses.some((clause) => STILL_WANTS_TEXTS.test(clause))) return false;
+  if (clauses.some((clause) => STILL_WANTS_TEXTS.test(clause) || KEEP_TEXTING.test(clause))) return false;
   return clauses.some((clause) => {
     const rest = NOT_A_REQUEST.reduce((words, r) => words.replace(r, "|"), clause);
     return REQUESTS.some((r) => r.test(rest));

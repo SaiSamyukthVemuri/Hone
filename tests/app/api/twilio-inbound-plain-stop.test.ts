@@ -383,6 +383,14 @@ describe("every word order of a request is read the same way", () => {
 
   it("a message that only mentions stopping, or is about someone else, keeps texts", () => {
     expect(misread([
+      "Please unsubscribe me from the waitlist, keep texting appointment reminders",
+      "Unsubscribe me from the waiting list",
+      "Opt me out of the wait list",
+      "Remove me from the waitlist",
+      "Take me off the waitlist please",
+      "Unsubscribe me from your emails",
+      "Stop texting me offers, keep the appointment reminders",
+      "No more texts about sales but please. Keep sending my reminders",
       "What does unsubscribe mean?",
       "What happens if I unsubscribe?",
       "If I unsubscribe will I still get emails?",
@@ -433,6 +441,14 @@ describe("every word order of a request is read the same way", () => {
 
   it("a question or complaint that asks to stop opts out", () => {
     expect(misread([
+      "Unsubscribe me from the waitlist and texts",
+      "Stop, you keep texting me",
+      "Stop the texts, keep sending emails",
+      "Stop texting me, keep reminders by email",
+      "Keep texting me and I'll report you. Stop",
+      "Unsubscribe me from your list",
+      "Unsubscribe from everything",
+      "Take me off the waitlist and stop texting me",
       "How do I unsubscribe?",
       "How do I opt out",
       "How can I stop these texts?",
