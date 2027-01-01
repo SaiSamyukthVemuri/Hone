@@ -16,7 +16,8 @@ declare
     ['public.sync_timed_block_to_calendar_reservation()', 'e9d9269a79a8bc12e19a8add4f3eac3f'],
     ['public.sync_recurring_break_occurrence_to_calendar_reservation()', 'f8eb61d16f6525e2237258f4668e2945'],
     ['public.rematerialize_studio_reservations(uuid)', '11b009af1cd228c32fe64578081e6ae9 c7781f3d2a0d698072b42ee050b429d9'],
-    ['public.sync_appointment_to_calendar_reservation()', '984149ffa75800927dc24035429cdef6']
+    ['public.sync_appointment_to_calendar_reservation()', '984149ffa75800927dc24035429cdef6'],
+    ['public.cancel_appointment_core(text,uuid,uuid,uuid,text)', 'ec7d9c318f8b948a99208c0b10b1cbd3']
   ];
   i integer;
   v_md5 text;
@@ -106,7 +107,8 @@ declare
   b            record;
   c_rank constant text[] := array['kept', 'clipped', 'covered', 'interior', 'contended'];
 begin
-  select * into v_occ from public.studio_recurring_break_occurrences o where o.id = p_occurrence_id;
+  -- The row lock comes first: two releases inside one break must each see the other's result.
+  select * into v_occ from public.studio_recurring_break_occurrences o where o.id = p_occurrence_id for update;
   if not found then
     return null;
   end if;
@@ -651,5 +653,96 @@ $$;
 revoke execute on function public.sync_blockout_to_calendar_reservation() from public;
 revoke execute on function public.sync_blockout_to_calendar_reservation() from anon;
 revoke execute on function public.sync_blockout_to_calendar_reservation() from authenticated;
+
+-- The 0220 body, except for the lock order: a cancel that held only the visit row deadlocked with a closure save.
+create or replace function public.cancel_appointment_core(
+  p_actor_kind     text,
+  p_appointment_id uuid,
+  p_studio_id      uuid,
+  p_actor_id       uuid,
+  p_reason         text
+)
+returns text
+language plpgsql
+security definer
+set search_path to 'pg_catalog', 'pg_temp'
+as $function$
+declare
+  v_role text;
+  v_appt public.appointments%rowtype;
+begin
+  if p_actor_kind = 'practitioner' then
+    select pr.role into v_role
+      from public.practitioners pr
+     where pr.id = p_actor_id
+       and pr.studio_id = p_studio_id
+       and pr.active = true;
+    if not found then
+      return 'not_authorized';
+    end if;
+  elsif p_actor_kind = 'receptionist' then
+    perform 1
+      from public.studio_receptionists sr
+     where sr.id = p_actor_id and sr.studio_id = p_studio_id and sr.active
+     for share;
+    if not found then
+      return 'not_authorized';
+    end if;
+    v_role := 'receptionist';
+  else
+    return 'not_authorized';
+  end if;
+
+  -- Studio row, capacity lock, visit row: the order every other visit command uses.
+  v_appt := public.lock_appointment_for_command(p_appointment_id, p_studio_id);
+  if v_appt.id is null then
+    return 'not_cancelable';
+  end if;
+
+  if v_appt.status = 'cancelled' then
+    return 'already_cancelled';
+  end if;
+
+  if v_appt.status <> 'confirmed' then
+    return 'not_cancelable';
+  end if;
+
+  -- Terminal-safe guard (0033): once an appointment has started, the outcomes
+  -- are Mark Complete or Mark No-Show, never cancellation.
+  if v_appt.starts_at <= now() then
+    return 'not_cancelable';
+  end if;
+
+  update public.appointments
+     set status              = 'cancelled',
+         cancelled_at        = now(),
+         cancelled_by        = v_role,
+         cancelled_by_practitioner_id = case when p_actor_kind = 'practitioner' then p_actor_id end,
+         cancelled_by_receptionist_id = case when p_actor_kind = 'receptionist' then p_actor_id end,
+         cancellation_reason = p_reason,
+         updated_at          = now()
+   where id = p_appointment_id;
+
+  insert into public.appointment_audit (
+    appointment_id, actor_type, actor_id, action, details
+  ) values (
+    p_appointment_id, p_actor_kind, p_actor_id, 'cancelled',
+    jsonb_build_object(
+      'reason', coalesce(p_reason, ''),
+      'role',   v_role,
+      'source', case when p_actor_kind = 'receptionist'
+                     then 'receptionist_action'
+                     else 'practitioner_action' end
+    )
+  );
+
+  return 'cancelled';
+end;
+$function$;
+
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from public;
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from anon;
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from authenticated;
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from service_role;
 
 commit;

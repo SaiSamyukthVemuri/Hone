@@ -3,7 +3,7 @@
 --     cannot hold then), or
 --   * any break copy differs from its occurrence's range or is missing (the previous writers re-copy every
 --     occurrence at full range and would fail on the next practitioner or calendar change).
--- Otherwise it restores the previous constraint and the seven previous function bodies; rematerialize gets the body
+-- Otherwise it restores the previous constraint and the eight previous function bodies; rematerialize gets the body
 -- 0743 recorded as live before it (0384, or 0137 where 0384 was not applied). The application needs
 -- no rollback: the cron falls back to materialize_recurring_break_rule.
 begin;
@@ -435,6 +435,98 @@ begin
   return null;
 end;
 $$;
+
+create or replace function public.cancel_appointment_core(
+  p_actor_kind     text,
+  p_appointment_id uuid,
+  p_studio_id      uuid,
+  p_actor_id       uuid,
+  p_reason         text
+)
+returns text
+language plpgsql
+security definer
+set search_path to 'pg_catalog', 'pg_temp'
+as $function$
+declare
+  v_role text;
+  v_appt public.appointments%rowtype;
+begin
+  if p_actor_kind = 'practitioner' then
+    select pr.role into v_role
+      from public.practitioners pr
+     where pr.id = p_actor_id
+       and pr.studio_id = p_studio_id
+       and pr.active = true;
+    if not found then
+      return 'not_authorized';
+    end if;
+  elsif p_actor_kind = 'receptionist' then
+    perform 1
+      from public.studio_receptionists sr
+     where sr.id = p_actor_id and sr.studio_id = p_studio_id and sr.active
+     for share;
+    if not found then
+      return 'not_authorized';
+    end if;
+    v_role := 'receptionist';
+  else
+    return 'not_authorized';
+  end if;
+
+  select * into v_appt
+    from public.appointments a
+   where a.id = p_appointment_id
+     and a.studio_id = p_studio_id
+   for update;
+  if not found then
+    return 'not_cancelable';
+  end if;
+
+  if v_appt.status = 'cancelled' then
+    return 'already_cancelled';
+  end if;
+
+  if v_appt.status <> 'confirmed' then
+    return 'not_cancelable';
+  end if;
+
+  -- Terminal-safe guard (0033): once an appointment has started, the outcomes
+  -- are Mark Complete or Mark No-Show, never cancellation.
+  if v_appt.starts_at <= now() then
+    return 'not_cancelable';
+  end if;
+
+  update public.appointments
+     set status              = 'cancelled',
+         cancelled_at        = now(),
+         cancelled_by        = v_role,
+         cancelled_by_practitioner_id = case when p_actor_kind = 'practitioner' then p_actor_id end,
+         cancelled_by_receptionist_id = case when p_actor_kind = 'receptionist' then p_actor_id end,
+         cancellation_reason = p_reason,
+         updated_at          = now()
+   where id = p_appointment_id;
+
+  insert into public.appointment_audit (
+    appointment_id, actor_type, actor_id, action, details
+  ) values (
+    p_appointment_id, p_actor_kind, p_actor_id, 'cancelled',
+    jsonb_build_object(
+      'reason', coalesce(p_reason, ''),
+      'role',   v_role,
+      'source', case when p_actor_kind = 'receptionist'
+                     then 'receptionist_action'
+                     else 'practitioner_action' end
+    )
+  );
+
+  return 'cancelled';
+end;
+$function$;
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from public;
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from anon;
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from authenticated;
+revoke execute on function public.cancel_appointment_core(text, uuid, uuid, uuid, text) from service_role;
 
 drop function public.extend_recurring_break_rule(uuid, date);
 drop function public.materialize_recurring_break_rule_core(uuid, date, date, boolean);
