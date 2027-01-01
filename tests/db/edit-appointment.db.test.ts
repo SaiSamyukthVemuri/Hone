@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { createHash, randomUUID } from "node:crypto";
-import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 
 let B: SynthStudio;
@@ -219,6 +219,62 @@ describe("0745 edit_appointment", () => {
     expect(await edit(a, owner().practitionerId, { start: T("14:00") })).toMatchObject({ ok: true, row: { result: "edited" } });
   });
 
+  // Constraint: these rows need a finished visit in real use; replica mode skips that trigger, the checks still apply.
+  const plant = (sql: string, params: unknown[]) => adminTx(async (q) => {
+    await q("set local session_replication_role = replica");
+    return (await q(sql, params)).rows;
+  });
+  const attempt = (a: Seeded, reason: string, status: string, sessionId: string | null = null) => plant(
+    `insert into public.payment_charge_attempts (studio_id, client_id, appointment_id, session_id, charge_reason, status, amount_cents, created_by_practitioner_id, stripe_payment_intent_id, stripe_charge_id, charged_at)
+     values ($1,$2,$3,$4,$5,$6,2500,$7, case when $6 = 'succeeded' then 'pi_' || $8 end, case when $6 = 'succeeded' then 'ch_' || $8 end, case when $6 = 'succeeded' then now() end)`,
+    [B.studioId, B.clientId, sessionId ? null : a.id, sessionId, reason, status, owner().practitionerId, hash64()],
+  );
+  const refusesShape = async (a: Seeded, result: string) => {
+    expect(await edit(a, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result } });
+    expect(await edit(a, owner().practitionerId, { duration: 30 })).toMatchObject({ ok: true, row: { result } });
+    expect(await row(a.id)).toMatchObject({ d: 15, service_id: svc15 });
+  };
+
+  it.each(["late_cancellation_fee", "no_show_fee"])("protects a visit with a %s, and frees it once that attempt is cancelled or failed", async (reason) => {
+    for (const [i, status] of ["ready", "pending_stripe", "succeeded"].entries()) {
+      const a = await seedAppt(P(1), T(`${10 + i}:00`));
+      await attempt(a, reason, status);
+      await refusesShape(a, "protected_manual_fee");
+      expect(await edit(a, owner().practitionerId, { setNotes: true, notes: "Still editable" })).toMatchObject({ ok: true, row: { result: "edited" } });
+    }
+    for (const [i, status] of ["cancelled", "failed"].entries()) {
+      const a = await seedAppt(P(1), T(`${15 + i}:00`));
+      await attempt(a, reason, status);
+      expect(await edit(a, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result: "edited" } });
+    }
+  });
+
+  it("protects a visit whose card payment hangs off a chart that was removed", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    const [session] = await plant(
+      `insert into public.sessions (studio_id, client_id, practitioner_id, modality, appointment_id, deleted_at) values ($1,$2,$3,'electrolysis',$4, now()) returning id`,
+      [B.studioId, B.clientId, P(1), a.id],
+    );
+    expect((await adminQuery(`select public.appointment_has_blocking_dependents($1,$2) v`, [a.id, B.studioId])).rows[0].v).toBeNull();
+    await attempt(a, "session_payment", "succeeded", session.id as string);
+    await refusesShape(a, "protected_payment_state");
+  });
+
+  it("protects a visit settled as paid or waived, and only that: still owes leaves it open", async () => {
+    const settle = (a: Seeded, method: string) => plant(
+      `insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, recorded_by_practitioner_id) values ($1,$2,$3,5000,$4)`,
+      [B.studioId, a.id, method, owner().practitionerId],
+    );
+    for (const [i, method] of ["paid_cash", "paid_e_transfer", "paid_other_external", "waived"].entries()) {
+      const a = await seedAppt(P(1), T(`${10 + i}:00`));
+      await settle(a, method);
+      await refusesShape(a, "protected_settled");
+    }
+    const owes = await seedAppt(P(1), T("15:00"));
+    await settle(owes, "still_owes");
+    expect(await edit(owes, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result: "edited" } });
+  });
+
   it("protects completed, cancelled and started appointments", async () => {
     const done = await seedAppt(P(1), T("13:00"));
     await adminQuery(`update public.appointments set status='completed' where id=$1`, [done.id]);
@@ -291,6 +347,19 @@ describe("0745 edit_appointment", () => {
   it("the studio notice for service and length changes is off by default", async () => {
     const r = await adminQuery(`select appointment_edit_notice_enabled v from public.studios where id=$1`, [B.studioId]);
     expect(r.rows[0].v).toBe(false);
+  });
+
+  it("no signed-in user can change that switch, the studio owner included, and the operator can", async () => {
+    const write = (column: string) => asUser(owner().userId, (q) => q(`update public.studios set ${column} where id = $1 returning id`, [B.studioId]))
+      .then((r) => r.rows.length, (e) => (e as { code?: string }).code);
+    const on = async () => (await adminQuery(`select appointment_edit_notice_enabled v from public.studios where id = $1`, [B.studioId])).rows[0].v;
+    expect(await write("buffer_minutes = 5"), "CONTROL: the owner can write this studio").toBe(1);
+    expect(await write("appointment_edit_notice_enabled = true")).toBe("42501");
+    expect(await write("appointment_edit_notice_enabled = false"), "writing the same value is not a change").toBe(1);
+    expect(await on()).toBe(false);
+    await adminQuery(`update public.studios set appointment_edit_notice_enabled = true where id = $1`, [B.studioId]);
+    expect(await on()).toBe(true);
+    expect(await write("appointment_edit_notice_enabled = false")).toBe("42501");
   });
 });
 

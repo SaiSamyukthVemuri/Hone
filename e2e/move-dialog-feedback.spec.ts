@@ -229,7 +229,16 @@ test.describe("edit an appointment in place", () => {
     await page.getByRole("button", { name: "Edit appointment" }).click();
     const size = page.viewportSize();
     const dialog = page.getByRole("dialog", { name: "Edit appointment" });
-    await expect(dialog.getByTestId("edit-service")).toBeVisible({ timeout: T });
+    await expect(dialog.getByTestId("edit-service")).toBeFocused({ timeout: T });
+    for (const keys of ["Shift+Tab", "Shift+Tab", "Shift+Tab", "Tab", "Tab"]) {
+      await page.keyboard.press(keys);
+      expect(await dialog.evaluate((d) => d.contains(document.activeElement)), `${keys} stays in the form`).toBe(true);
+    }
+    await dialog.getByTestId("edit-notes").fill("A note not saved yet");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Stay" }).click();
+    await expect(dialog.getByTestId("edit-notes")).toHaveValue("A note not saved yet");
+    await dialog.getByTestId("edit-notes").fill("Bring water");
     for (const [width, height] of [[1440, 900], [810, 1080], [390, 844]] as const) {
       await page.setViewportSize({ width, height });
       await expect(dialog.getByRole("button", { name: "Save changes" })).toBeVisible();
@@ -276,7 +285,7 @@ test.describe("edit an appointment in place", () => {
 
     await dialog.getByTestId("edit-service").selectOption({ label: "Electrolysis 30 min" });
     await dialog.getByRole("button", { name: "Save changes" }).click();
-    await expect(dialog.getByTestId("edit-error")).toContainText("Someone else changed this appointment", { timeout: T });
+    await expect(dialog.getByTestId("edit-error")).toContainText("This appointment has changed since this form was opened", { timeout: T });
     expect((await row(f.apptId)).d, "the second save did not overwrite the first").toBe(15);
     await dialog.getByRole("button", { name: "Load the latest details" }).click();
     await expect(dialog.getByTestId("edit-notes")).toHaveValue("Changed by the second editor", { timeout: T });

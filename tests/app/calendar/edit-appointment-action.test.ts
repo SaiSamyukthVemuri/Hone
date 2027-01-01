@@ -24,6 +24,7 @@ const state: {
   sameDayRows: unknown[];
   reservations: unknown[];
   rpcResult: { data: unknown; error: unknown };
+  attempts: unknown[];
 } = {
   role: "owner",
   apptPractitioner: ME,
@@ -38,6 +39,7 @@ const state: {
   sameDayRows: [],
   reservations: [],
   rpcResult: { data: null, error: null },
+  attempts: [],
 };
 const tableReads: string[] = [];
 
@@ -116,6 +118,8 @@ function tableData(table: string): unknown {
       return null;
     case "studio_calendar_reservations":
       return state.reservations;
+    case "payment_charge_attempts":
+      return state.attempts;
     default:
       return [];
   }
@@ -127,7 +131,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: (table: string) => {
       tableReads.push(table);
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "in", "limit", "lte", "gte", "lt", "gt", "order"]) q[m] = () => q;
+      for (const m of ["select", "eq", "is", "in", "not", "limit", "lte", "gte", "lt", "gt", "order"]) q[m] = () => q;
       const denied = table === "appointment_settlements" ? { data: null, error: { code: "42501" } } : null;
       q.maybeSingle = async () => denied ?? { data: tableData(table), error: null };
       q.then = (res: (v: unknown) => unknown) => res(denied ?? { data: tableData(table), error: null });
@@ -179,6 +183,7 @@ beforeEach(() => {
   state.window = OPEN_DAY;
   state.sameDayRows = [];
   state.reservations = [];
+  state.attempts = [];
   reminder.notice = null;
   reminder.calls.length = 0;
   state.rpcResult = edited(["duration", "service"]);
@@ -226,6 +231,17 @@ describe("loadEditAppointmentAction", () => {
     for (const file of ["app/(app)/calendar/[id]/page.tsx", "app/(app)/calendar/AppointmentPreviewDrawer.tsx", "components/client-appointment-timeline.tsx"]) {
       expect(uses(file), file).toHaveLength(1);
       expect(uses(file)[0], file).toContain("showPrices");
+    }
+  });
+  it("locks the service and length when the visit has a fee or a card payment, as the command does", async () => {
+    for (const role of ["owner", "practitioner"]) {
+      state.role = role;
+      state.attempts = [{ charge_reason: "late_cancellation_fee" }];
+      const fee = await loadEditAppointmentAction({ appointmentId: APPT });
+      expect(fee.ok && fee.context.shapeLockedReason).toContain("fee");
+      state.attempts = [{ charge_reason: "session_payment" }];
+      const paid = await loadEditAppointmentAction({ appointmentId: APPT });
+      expect(paid.ok && paid.context.shapeLockedReason).toContain("payment");
     }
   });
   it("gives the owner prices and every practitioner", async () => {
@@ -276,6 +292,11 @@ describe("editAppointmentAction", () => {
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0]).toEqual([expect.anything(), expect.objectContaining({ resultKind: "updated" })]);
   });
+  it("tells the practitioner-change email when the length changed too", async () => {
+    state.rpcResult = edited(["duration", "practitioner"]);
+    await editAppointmentAction({ ...input, serviceId: SVC15, practitionerId: OTHER });
+    expect(notify.mock.calls[0]).toEqual([expect.anything(), expect.objectContaining({ resultKind: "reassigned", lengthChanged: true })]);
+  });
   it("a time change uses the existing move email", async () => {
     state.rpcResult = edited(["time"]);
     await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" });
@@ -296,6 +317,16 @@ describe("editAppointmentAction", () => {
     const r = await editAppointmentAction(input);
     expect(r).toMatchObject({ ok: false, code: "stale" });
     expect(notify).not.toHaveBeenCalled();
+  });
+  it("does not claim a save failed when the answer from the database was lost", async () => {
+    for (const lost of [{ data: null, error: { code: "", message: "TypeError: fetch failed" } }, { data: null, error: { code: "08006", message: "x" } }, { data: [], error: null }]) {
+      state.rpcResult = lost;
+      const r = await editAppointmentAction(input);
+      expect(r).toMatchObject({ ok: false, code: "unconfirmed" });
+      expect(!r.ok && r.error).toContain("couldn't confirm");
+    }
+    state.rpcResult = { data: null, error: { code: "40P01", message: "x" } };
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "invalid", error: "We couldn't save these changes. Please try again." });
   });
   it("keeps the original instant for an appointment in the repeated DST hour when only notes change", async () => {
     state.apptStartsAt = "2027-11-07T06:30:00.000Z";
@@ -420,13 +451,15 @@ describe("editAppointmentAction soft buffer conflict", () => {
     state.rpcResult = { data: null, error: { code: "HB001", message: "appointment_buffer_conflict" } };
     expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "buffer_gap" });
   });
-  it("gives a practitioner the plain conflict for a gap", async () => {
+  it("tells a practitioner the gap is too short, never that visits overlap, and offers no override", async () => {
     state.role = "practitioner";
-    state.rpcResult = buffer;
-    expect(await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" })).toMatchObject({
-      ok: false,
-      code: "conflict",
-    });
+    for (const refusal of [buffer, { data: null, error: { code: "HB001", message: "appointment_buffer_conflict" } }]) {
+      state.rpcResult = refusal;
+      const r = await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" });
+      expect(r).toMatchObject({ ok: false, code: "conflict" });
+      expect(!r.ok && r.error).toContain("usual gap");
+      expect(!r.ok && r.error).not.toContain("overlap");
+    }
   });
   it("never offers the override for a real overlap, even once confirmed", async () => {
     state.rpcResult = { data: null, error: { code: "23P01", message: "x" } };
@@ -518,10 +551,13 @@ describe("editAppointmentAction dates and clock changes", () => {
     expect(await loadEditSlotsAction({ ...ask, localDate: "2099-02-30" })).toMatchObject({ ok: false });
     expect(tableReads).toEqual([]);
   });
-  it("gives an archived client's visit no new time, and still saves a change that keeps the time", async () => {
+  it("gives an archived client's visit no new time and no longer length, and still saves any other change", async () => {
     state.archivedAt = "2098-01-01T00:00:00.000Z";
     expect(await editAppointmentAction({ ...input, localTime: "14:00" })).toEqual({ ok: false, code: "invalid", error: "This client is archived. Unarchive them first." });
+    expect(await editAppointmentAction(input)).toEqual({ ok: false, code: "invalid", error: "This client is archived. Unarchive them first." });
     expect(editCalls()).toHaveLength(0);
+    expect(await editAppointmentAction({ ...input, durationMinutes: 15 })).toMatchObject({ ok: true });
+    state.apptDuration = 45;
     expect(await editAppointmentAction(input)).toMatchObject({ ok: true });
   });
   it("refuses a start the clocks skip", async () => {

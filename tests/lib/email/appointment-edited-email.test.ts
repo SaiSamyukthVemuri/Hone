@@ -30,4 +30,16 @@ describe("appointment edit notices", () => {
     const m = buildAppointmentMovedEmail({ ...base, kind: "moved", otherChanges: true });
     expect(m.text).not.toContain("Everything else stays the same.");
   });
+  it("the new-practitioner email names the length instead of calling the time unchanged when the visit got longer", () => {
+    const m = buildAppointmentMovedEmail({ ...base, kind: "reassigned", durationMinutes: 120, lengthChanged: true });
+    for (const body of [m.text, m.html]) {
+      expect(body).not.toContain("The time is unchanged.");
+      expect(body).toContain("It lasts 120 minutes.");
+    }
+  });
+  it("the new-practitioner email keeps its wording when the length stayed", () => {
+    const m = buildAppointmentMovedEmail({ ...base, kind: "reassigned", durationMinutes: 30 });
+    expect(m.text).toContain("will now be with Practitioner One. The time is unchanged.");
+    expect(m.text).not.toContain("It lasts");
+  });
 });

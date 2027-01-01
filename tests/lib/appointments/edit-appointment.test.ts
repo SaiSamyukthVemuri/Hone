@@ -134,6 +134,10 @@ describe("editRefusal", () => {
       expect(out.error).not.toContain("—");
     }
   });
+  it("says only what is known: no blame for a stale form, and no claim that a fee was already charged", () => {
+    expect(editRefusal("stale_appointment").error).not.toMatch(/someone else/i);
+    expect(editRefusal("protected_manual_fee").error).not.toMatch(/was charged/i);
+  });
   it("classifies refusals the dialog acts on", () => {
     expect(editRefusal("stale_appointment").code).toBe("stale");
     expect(editRefusal("buffer_conflict").code).toBe("conflict");
