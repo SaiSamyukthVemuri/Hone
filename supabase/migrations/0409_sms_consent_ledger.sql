@@ -203,8 +203,9 @@ begin
   return new;
 end $$;
 revoke all privileges on function public.sms_end_client_consent() from public, anon, authenticated, service_role;
-drop trigger if exists sms_end_client_consent on public.clients;
-create trigger sms_end_client_consent after update on public.clients
+-- One statement, no drop first: a drop needs ACCESS EXCLUSIVE on clients while this file already holds a weaker lock on it,
+-- and a booking that has read clients and now wants to write it then deadlocks with this file.
+create or replace trigger sms_end_client_consent after update on public.clients
   for each row when (old.phone is distinct from new.phone or old.studio_id is distinct from new.studio_id)
   execute function public.sms_end_client_consent();
 

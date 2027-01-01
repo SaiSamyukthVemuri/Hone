@@ -3,7 +3,7 @@
   "migrations": {
     "count": 396,
     "last": "0731_personal_sms_renewal.sql",
-    "sha256": "981c352516cdeda4d2578de8bfc9ba1b79791045f4bf2712346608f12e29e07f"
+    "sha256": "c4132b82f39274811c6dae57d627e40519ecc41a207660b5d6f4de986abbb37a"
   },
   "public": {
     "tables": [
