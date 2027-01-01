@@ -141,6 +141,23 @@ it("stops retrying once the server list no longer contains the signed form", asy
   expect(nav.refresh).toHaveBeenCalledTimes(1);
 });
 
+it("a signed form is not offered again when another form is opened before the page updates", async () => {
+  sign.action.mockResolvedValue({ ok: true, signatureId: "sig" });
+  const other = { ...template, id: "22222222-2222-4222-8222-222222222222", title: "Synthetic second form" };
+  const show = (templates: unknown[]) =>
+    act(async () => root.render(createElement(PortalConsentForms, { templates: templates as never, pageOwner: "owner" })));
+  await fillAndSubmit();
+  await show([template, other]);
+  await act(async () => host.querySelector<HTMLButtonElement>("li:last-child button")!.click());
+  const first = host.querySelector("li:first-child")!;
+  expect(first.textContent).toContain("Signed");
+  expect(first.querySelector("button")).toBeNull();
+  expect(host.querySelector("li:last-child form")).not.toBeNull();
+
+  await show([{ ...template, version: 2, renderedTemplateHash: "hash-2" }, other]);
+  expect(host.querySelector("li:first-child button")?.textContent).toBe("Review and sign");
+});
+
 it("a refused sign shows the error, re-enables signing and does not refresh", async () => {
   sign.action.mockResolvedValue({ ok: false, error: "Synthetic refusal." });
   await fillAndSubmit();

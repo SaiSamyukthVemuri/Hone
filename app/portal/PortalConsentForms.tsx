@@ -20,6 +20,10 @@ export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
   treatmentState?: TreatmentConsentState;
 };
 
+const formKey = (pageOwner: string, t: ConsentFormTemplateForSigning) =>
+  JSON.stringify([pageOwner, t.id, t.renderedTemplateHash, t.form_type]);
+const signedLabel = (t: ConsentFormTemplateForSigning) => (t.form_type === "photo_consent" ? "Submitted" : "Signed");
+
 export function PortalConsentForms({
   templates,
   pageOwner,
@@ -28,6 +32,8 @@ export function PortalConsentForms({
   pageOwner: string;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  // Constraint: kept here, not in the form, so opening another form never offers a signed one again.
+  const [signedKeys, setSignedKeys] = useState<readonly string[]>([]);
   const [signing, beginSigning, isSigning] = useSubmissionTransition();
 
   if (templates.length === 0) return null;
@@ -41,14 +47,19 @@ export function PortalConsentForms({
         Forms to review
       </h2>
       <ul className="flex flex-col gap-3">
-        {templates.map((t) => (
+        {templates.map((t) => {
+          const key = formKey(pageOwner, t);
+          const signed = signedKeys.includes(key);
+          return (
           <li key={t.id}>
             {openId === t.id ? (
               <PortalConsentSignForm
-                key={JSON.stringify([pageOwner, t.id, t.renderedTemplateHash, t.form_type])}
+                key={key}
                 template={t}
                 pageOwner={pageOwner}
                 pending={signing}
+                signed={signed}
+                onSigned={() => setSignedKeys((keys) => [...keys, key])}
                 startTransition={beginSigning}
                 onCancel={() => { if (!isSigning()) setOpenId(null); }}
               />
@@ -68,7 +79,7 @@ export function PortalConsentForms({
                     className="text-[13px] font-medium"
                     style={{ color: "#6B6B6B" }}
                   >
-                    {t.treatmentState ? TREATMENT_CONSENT_STATUS_LABEL[t.treatmentState] : "Not signed"}
+                    {signed ? signedLabel(t) : t.treatmentState ? TREATMENT_CONSENT_STATUS_LABEL[t.treatmentState] : "Not signed"}
                   </p>
                 </header>
                 {t.description && (
@@ -79,7 +90,7 @@ export function PortalConsentForms({
                     {t.description}
                   </p>
                 )}
-                <button
+                {!signed && <button
                   type="button"
                   disabled={signing}
                   onClick={() => { if (!isSigning()) setOpenId(t.id); }}
@@ -90,11 +101,12 @@ export function PortalConsentForms({
                   }}
                 >
                   Review and sign
-                </button>
+                </button>}
               </article>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );
@@ -105,12 +117,16 @@ function PortalConsentSignForm({
   pageOwner,
   onCancel,
   pending,
+  signed,
+  onSigned,
   startTransition,
 }: {
   template: ConsentFormTemplateForSigning;
   pageOwner: string;
   onCancel: () => void;
   pending: boolean;
+  signed: boolean;
+  onSigned: () => void;
   startTransition: (action: () => Promise<void>) => void;
 }) {
   const [signatureName, setSignatureName] = useState("");
@@ -121,7 +137,6 @@ function PortalConsentSignForm({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
-  const [signed, setSigned] = useState(false);
   const [pageUpdateStale, setPageUpdateStale] = useState(false);
   const [, retryRender] = useState(0);
 
@@ -182,7 +197,7 @@ function PortalConsentSignForm({
         setError(r.error);
         return;
       }
-      setSigned(true);
+      onSigned();
     });
   }
 
@@ -331,9 +346,7 @@ function PortalConsentSignForm({
         >
           {signed && <SuccessCheck size="sm" />}
           {signed
-            ? isPhotoConsent
-              ? "Submitted"
-              : "Signed"
+            ? signedLabel(template)
             : pending
             ? isPhotoConsent
               ? "Submitting..."

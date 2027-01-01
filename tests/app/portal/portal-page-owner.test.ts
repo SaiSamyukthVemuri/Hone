@@ -37,7 +37,8 @@ vi.mock("@/lib/stripe/setup-intent", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
-      const rows: Record<string, () => Row> = {
+      const rows: Record<string, () => Row | null> = {
+        client_consent_signatures: () => null,
         clients: () => ({ id: h.session.clientId, archived_at: null }),
         consent_form_templates: () => ({ ...template, studio_id: STUDIO, status: "active", form_type: h.formType }),
         client_payment_methods: () => ({ id: "card-1", brand: "visa", last4: "4242" }),
@@ -46,6 +47,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.eq = () => q;
+      q.order = () => q;
+      q.limit = () => q;
       q.insert = (row: Row) => { h.signatures.push(row); return q; };
       q.maybeSingle = async () => ({ data: rows[table]!(), error: null });
       q.single = async () => ({ data: { id: "sig-1" }, error: null });
