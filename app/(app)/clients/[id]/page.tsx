@@ -845,6 +845,7 @@ export default async function ClientCheatSheetPage({
                 services={services}
                 defaultDate={today}
                 timezone={studio.timezone}
+                timeFormat={resolveTimeFormat(studio)}
                 isOwner={practitioner.role === "owner"}
                 practitionerCapacityEnabled={studio.practitioner_capacity_enabled === true}
                 currentPractitionerId={practitioner.id}

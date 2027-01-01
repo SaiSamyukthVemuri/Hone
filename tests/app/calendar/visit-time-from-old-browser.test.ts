@@ -124,12 +124,12 @@ const move = ({ tz, day, offset }: Studio) => render(h(MoveAppointmentDialog, {
 const rebook: DashboardRebook = {
   appointmentId: APPT, dashboardHref: "/dashboard", clientId: "person", clientName: "Mo", serviceId: "treatment", practitionerId: "owner", durationMinutes: 45, next: null,
 };
-const quickBook = ({ tz, day }: Studio) => render(h(DashboardRebookContext.Provider, { value: rebook }, h(QuickBookDrawer, {
-  open: true, draft: { localDate: day, localTime: "11:00" }, clients: [], services, studioTimezone: tz, timeFormat: "12h",
+const quickBook = ({ tz, day }: Studio, localTime = "11:00", isOpen = true) => render(h(DashboardRebookContext.Provider, { value: rebook }, h(QuickBookDrawer, {
+  open: isOpen, draft: isOpen ? { localDate: day, localTime } : null, clients: [], services, studioTimezone: tz, timeFormat: "12h",
   practitionerCapacityEnabled: false, isOwner: true, currentPractitionerId: "owner", currentPractitionerName: "Owner", onClose: vi.fn(),
 })));
 const clientPage = ({ tz, day }: Studio) => render(h(BookAppointment, {
-  clientId: "person", services, defaultDate: day, timezone: tz, isOwner: true, practitionerCapacityEnabled: false,
+  clientId: "person", services, defaultDate: day, timezone: tz, timeFormat: "12h", isOwner: true, practitionerCapacityEnabled: false,
   currentPractitionerId: "owner", currentPractitionerName: "Owner", initiallyOpen: true,
 }));
 
@@ -185,16 +185,71 @@ describe.each(CASES)("$tz on $day in a browser whose clock rules are $browser", 
   });
 });
 
-describe("a typed time that the clock change skips or repeats is stored as before", () => {
-  const toronto = (day: string) => ({ tz: "America/Toronto", day, offset: -5, believed: "America/Toronto" });
-  it.each([
-    ["2027-03-14", "02:30", "2027-03-14T06:30:00.000Z"],
-    ["2027-11-07", "01:30", "2027-11-07T05:30:00.000Z"],
-  ])("%s %s", async (day, time, stored) => {
-    await moveToCustom(toronto(day), time);
-    act(() => root.unmount());
-    root = createRoot(host);
-    await quickBookCustom(toronto(day), time);
-    expect(server.saved.map((s) => s.args.p_new_starts_at ?? s.args.p_starts_at)).toEqual([stored, stored]);
+async function clientPageCustom(studio: Studio, time: string) {
+  open(studio);
+  await clientPage(studio);
+  await click(checkbox(0));
+  await type('input[type="time"]', time);
+  await click(checkbox(-1));
+}
+
+describe("a typed time inside a clock change is never saved as another time", () => {
+  const toronto = (day: string): Studio => ({ tz: "America/Toronto", day, offset: -5, believed: "America/Toronto" });
+  const saved = () => server.saved.map((s) => s.args.p_new_starts_at ?? s.args.p_starts_at);
+  const ways: [string, (studio: Studio, time: string) => Promise<void>, string][] = [
+    ["moving a visit", moveToCustom, "Move appointment"],
+    ["the calendar drawer", quickBookCustom, "Book appointment"],
+    ["the client page", clientPageCustom, "Book out-of-hours"],
+  ];
+
+  it.each(ways)("%s: a skipped time saves nothing until a real time is picked", async (_name, enter, confirm) => {
+    await enter(toronto("2027-03-14"), "02:30");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("2:30 AM doesn't exist on Mar 14, 2027");
+    expect(button(confirm).disabled).toBe(true);
+    await click(button("3:30 AM"));
+    await click(button(confirm));
+    expect(saved()).toEqual(["2027-03-14T07:30:00.000Z"]);
+  });
+
+  it.each(ways)("%s: a repeated time saves the one that is picked", async (_name, enter, confirm) => {
+    await enter(toronto("2027-11-07"), "01:30");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("1:30 AM happens twice on Nov 7, 2027");
+    expect(button(confirm).disabled).toBe(true);
+    await click(button("1:30 AM EST (second)"));
+    await click(button(confirm));
+    expect(saved()).toEqual(["2027-11-07T06:30:00.000Z"]);
+  });
+
+  it("the calendar drawer asks again for the next booking in the repeated hour", async () => {
+    const studio = toronto("2027-11-07");
+    await quickBookCustom(studio, "01:30");
+    await click(button("1:30 AM EST (second)"));
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await quickBook(studio, "01:45", false);
+    await quickBook(studio, "01:45");
+    if (!checkbox(0).checked) await click(checkbox(0));
+    await click(checkbox(-1));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("1:45 AM happens twice");
+    expect(button("Book appointment").disabled).toBe(true);
+    expect(saved()).toEqual([]);
+  });
+
+  it("the server refuses both when the page did not ask", async () => {
+    open(toronto("2027-03-14"));
+    const book = (date: string, time: string) => {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ client_id: "person", service_id: "treatment", local_date: date, local_time: time, allow_outside_availability: "true" })) fd.set(k, v);
+      return onServer(() => server.actions.book(fd as never));
+    };
+    expect(await book("2027-03-14", "02:30")).toMatchObject({ ok: false, error: expect.stringContaining("doesn't exist") });
+    expect(await book("2027-11-07", "01:30")).toMatchObject({ ok: false, error: expect.stringContaining("happens twice") });
+    expect(server.saved).toEqual([]);
+  });
+
+  it("clearing the day on the client page after typing a time keeps the form open and unbookable", async () => {
+    await clientPageCustom(toronto("2027-06-15"), "08:15");
+    expect(button("Book out-of-hours").disabled).toBe(false);
+    await type('input[type="date"]', "");
+    expect(button("Book out-of-hours").disabled).toBe(true);
   });
 });

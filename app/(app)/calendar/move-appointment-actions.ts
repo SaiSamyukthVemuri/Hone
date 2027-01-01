@@ -10,10 +10,12 @@ import {
   filterFutureSlots,
   INTERNAL_SLOT_PACKING,
 } from "@/lib/booking/slots";
-import { utcInstantFromLocal, localTimeString } from "@/lib/booking/tz";
+import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -183,9 +185,14 @@ export type MoveAppointmentResult =
       notificationStatus: MoveNotificationStatus;
       message: string;
     }
-  | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" };
+  | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" }
+  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 export type MoveMode = "available_slot" | "custom_time";
+
+function startOfMinute(iso: string): Date {
+  return new Date(Math.floor(Date.parse(iso) / 60_000) * 60_000);
+}
 
 export async function moveAppointmentAction(input: {
   appointmentId: string;
@@ -193,13 +200,15 @@ export async function moveAppointmentAction(input: {
   expectedEndsAt: string;
   localDate: string;
   localTime?: string;
+  occurrence?: string | null;
   slotStartsAt?: string;
   mode: MoveMode;
   outsideAvailabilityConfirmed: boolean;
   targetPractitionerId?: string | null;
+  sameDayAck?: string | null;
 }): Promise<MoveAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
-  const { expectedStartsAt, expectedEndsAt, localDate, localTime: typedTime, slotStartsAt } = input ?? {};
+  const { expectedStartsAt, expectedEndsAt, localDate, localTime: typedTime, occurrence, slotStartsAt } = input ?? {};
   const mode = input?.mode;
   const requestedTarget =
     typeof input?.targetPractitionerId === "string" && UUID_RE.test(input.targetPractitionerId)
@@ -277,9 +286,12 @@ export async function moveAppointmentAction(input: {
     return { ok: false, error: "We couldn't move the appointment. Please try again." };
   }
 
-  const localTime = slotStartsAt ? localTimeString(new Date(slotStartsAt), studio.timezone) : typedTime!;
-  const newStart = utcInstantFromLocal(localDate, localTime, studio.timezone);
-  if (Number.isNaN(newStart.getTime()) || newStart.getTime() <= Date.now()) {
+  const choice = slotStartsAt
+    ? { ok: true as const, instant: startOfMinute(slotStartsAt) }
+    : appointmentStartFromLocal(localDate, typedTime!, studio.timezone, resolveTimeFormat(studio), occurrence);
+  if (choice && !choice.ok) return { ok: false, error: choice.error };
+  const newStart = choice?.instant;
+  if (!newStart || newStart.getTime() <= Date.now()) {
     return { ok: false, error: "Choose a valid future time." };
   }
 
@@ -297,11 +309,7 @@ export async function moveAppointmentAction(input: {
         ),
       );
       const targetMs = newStart.getTime();
-      const isOffered = offered.some(
-        (s) =>
-          utcInstantFromLocal(localDate, localTimeString(new Date(s.start), studio.timezone), studio.timezone).getTime() ===
-          targetMs,
-      );
+      const isOffered = offered.some((s) => startOfMinute(s.start).getTime() === targetMs);
       if (!isOffered) {
         return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
       }
@@ -311,6 +319,25 @@ export async function moveAppointmentAction(input: {
       if (!message.startsWith("availability_read_failed:")) throw err;
       console.error("move_appointment_advisory_read_failed");
       return { ok: false, error: "We couldn't move the appointment. Please try again." };
+    }
+  }
+
+  if (appt.client_id && localDateString(new Date(appt.starts_at), studio.timezone) !== localDate) {
+    const rls = await observeDb().catch(() => null);
+    const sameDay = rls
+      ? await checkSameDay(rls, {
+          studioId: studio.id,
+          clientId: appt.client_id,
+          timezone: studio.timezone,
+          timeFormat: resolveTimeFormat(studio),
+          proposedStart: newStart,
+          durationMinutes: appt.duration_minutes,
+          excludeAppointmentId: appointmentId,
+          ack: typeof input.sameDayAck === "string" ? input.sameDayAck : null,
+        })
+      : { kind: "proceed" as const };
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
     }
   }
 

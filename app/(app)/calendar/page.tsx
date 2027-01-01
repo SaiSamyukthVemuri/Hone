@@ -118,8 +118,6 @@ function parseView(raw: string | undefined): "day" | "week" | "month" {
   return raw === "month" ? "month" : raw === "day" ? "day" : "week";
 }
 
-const DATE_PARAM_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 function startGridReads(studioId: string) {
   const domain = startPerfSpan("calendar.domain");
   const practitioners = getPractitionersForStudio(studioId);
@@ -152,6 +150,8 @@ export default async function CalendarPage({
       )
     : Promise.resolve(undefined);
   const params = await searchParams;
+  const day = isRealLocalDate(params.day) ? params.day : undefined;
+  const week = isRealLocalDate(params.week) ? params.week : undefined;
   const today = todayInTz(studio.timezone);
   const rebook = await loadDashboardRebook(params.rebook, params.rebookPeriod, studio, today, timeFormat);
   if (params.rebook !== undefined && !rebook) {
@@ -178,7 +178,7 @@ export default async function CalendarPage({
       today,
       isOwner,
       practitioner,
-      dayParam: params.day,
+      dayParam: day,
       rebookId: params.rebook,
       peopleParam: params.people,
       reviewAssignmentsHref,
@@ -192,8 +192,8 @@ export default async function CalendarPage({
       timeFormat,
       today,
       monthParam: params.month,
-      dayParam: params.day,
-      lastWeekParam: params.week,
+      dayParam: day,
+      lastWeekParam: week,
       rebookId: params.rebook,
       peopleParam: params.people,
       isOwner,
@@ -203,11 +203,11 @@ export default async function CalendarPage({
     });
   }
 
-  const weekStartParam = params.day ?? params.week ?? startOfWeek(today);
+  const weekStartParam = day ?? week ?? startOfWeek(today);
   const weekStart = startOfWeek(weekStartParam);
   const weekEnd = addDays(weekStart, 6);
   const initialSelectedDate =
-    params.day ?? (today >= weekStart && today <= weekEnd ? today : weekStart);
+    day ?? (today >= weekStart && today <= weekEnd ? today : weekStart);
 
   const { startUtc, endUtc } = calendarLoadRange("week", weekStart, studio.timezone);
   const reads = initialReads ?? startGridReads(studio.id);
@@ -556,7 +556,7 @@ async function renderMonthView(opts: {
   const monthEnd = firstOfNextMonthString(monthAnchor);
   const requestedDay = opts.dayParam;
   const initialDay = today >= monthAnchor && today < monthEnd ? today : monthAnchor;
-  const selectedDate = requestedDay && DATE_PARAM_RE.test(requestedDay) &&
+  const selectedDate = requestedDay &&
     requestedDay >= monthAnchor && requestedDay <= addDays(monthEnd, -1) ? requestedDay : initialDay;
   const prevMonth = firstOfPreviousMonthString(monthAnchor);
   const nextMonth = firstOfNextMonthString(monthAnchor);
@@ -736,7 +736,7 @@ async function renderTeamDayView(opts: {
   reviewAssignmentsHref: Promise<string | undefined>;
 }) {
   const { rebook, studio, timeFormat, today, isOwner, practitioner, peopleParam, reviewAssignmentsHref } = opts;
-  const date = opts.dayParam && DATE_PARAM_RE.test(opts.dayParam) ? opts.dayParam : today;
+  const date = opts.dayParam ?? today;
   const capacityEnabled = studio.practitioner_capacity_enabled === true;
 
   const [y, m, d] = date.split("-").map(Number);

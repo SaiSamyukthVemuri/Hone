@@ -10,6 +10,8 @@ import {
   type ServiceMenuItem,
 } from "@/lib/booking/format";
 import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
+import { LocalTimeProblem } from "@/components/booking/LocalTimeProblem";
 import { createDrawerRoster, rankDrawerClients } from "@/lib/clients/drawer-matches";
 import { clientDisplayName } from "@/lib/clients/identity";
 import {
@@ -23,6 +25,8 @@ import {
   fetchLastServiceForClientAction,
 } from "./actions";
 import { buttonClasses } from "@/components/ui/button";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, PRESS_TRANSITION, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
 const FIELD_FLOOR_AND_RING = cx("min-h-11 pointer-fine:min-h-0", FOCUS_RING);
@@ -91,6 +95,7 @@ export function QuickBookDrawer({
   draft,
   clients,
   services,
+  studioTimezone,
   timeFormat,
   practitionerCapacityEnabled,
   isOwner,
@@ -152,6 +157,7 @@ export function QuickBookDrawer({
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
   const [overrideLocalTime, setOverrideLocalTime] = useState<string>("");
+  const [overrideOccurrence, setOverrideOccurrence] = useState<string | null>(null);
   const [overrideDurationMinutes, setOverrideDurationMinutes] =
     useState<string>("");
   const autoOverrideRef = useRef(false);
@@ -161,6 +167,9 @@ export function QuickBookDrawer({
   const [error, setError] = useState<string | null>(null);
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [booking, startBooking] = useTransition();
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  // Constraint: Keep both books exactly what the warning describes, not what the form says by then.
+  const askedRef = useRef<FormData | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -179,12 +188,14 @@ export function QuickBookDrawer({
       setPickedSlot(null);
       setNotes("");
       setError(null);
+      setSameDay(null);
       setEligible([]);
       setEligibleError(null);
       setTarget(initialTarget);
       setOverrideEnabled(false);
       setOverrideConfirmed(false);
       setOverrideLocalTime("");
+      setOverrideOccurrence(null);
       setOverrideDurationMinutes("");
       autoOverrideRef.current = false;
     }
@@ -199,6 +210,7 @@ export function QuickBookDrawer({
   useEffect(() => {
     if (open && draft?.localTime) {
       setOverrideLocalTime(draft.localTime);
+      setOverrideOccurrence(null);
     }
   }, [open, draft?.localTime]);
 
@@ -282,7 +294,7 @@ export function QuickBookDrawer({
   }, [panelShown]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || sameDay || booking) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         onClose();
@@ -305,7 +317,7 @@ export function QuickBookDrawer({
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, onClose, sameDay, booking]);
 
   useEffect(() => {
     if (!open || !draft || !serviceId || (showSelector && !target)) {
@@ -393,7 +405,11 @@ export function QuickBookDrawer({
   const clientMatches = ranked.matches;
   const totalMatches = ranked.total;
 
-  const overrideTimeValid = /^\d{2}:\d{2}$/.test(overrideLocalTime);
+  const overrideChoice =
+    draft
+      ? appointmentStartFromLocal(draft.localDate, overrideLocalTime, studioTimezone, timeFormat, overrideOccurrence)
+      : null;
+  const overrideTimeValid = overrideChoice?.ok === true;
   const parsedOverrideDuration = (() => {
     if (!overrideDurationMinutes) return null;
     const n = parseInt(overrideDurationMinutes, 10);
@@ -460,6 +476,7 @@ export function QuickBookDrawer({
     if (overrideEnabled) {
       fd.set("local_date", draft!.localDate);
       fd.set("local_time", overrideLocalTime);
+      if (overrideOccurrence) fd.set("local_occurrence", overrideOccurrence);
       fd.set("allow_outside_availability", "true");
       if (parsedOverrideDuration != null) {
         fd.set(
@@ -471,9 +488,27 @@ export function QuickBookDrawer({
       fd.set("starts_at", pickedSlot!.start);
     }
     if (notes.trim().length > 0) fd.set("notes", notes);
+    send(fd);
+  }
+
+  function keepBoth(ack: string) {
+    const fd = askedRef.current;
+    if (!fd) return;
+    setError(null);
+    fd.set(SAME_DAY_ACK_FIELD, ack);
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     const targetDate = draft!.localDate;
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
+      if (!r.ok && "sameDay" in r) {
+        askedRef.current = fd;
+        setSameDay(r.sameDay);
+        return;
+      }
+      setSameDay(null);
       if (!r.ok) {
         setError(r.error);
         setOverrideEnabled(false);
@@ -512,6 +547,7 @@ export function QuickBookDrawer({
       <button
         type="button"
         aria-label="Close drawer"
+        disabled={booking}
         onClick={onClose}
         className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
       />
@@ -538,6 +574,7 @@ export function QuickBookDrawer({
           <button
             type="button"
             onClick={onClose}
+            disabled={booking}
             aria-label="Close"
             className={buttonClasses({ variant: "secondary", size: "sm" })}
           >
@@ -880,11 +917,21 @@ export function QuickBookDrawer({
                     value={overrideLocalTime}
                     onChange={(e) => {
                       setOverrideLocalTime(e.target.value);
+                      setOverrideOccurrence(null);
                       markOverrideExplicit();
                     }}
                     className={cx("w-40 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                   />
                 </label>
+                {overrideChoice && !overrideChoice.ok && (
+                  <LocalTimeProblem
+                    problem={overrideChoice}
+                    onPick={(option) => {
+                      setOverrideLocalTime(option.localTime);
+                      setOverrideOccurrence(option.occurrence);
+                    }}
+                  />
+                )}
                 {overrideDurationMinutes !== "" && (
                   <label className="flex flex-col gap-1">
                     <span
@@ -1010,13 +1057,14 @@ export function QuickBookDrawer({
           <button
             type="button"
             onClick={onClose}
+            disabled={booking}
             className={buttonClasses({ variant: "secondary" })}
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={handleSubmit}
+            onClick={() => handleSubmit()}
             disabled={!canBook}
             className={buttonClasses({ variant: "primary" })}
           >
@@ -1024,6 +1072,15 @@ export function QuickBookDrawer({
           </button>
         </footer>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        pending={booking}
+        onKeepBoth={keepBoth}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPickedSlot(null);
+        }}
+      />
     </div>
   );
 }
