@@ -649,7 +649,7 @@ export async function createTreatmentAreaWithEntryAction(
 
   const supabase = await createClient();
 
-  const inv = await resolveProbeInventorySelection(supabase, studio.id, {
+  const inv = await resolveProbeInventorySelection(supabase, studio, {
     probeInventoryItemId: input.probeInventoryItemId ?? null,
     probeKey: probeCheck.columns.probe_key,
     manualLotNumber: input.probeLotNumber ?? null,
@@ -1019,7 +1019,7 @@ export async function updateTreatmentAreaWithEntryAction(
     return { ok: false, error: "Could not load the settings block to save." };
   }
 
-  const inv = await resolveProbeInventorySelection(supabase, studio.id, {
+  const inv = await resolveProbeInventorySelection(supabase, studio, {
     probeInventoryItemId: input.probeInventoryItemId ?? null,
     probeKey: probeCheck.columns.probe_key,
     manualLotNumber: input.probeLotNumber ?? null,

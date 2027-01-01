@@ -90,10 +90,10 @@ describe("setup reminders are dismissable and only the reminder hides", () => {
     expect(item.reason).toBe("Stripe not connected yet");
   });
   it("a supply reminder returns when its expiry date changes", () => {
-    const supply = { ...setup("supply_expiry:s1", "supply_expiry", "Gel"), occurredAt: "2026-12-01" } as DashboardTodoItem;
-    const stored = [{ itemKey: "supply_expiry:s1", instanceToken: "2026-12-01" }];
+    const supply = { ...setup("supply_expiry:s1", "supply_expiry", "Gel"), occurredAt: "2026-12-01", state: "expiring-2026-12-01" } as DashboardTodoItem;
+    const stored = [{ itemKey: "supply_expiry:s1", instanceToken: "expiring-2026-12-01" }];
     expect(applyDismissals(model({ todo: todo([supply]) }), stored, NONE).shown.studioItems).toHaveLength(0);
-    const moved = { ...supply, occurredAt: "2027-01-15" } as DashboardTodoItem;
+    const moved = { ...supply, occurredAt: "2027-01-15", state: "expiring-2027-01-15" } as DashboardTodoItem;
     expect(applyDismissals(model({ todo: todo([moved]) }), stored, NONE).shown.studioItems).toHaveLength(1);
   });
 });

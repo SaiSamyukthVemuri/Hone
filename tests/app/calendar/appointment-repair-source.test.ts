@@ -49,7 +49,7 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
   });
 
   it("touches exactly two tables, both read-only, all via .select()", () => {
-    const froms = (ACTIONS_CODE.match(/\.from\(\s*["'](\w+)["']\s*\)/g) ?? []).sort();
+    const froms = [...new Set(ACTIONS_CODE.match(/\.from\(\s*["'](\w+)["']\s*\)/g) ?? [])].sort();
     expect(froms).toEqual(['.from("appointment_audit")', '.from("appointments")']);
     expect(ACTIONS_CODE).toContain('.select("created_at")');
     expect(ACTIONS_CODE).toContain('.select("status")');

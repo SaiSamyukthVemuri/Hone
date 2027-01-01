@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { SnapshotFigures } from "@/components/practice-snapshot/snapshot-figures";
 
 const h = vi.hoisted(() => ({ count: vi.fn(), load: vi.fn(), soFar: vi.fn(), open: vi.fn(), role: "owner" }));
 vi.mock("server-only", () => ({}));
@@ -177,7 +179,11 @@ describe("the owner report route", () => {
   });
   it("keeps the active practitioner and studio on the owner report", async () => {
     const element = await BusinessOverviewPage({ searchParams: Promise.resolve({ ahead: "next" }) });
-    const suspense = element.props.children[1];
+    const parts = element.props.children as { type: unknown; props: { children: { type: unknown; props: unknown } } }[];
+    const at = parts.findIndex((part) => part.type === Suspense);
+    expect(parts.findIndex((part) => part.props.children?.type === SnapshotFigures)).toBe(at - 1);
+    expect(parts[at - 1]!.props.children.props).toEqual({ studioId: studio.id });
+    const suspense = parts[at]!;
     const report = suspense.props.children;
     expect(report.type).toBe(BookedAhead);
     expect(report.props).toMatchObject({ studio, viewer: { id: "p1", role: "owner" }, week: "next" });

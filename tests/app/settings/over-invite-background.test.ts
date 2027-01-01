@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   replaced: [] as string[],
   admitted: [] as string[],
   batchSeq: 0,
+  openingsLeft: Infinity,
   failedRows: [] as { id: string; entry_id: string }[],
   claimThrows: false,
   claimCalls: [] as { batchId: string | null; actorUserId: string | null }[],
@@ -41,6 +42,13 @@ vi.mock("@/lib/supabase/queries", () => ({
   }),
 }));
 vi.mock("@/lib/waitlist/send-time-fit", () => ({ computeConsultationFit: async () => ({ ok: true, fit: 0 }) }));
+vi.mock("@/lib/waitlist/batch-send-check-live", () => ({
+  liveOpeningIo: () => ({
+    now: () => new Date("2026-12-03T12:00:00Z"),
+    studio: async () => ({ slug: "st", timezone: "UTC", bufferMinutes: 0 }),
+    slots: async ({ dates }: { dates: string[] }) => ({ ok: true, slots: h.admitted.length < h.openingsLeft ? [{ start: `${dates[0]}T15:00:00Z`, end: `${dates[0]}T15:30:00Z` }] : [], scanned: dates, skippedOutsideHorizon: [] }),
+  }),
+}));
 vi.mock("@/lib/waitlist/over-invite-deliver", () => ({
   mayStillSend: async () => "sendable" as const,
   deliverIssued: async (_s: string, _i: unknown, entryId: string) => h.delivery(entryId),
@@ -98,7 +106,7 @@ function sendForm(count: number, from = 1) {
 const cron = (auth?: string) => GET(new Request("http://x/api/cron/waitlist-invitation-batches", { headers: auth ? { authorization: auth } : {} }));
 const count = (state: string, reason?: string) => h.items.filter((x) => x.state === state && (reason === undefined || x.reason === reason)).length;
 beforeEach(() => {
-  h.claimCalls = []; h.items = []; h.replaced = []; h.admitted = []; h.batchSeq = 0; h.failedRows = [];
+  h.claimCalls = []; h.items = []; h.replaced = []; h.admitted = []; h.batchSeq = 0; h.failedRows = []; h.openingsLeft = Infinity;
   h.delivery = () => "accepted";
   process.env.CRON_SECRET = "test-secret-value";
 });
@@ -125,6 +133,14 @@ describe("confirm once, the background route finishes", () => {
     expect(count("sent")).toBe(60);
     expect(h.admitted).toHaveLength(60);
     expect(new Set(h.admitted).size).toBe(60);
+  });
+  it("an opening that fills during the run stops the invitations after it", async () => {
+    h.items = Array.from({ length: 5 }, (_, n) => ({ itemId: `x${n}`, entryId: `e${n}`, batchId: "bx", studioId: STUDIO, state: "pending", reason: null, sentCount: 0 }));
+    h.openingsLeft = 2;
+    const res = await (await cron("Bearer test-secret-value")).json();
+    expect(res).toMatchObject({ ok: true, claimed: 5, sent: 2 });
+    expect(h.admitted).toEqual(["e0", "e1"]);
+    expect(count("skipped", "opening_filled")).toBe(3);
   });
   it("the confirm action's inline round serves ITS batch only; another queued batch is untouched", async () => {
     h.items.push(...Array.from({ length: 3 }, (_, n) => ({ itemId: `o${n}`, entryId: `o${n}`, batchId: "other-batch", studioId: STUDIO, state: "pending", reason: null, sentCount: 0 })));

@@ -16,6 +16,7 @@ import {
   readProspectSuppressionCandidates,
 } from "@/lib/sms/suppression-candidates";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
+import { isFreeTextOptOut } from "@/lib/sms/plain-stop";
 import { APPOINTMENT_SMS_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 
 export const runtime = "nodejs";
@@ -122,7 +123,7 @@ export async function POST(req: Request): Promise<Response> {
     return twimlResponse(HELP_TWIML);
   }
 
-  if (!isStopKeyword(body)) {
+  if (!isStopKeyword(body) && !isFreeTextOptOut(body)) {
     logEvent("twilio_inbound_non_stop", { messageSid });
     return twimlResponse(EMPTY_TWIML);
   }

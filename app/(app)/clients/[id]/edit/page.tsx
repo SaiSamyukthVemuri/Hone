@@ -7,6 +7,8 @@ import {
 import { ClientForm, type ClientFormValues } from "@/components/client-form";
 import { baselineFromRow } from "@/lib/clients/profile-baseline";
 import { clientDisplayName } from "@/lib/clients/identity";
+import { upcomingVisitsBlockingArchive } from "@/lib/clients/archive-guard";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { LegalIdentityForm } from "@/components/legal-identity-form";
 import { RevealOnOpen } from "@/components/reveal-on-open";
@@ -47,7 +49,11 @@ export default async function EditClientPage({
 
   const isArchived = c.archived_at != null;
 
-  const legal = await readLegalIdentity(await createClient(), id);
+  const supabase = await createClient();
+  const [legal, upcoming] = await Promise.all([
+    readLegalIdentity(supabase, id),
+    isArchived ? null : upcomingVisitsBlockingArchive(supabase, studio.id, id),
+  ]);
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8">
@@ -124,7 +130,12 @@ export default async function EditClientPage({
               preserved and remain reachable from this page. Real
               client deletion is not supported.
             </p>
-            <ArchiveClientControl clientId={id} clientName={clientDisplayName({ name: c.name, preferred_name: preferredName })} />
+            <ArchiveClientControl clientId={id} clientName={clientDisplayName({ name: c.name, preferred_name: preferredName })}
+              upcoming={upcoming?.ok ? {
+                count: upcoming.count,
+                next: upcoming.next.map((visit) => ({ id: visit.id, label: formatStudioDateTime(visit.starts_at, studio.timezone) })),
+              } : null}
+            />
           </>
         )}
       </section>

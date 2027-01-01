@@ -16,16 +16,16 @@ export type FinishBookingDeps<B> = {
   book: () => Promise<B>;
 };
 
-export type FinishBookingFailure = { ok: false; error: string; intakeSaved: boolean };
+export type FinishBookingFailure = { ok: false; error: string; intakeSaved?: boolean };
 
-export async function finishBooking<B>(
+export async function finishBooking<B extends { ok: boolean }>(
   input: { offered: ReadonlyMap<string, string>; intakeReady: boolean },
   deps: FinishBookingDeps<B>,
-): Promise<B | FinishBookingFailure> {
+): Promise<B | (B & { intakeSaved: boolean }) | FinishBookingFailure> {
   let steps = await deps.loadSteps();
-  if (!steps.ok) return { ok: false, error: STEPS_UNREADABLE, intakeSaved: false };
+  if (!steps.ok) return { ok: false, error: STEPS_UNREADABLE };
 
-  let intakeSaved = false;
+  let intakeSaved = input.intakeReady && !steps.steps.intake;
   if (steps.steps.intake) {
     if (!input.intakeReady) return { ok: false, error: INTAKE_NOT_READY, intakeSaved: false };
     const submitted = await deps.submitIntake();
@@ -45,5 +45,6 @@ export async function finishBooking<B>(
     if (!signed.ok) return { ok: false, error: intakeSaved ? INTAKE_SAVED_SIGN_FAILED : signed.error, intakeSaved };
   }
   if (steps.steps.card) return { ok: false, error: CARD_NOT_READY, intakeSaved };
-  return deps.book();
+  const booked = await deps.book();
+  return booked.ok || !intakeSaved ? booked : { ...booked, intakeSaved };
 }
