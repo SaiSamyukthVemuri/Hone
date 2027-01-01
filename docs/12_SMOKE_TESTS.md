@@ -754,7 +754,7 @@ Expected on the safe route:
 | `X-Frame-Options` | `DENY` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-| `Permissions-Policy` | starts with `camera=("https://*.withpersona.com"), microphone=(), geolocation=()`, ... |
+| `Permissions-Policy` | starts with `camera=(), microphone=(), geolocation=()`, ...; only `/settings/integrations/text-messaging` starts with `camera=(self "https://inquiry.withpersona.com")` |
 
 Expected on token routes: all of the above EXCEPT `Referrer-Policy` flips to `no-referrer` and `X-Robots-Tag: noindex, nofollow` is added.
 

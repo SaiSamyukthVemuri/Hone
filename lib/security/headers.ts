@@ -43,7 +43,7 @@ const RESTRICTED_FEATURES = [
   "interest-cohort=()",
 ].join(", ");
 
-const PERMISSIONS_POLICY_VALUE = 'camera=("https://*.withpersona.com"), ' + RESTRICTED_FEATURES;
+const PERMISSIONS_POLICY_VALUE = "camera=(), " + RESTRICTED_FEATURES;
 
 export function senderVerificationHeaders(): SecurityHeader[] {
   return [{ key: "Permissions-Policy", value: 'camera=(self "https://inquiry.withpersona.com"), ' + RESTRICTED_FEATURES }];

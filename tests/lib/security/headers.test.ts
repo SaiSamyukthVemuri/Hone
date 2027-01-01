@@ -42,11 +42,23 @@ describe("buildGlobalSecurityHeaders", () => {
     const global = findHeader(headers, "Permissions-Policy")!.value;
     expect(senderVerificationHeaders()).toEqual([{
       key: "Permissions-Policy",
-      value: global.replace('camera=("https://*.withpersona.com")', 'camera=(self "https://inquiry.withpersona.com")'),
+      value: global.replace('camera=()', 'camera=(self "https://inquiry.withpersona.com")'),
     }]);
     const config = readFileSync("next.config.ts", "utf8");
     expect(config).toMatch(/source: "\/settings\/integrations\/text-messaging",\s*headers: senderVerificationHeaders\(\)/);
     expect(config.indexOf("headers: senderVerificationHeaders()")).toBeGreaterThan(config.indexOf("headers: GLOBAL_SECURITY_HEADERS"));
+  });
+  it("opens the camera on the texting setup page and on no other page", async () => {
+    const { default: config } = await import("@/next.config");
+    const { pathToRegexp } = await import("next/dist/compiled/path-to-regexp");
+    const rules = await (config as { headers: () => Promise<{ source: string; headers: { key: string; value: string }[] }[]> }).headers();
+    const policy = (path: string) => rules
+      .filter((rule) => pathToRegexp(rule.source).test(path))
+      .flatMap((rule) => rule.headers).filter((h) => h.key === "Permissions-Policy").at(-1)!.value;
+    expect(policy("/settings/integrations/text-messaging")).toContain('camera=(self "https://inquiry.withpersona.com")');
+    for (const path of ["/", "/settings/integrations", "/settings/integrations/text-messaging/other", "/clients/1", "/portal", "/book/studio"]) {
+      expect(policy(path), path).toMatch(/^camera=\(\), /);
+    }
   });
   it("global Referrer-Policy is strict-origin-when-cross-origin", () => {
     const h = findHeader(headers, "Referrer-Policy");
@@ -54,8 +66,8 @@ describe("buildGlobalSecurityHeaders", () => {
   });
   it("Permissions-Policy locks down camera, microphone, geolocation, payment, ...", () => {
     const h = findHeader(headers, "Permissions-Policy");
-    expect(h?.value).toContain('camera=("https://*.withpersona.com")');
-    expect(h?.value).not.toMatch(/camera=\([^)]*self/);
+    expect(h?.value).toMatch(/^camera=\(\), /);
+    expect(h?.value).not.toContain("withpersona");
     expect(h?.value).toContain("microphone=()");
     expect(h?.value).toContain("geolocation=()");
     expect(h?.value).toContain("payment=()");
