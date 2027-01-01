@@ -119,13 +119,13 @@ describe("the run", () => {
 });
 
 describe("the command itself", () => {
-  const start = (env: Record<string, string>, input = `${FROM}\n${TO}\n`, args = ["--apply"]) => {
-    const r = spawnSync(process.execPath, ["scripts/sms-record-stop.mjs", "--message-sid", SID, "--sent-to", "known", ...args], {
+  const start = (env: Record<string, string>, input = `${FROM}\n${TO}\n`, args = ["--apply"], preload = "") => {
+    const r = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, "scripts/sms-record-stop.mjs", "--message-sid", SID, "--sent-to", "known", ...args], {
       encoding: "utf8",
       input,
       env: { PATH: process.env.PATH ?? "", HONE_OPS_DB_URL: "postgres://nobody:secretword@127.0.0.1:1/none", ...env } as unknown as NodeJS.ProcessEnv,
     });
-    return { code: r.status, out: r.stdout + r.stderr };
+    return { code: r.status, out: r.stdout + r.stderr, printed: r.stdout };
   };
   const SECRETS = [FROM.slice(2), TO.slice(2), KEY, hashed.p_phone_hashes[0]!.hash, "secretword"];
   it.each<[string, Record<string, string>, string | undefined, RegExp]>([
@@ -138,6 +138,26 @@ describe("the command itself", () => {
     expect(code).toBe(1);
     expect(out).toMatch(said);
     for (const secret of SECRETS) expect(out).not.toContain(secret);
+  });
+  it("refuses numbers typed at a terminal, before it reads any", () => {
+    const { code, out } = start(KEYS, undefined, [], 'Object.defineProperty(process.stdin, "isTTY", { value: true })');
+    expect(code).toBe(1);
+    expect(out).toMatch(/^refused: pipe the numbers in/);
+  });
+  it.each([
+    ["known to be on file", { used: true, on_file: true }, 0, "duplicate"],
+    ["refused", { from_is_hone: true }, 1, "refused_from_is_a_hone_number"],
+  ])("a STOP %s prints the mode and the result word, and nothing else", (_name, state, exit, result) => {
+    const answers = `
+      import { createRequire } from "node:module";
+      const { Client } = createRequire(${JSON.stringify(`${process.cwd()}/package.json`)})("pg");
+      Client.prototype.connect = async () => {};
+      Client.prototype.end = async () => {};
+      Client.prototype.query = async () => ({ rows: [${JSON.stringify({ ...CLEAR, ...state })}] });`;
+    const { code, out, printed } = start(KEYS, undefined, [], answers);
+    for (const secret of SECRETS) expect(out).not.toContain(secret);
+    expect(printed).toBe(`${JSON.stringify({ mode: "dry-run", result })}\n`);
+    expect(code).toBe(exit);
   });
   it("the runbook's recording step uses it, and says when the plain SQL may still be used", () => {
     const runbook = readFileSync("docs/runbooks/sms-p0-activation.md", "utf8");
