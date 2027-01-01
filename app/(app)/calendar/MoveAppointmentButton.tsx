@@ -58,6 +58,11 @@ export function MoveAppointmentButton({
             router.push(`/calendar/${appointment.id}?client_email=${problem}`);
             return;
           }
+          const url = new URL(window.location.href);
+          if (url.searchParams.has("client_email")) {
+            url.searchParams.delete("client_email");
+            router.replace(`${url.pathname}${url.search}`);
+          }
           router.refresh();
           onMoved?.();
         }}
