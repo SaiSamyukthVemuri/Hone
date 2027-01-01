@@ -71,6 +71,7 @@ const STAYS_STUDIO_READABLE = [
   "app/book/[slug]/waitlist-actions.ts::sms_send_failed",
   "lib/sms/send-appointment.ts::sms_send_failed",
   "app/cancel/[token]/actions.ts::cancellation_email_unconfirmed",
+  "lib/email/client-notice.ts::waitlist_client_email_not_sent",
   "lib/email/notify-appointment-moved.ts::appointment_move_notification_failed",
   "lib/google-calendar/sync/reconcile-heartbeat.ts::DEAD_ROW_EVENT",
   "lib/notifications/practitioner-notifications.ts::input.event",
