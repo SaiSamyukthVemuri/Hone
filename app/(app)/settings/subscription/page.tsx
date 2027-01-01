@@ -175,7 +175,8 @@ export default async function SubscriptionPage({ searchParams }: {
         <p className={secondary}>Your billing address decides the tax on your subscription.</p>
         {profile?.taxIds ? profile.taxIds.length ? profile.taxIds.map((tax, i) => <p key={i} className={secondary}>{tax.type} ending in {tax.last4}</p>) : <p className={secondary}>No tax ID on file.</p>
           : <p className={secondary}>Tax ID details are temporarily unavailable.</p>}</div>
-        {editTax && <form action={portal}><Button size="sm" type="submit">Update address or tax ID</Button></form>}
+        {editTax && <form action={portal} className="space-y-1.5"><Button size="sm" type="submit">Update address or tax ID</Button>
+          <p className={secondary}>On Stripe’s page, open Wallet, then Edit profile.</p></form>}
       </div>
     </section>
     <section aria-labelledby="billing-invoices" className={section}>
