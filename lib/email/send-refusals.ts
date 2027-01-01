@@ -47,7 +47,7 @@ export function normalizeProviderRefusalCode(
     : "unrecognized_provider_error";
 }
 
-// Constraint: the provider's own names for a request it turned down; application_error and the idempotency conflicts prove nothing.
+// Constraint: only names that prove the provider took nothing; other errors stay unknown.
 const PROVEN_REFUSAL_NAMES: ReadonlySet<string> = new Set([
   "validation_error", "missing_required_field", "invalid_to_address", "invalid_from_address", "invalid_attachment",
   "invalid_parameter", "invalid_access", "invalid_region", "missing_api_key", "restricted_api_key", "invalid_api_key",

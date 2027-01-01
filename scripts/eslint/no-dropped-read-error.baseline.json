@@ -8,8 +8,7 @@
   ],
   "app/(app)/calendar/actions.ts": [
     "bookAppointmentForClientAction { data: created } from(\"appointments\")",
-    "cancelAppointmentAction { data: appt } from(\"appointments\")",
-    "cancelAppointmentAction { data: client } from(\"clients\")"
+    "cancelAppointmentAction { data: appt } from(\"appointments\")"
   ],
   "app/(app)/calendar/check-practitioner/actions.ts": [
     "reassignOpenAppointmentAction { data: appt } from(\"appointments\")",
