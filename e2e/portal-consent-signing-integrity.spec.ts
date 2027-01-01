@@ -272,4 +272,38 @@ test.describe("portal consent signing integrity (real page, real action)", () =>
       await staffContext.close();
     }
   });
+  test("E: a double tap, a lost answer and a second tab store one signature, and the form is not offered again", async ({
+    page,
+  }) => {
+    const seed = await seedE2eStudio();
+    const clientId = await seedClient(seed.studioId);
+    await seedLiveTemplate(seed.studioId, "treatment_consent", TITLE_V1, BODY_V1);
+    await establishPortalSession(page, seed.studioId, clientId);
+    const secondTab = await page.context().newPage();
+    for (const tab of [page, secondTab]) {
+      await openForm(tab, TITLE_V1);
+      await tab.getByLabel("Type your full name to sign").fill("Jane Client");
+      await tab.getByRole("checkbox", { name: "I have read and agree to this form." }).check();
+    }
+
+    let answersLost = 0;
+    await page.route(/\/portal/, async (route) => {
+      if (route.request().method() !== "POST" || answersLost > 0) return route.fallback();
+      answersLost++;
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
+    await page.getByRole("button", { name: "Sign form" }).dblclick();
+    await expect(page.getByText("We couldn’t confirm your signature.")).toBeVisible();
+    expect(answersLost).toBe(1);
+    const stored = await signaturesFor(seed.studioId, clientId);
+    expect(stored).toHaveLength(1);
+
+    for (const tab of [page, secondTab]) {
+      await tab.getByRole("button", { name: "Sign form" }).click();
+      await expect(tab.getByText("Signed current version · v1")).toBeVisible();
+      await expect(tab.getByRole("button", { name: "Review and sign" })).toHaveCount(0);
+      expect(await signaturesFor(seed.studioId, clientId)).toEqual(stored);
+    }
+  });
 });

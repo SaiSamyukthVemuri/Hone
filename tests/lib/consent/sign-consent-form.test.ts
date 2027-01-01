@@ -39,17 +39,17 @@ function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "insert" = "select";
   let inserted: Row | null = null;
+  let newestFirst = false;
 
   function run() {
     if (op === "insert") {
-      const row = { id: `sig-${db[table].length + 1}`, ...inserted };
+      const row: Row = { id: `sig-${db[table].length + 1}`, ...inserted };
+      if (db[table].some((r) => r.id === row.id)) return { data: null, error: { code: "23505" } };
       db[table].push(row);
       return { data: [row], error: null };
     }
-    return {
-      data: db[table].filter((r) => filters.every((f) => f(r))),
-      error: null,
-    };
+    const rows = db[table].filter((r) => filters.every((f) => f(r)));
+    return { data: newestFirst ? rows.reverse() : rows, error: null };
   }
 
   const builder: Record<string, unknown> = {
@@ -63,6 +63,11 @@ function makeBuilder(table: keyof typeof db) {
       filters.push((r) => r[col] === val);
       return builder;
     },
+    order: () => {
+      newestFirst = true;
+      return builder;
+    },
+    limit: () => builder,
     maybeSingle: () => {
       const res = run();
       const rows = (res.data ?? []) as Row[];
@@ -237,5 +242,65 @@ describe("the core returns typed reasons the caller can branch on", () => {
     seed("treatment_consent");
     const res = await call();
     expect(res.ok === true && res.templateVersion).toBe(1);
+  });
+});
+
+describe("one signing is stored once", () => {
+  const id = (r: Awaited<ReturnType<typeof call>>) => (r.ok ? r.signatureId : r.reason);
+
+  it("signing the same form version again gives back the first signature", async () => {
+    seed("treatment_consent");
+    const first = await call();
+    expect(first.ok).toBe(true);
+    expect(await call()).toEqual(first);
+    expect(await call({ interaction: { typedName: "  jane CLIENT " } })).toEqual(first);
+    expect(db.client_consent_signatures).toHaveLength(1);
+    expect(db.client_consent_signatures[0].signature_name).toBe("Jane Client");
+  });
+
+  it("two requests at the same moment store one signature and both get it", async () => {
+    seed("treatment_consent");
+    const both = await Promise.all([call(), call()]);
+    expect(both[0].ok).toBe(true);
+    expect(both[1]).toEqual(both[0]);
+    expect(db.client_consent_signatures).toHaveLength(1);
+  });
+
+  it("a changed photo answer is a new signature each time, also when it changes back", async () => {
+    seed("photo_consent");
+    const ids: string[] = [];
+    for (const response of ["accepted", "denied", "accepted"]) ids.push(id(await call({ interaction: { response } })));
+    expect(new Set(ids).size).toBe(3);
+    expect(db.client_consent_signatures.map((r) => r.response)).toEqual(["accepted", "denied", "accepted"]);
+  });
+
+  it("another typed name is another signature", async () => {
+    seed("treatment_consent");
+    await Promise.all([call(), call({ interaction: { typedName: "Parent Client" } })]);
+    expect(db.client_consent_signatures.map((r) => r.signature_name)).toEqual(["Jane Client", "Parent Client"]);
+  });
+
+  it("a new version is signed again", async () => {
+    seed("treatment_consent");
+    await call();
+    db.consent_form_templates[0].version = 2;
+    await call({
+      interaction: { renderedTemplateHash: buildConsentTemplateSnapshot({ title: TITLE, body: BODY, version: 2 }).templateHash },
+    });
+    expect(db.client_consent_signatures.map((r) => r.template_version)).toEqual([1, 2]);
+  });
+
+  it("stores nothing when the earlier signature cannot be read", async () => {
+    seed("treatment_consent");
+    const broken = {
+      from: (table: string) => {
+        const builder = makeBuilder(table as keyof typeof db);
+        if (table === "client_consent_signatures") builder.maybeSingle = async () => ({ data: null, error: { code: "57014" } });
+        return builder;
+      },
+    };
+    const res = await call({ admin: broken });
+    expect(id(res)).toBe("signature_lookup_failed");
+    expect(db.client_consent_signatures).toHaveLength(0);
   });
 });
