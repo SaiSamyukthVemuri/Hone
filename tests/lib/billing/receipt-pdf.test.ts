@@ -7,13 +7,13 @@ import {
 import {
   renderReceiptPdf,
   splitOversizedToken,
-  graphemes,
   wrapReceiptText,
   NON_BREAKING_SPACES,
 } from "@/lib/billing/receipt-pdf";
 import {
   UnsupportedReceiptCharacterError,
   findUnsupportedCharacters,
+  graphemes,
   receiptFontPath,
   RECEIPT_FONT_FILES,
 } from "@/lib/billing/receipt-fonts";

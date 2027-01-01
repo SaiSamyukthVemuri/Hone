@@ -1456,7 +1456,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "The numbered receipt issued for each payment or waived fee (migration 0748), with the names, amounts and tax frozen when it was issued. Insert-only. Customer-owned financial record. NOT included in this CSV export yet: field review first, together with the payment and tax tables it was issued from; the owner downloads each receipt as a PDF.",
+      "The numbered receipt issued for each payment or waived fee (migration 0748), with the names, amounts and tax frozen when it was issued. Insert-only, except that an approved erasure removes the client's name and card digits. Customer-owned financial record. NOT included in this CSV export yet: field review first, together with the payment and tax tables it was issued from; the owner downloads each receipt as a PDF.",
   },
   studio_tax_settings: {
     kind: "pending",

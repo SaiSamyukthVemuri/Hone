@@ -2,7 +2,8 @@
 -- 0748: one permanent, numbered receipt for each payment (card, cash, e-transfer, other) and each waived fee.
 --
 -- payment_receipts holds the number (1, 2, 3 within a studio) and the receipt as it was issued. Both are written once, by
--- the database, from database rows. What happened to the payment later (refund, correction, undo) is read live and
+-- the database, from database rows. The one change allowed afterwards is removing a client's name and card digits for an
+-- approved erasure request, by hand as the database owner. What happened to the payment later (refund, correction, undo) is read live and
 -- returned beside the frozen receipt. No role reads or writes the table directly.
 --
 --   issue_payment_receipts          owner, signed in
@@ -45,6 +46,11 @@ language plpgsql volatile set search_path = pg_catalog, pg_temp
 as $$
 begin
   if tg_op = 'DELETE' and not exists (select 1 from public.studios s where s.id = old.studio_id) then return old; end if;
+  -- Constraint: an approved erasure nulls all of these at once and changes nothing else, so no name can be put back.
+  if tg_op = 'UPDATE' and to_jsonb(new) = to_jsonb(old) || jsonb_build_object('snapshot',
+       old.snapshot || '{"client_name": null, "client_preferred_name": null, "client_legal_name": null}'
+       || case when jsonb_typeof(old.snapshot -> 'card') = 'object'
+            then jsonb_build_object('card', (old.snapshot -> 'card') || '{"last4": null}') else '{}' end) then return new; end if;
   raise exception 'payment_receipts: an issued receipt never changes' using errcode = '23514';
 end;
 $$;
@@ -60,7 +66,7 @@ language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
   with payment as (
     select a.client_id, a.appointment_id, 'card'::text as method, a.amount_cents, null::integer as fee_cents, a.currency,
-           a.charged_at as paid_at, 'charge_attempt'::text as sale_kind, a.id as sale_id, a.visit_bill_id as bill_id,
+           a.charged_at as paid_at, null::timestamptz as recorded_at, 'charge_attempt'::text as sale_kind, a.id as sale_id, a.visit_bill_id as bill_id,
            a.tax_settings_id, a.subtotal_cents, a.tax_cents, a.tax_date,
            jsonb_build_object('reason', a.charge_reason, 'livemode', a.stripe_livemode, 'last4', (
              select nullif(btrim(m.last4), '') from public.client_payment_methods m
@@ -69,7 +75,7 @@ as $$
      where p_source = 'charge_attempt' and a.id = p_payment_id and a.studio_id = p_studio_id and a.status = 'succeeded'
        and nullif(a.stripe_payment_intent_id, '') is not null and a.charged_at is not null
     union all
-    select null, e.appointment_id, e.method, e.amount_cents, null, e.currency, e.confirmed_at, 'visit_bill', e.bill_id,
+    select null, e.appointment_id, e.method, e.amount_cents, null, e.currency, e.confirmed_at, e.recorded_at, 'visit_bill', e.bill_id,
            e.bill_id, null, null, null, null, null
       from public.visit_external_payments e
      where p_source = 'visit_external_payment' and e.id = p_payment_id and e.studio_id = p_studio_id
@@ -77,14 +83,14 @@ as $$
     union all
     select null, t.appointment_id, t.method, t.amount_cents,
            case when t.method = 'waived' then coalesce(nullif(t.quoted_amount_cents, 0), t.reference_fee_cents) end,
-           t.currency, t.recorded_at, 'settlement', t.id, null,
+           t.currency, t.recorded_at, t.recorded_at, 'settlement', t.id, null,
            case when t.method <> 'waived' then t.tax_settings_id end, case when t.method <> 'waived' then t.subtotal_cents end,
            case when t.method <> 'waived' then t.tax_cents end, case when t.method <> 'waived' then t.tax_date end, null
       from public.appointment_settlements t
      where p_source = 'settlement' and t.id = p_payment_id and t.studio_id = p_studio_id and t.superseded_at is null
        and t.amount_cents > 0 and t.method in ('paid_cash', 'paid_e_transfer', 'paid_other_external', 'waived')
   ), sale as (
-    select p.client_id, p.appointment_id, p.method, p.amount_cents, p.fee_cents, p.currency, p.paid_at, p.card,
+    select p.client_id, p.appointment_id, p.method, p.amount_cents, p.fee_cents, p.currency, p.paid_at, p.recorded_at, p.card,
            b.id as bill_id, b.total_cents as bill_total_cents,
            case when b.id is null then p.sale_kind else 'visit_bill' end as sale_kind, coalesce(b.id, p.sale_id) as sale_id,
            case when b.id is null then p.tax_settings_id else b.tax_settings_id end as tax_settings_id,
@@ -103,7 +109,7 @@ as $$
   )
   select jsonb_build_object(
     'v', '1', 'method', s.method, 'currency', s.currency, 'amount_cents', s.amount_cents, 'fee_cents', s.fee_cents,
-    'paid_at', s.paid_at, 'card', s.card,
+    'paid_at', s.paid_at, 'recorded_at', s.recorded_at, 'card', s.card,
     'visit_total_cents', s.bill_total_cents,
     'subtotal_cents', s.subtotal_cents, 'tax_cents', s.tax_cents, 'tax_date', s.tax_date,
     'tax_registration', (select nullif(btrim(x.registration_number), '') from public.studio_tax_settings x
@@ -115,7 +121,7 @@ as $$
     'client_legal_name', (select nullif(concat_ws(' ', nullif(btrim(i.legal_given_name), ''), nullif(btrim(i.legal_middle_name), ''),
                                                   nullif(btrim(i.legal_family_name), '')), '')
                             from public.client_legal_identities i where i.client_id = c.id and i.studio_id = p_studio_id),
-    'studio', jsonb_build_object('name', st.name, 'legal_entity_name', st.legal_entity_name, 'address', st.address,
+    'studio', jsonb_build_object('name', st.name, 'address', st.address,
                                  'postcare_contact_email', st.postcare_contact_email, 'owner_email', st.owner_email,
                                  'timezone', coalesce(nullif(btrim(st.timezone), ''), 'America/Toronto')))
     from sale s

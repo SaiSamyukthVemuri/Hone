@@ -1,5 +1,5 @@
-import { localDateString } from "@/lib/booking/tz";
-import { buildReceiptDocument, formatReceiptAmount, type ExternallyCollectedMethod, type ReceiptDetailRow, type ReceiptDocument } from "@/lib/billing/receipt-document";
+import { buildReceiptDocument, formatReceiptAmount, formatReceiptTimestamp, type ExternallyCollectedMethod, type ReceiptDetailRow, type ReceiptDocument } from "@/lib/billing/receipt-document";
+import { printableReceiptText } from "@/lib/billing/receipt-fonts";
 import { withRecordedCardRefunds, type CardReceiptRefundEvidence } from "@/lib/billing/receipt-refunds";
 import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
 import { clientCommunicationName } from "@/lib/clients/identity";
@@ -24,16 +24,16 @@ type Snapshot = {
   tax: { subtotalCents: number; taxCents: number; registration: string | null; lines: Array<{ label: string; rateMilliPct: number; taxCents: number }> } | null;
   appointmentStartsAt: Date | null;
   serviceName: string | null;
-  clientName: string;
+  clientName: string | null;
   clientLegalName: string | null;
-  studio: { name: string; business: string | null; contactEmail: string | null; timezone: string };
+  studio: { name: string; address: string | null; contactEmail: string | null; timezone: string };
 };
 
 type Refund = { id: string; currency: string; amount_cents: number; status: string; reversed_tax_cents: number | null };
 
 type Payment =
   | { method: "card"; card: { reason: string | null; livemode: boolean; last4: string | null }; charge: Charge }
-  | { method: RecordedReceiptMethod };
+  | { method: RecordedReceiptMethod; recordedAt: Date };
 
 type Charge = Omit<CardReceiptRefundEvidence, "amount_cents" | "currency"> & {
   stripe_payment_intent_id: string;
@@ -47,7 +47,7 @@ export const RECEIPT_METHOD_LABEL: Record<RecordedReceiptMethod | "card", string
   card: "Card",
   paid_cash: "Cash",
   paid_e_transfer: "E-transfer",
-  paid_other_external: "Other",
+  paid_other_external: "Other external",
   waived: "Fee waiver",
 };
 
@@ -83,13 +83,15 @@ function parseTax(raw: Json, totalCents: number): Snapshot["tax"] | undefined {
 function parseSnapshot(raw: Json): Snapshot | null {
   const studio = record(raw.studio);
   const paidAt = time(raw.paid_at);
+  // Constraint: 0748 nulls the name only for an approved erasure; a missing or blank name is refused.
+  const erased = raw.client_name === null;
   const clientName = text(raw.client_name);
   const studioName = text(studio?.name);
   const timezone = text(studio?.timezone);
   const visitTotalCents = raw.visit_total_cents ?? null;
   const feeCents = raw.fee_cents ?? null;
   if (raw.v !== "1" || (raw.currency !== "cad" && raw.currency !== "usd") || !cents(raw.amount_cents) || raw.amount_cents === 0
-    || !paidAt || !studio || !clientName || !studioName || !timezone
+    || !paidAt || !studio || (!clientName && !erased) || !studioName || !timezone
     || (visitTotalCents !== null && !cents(visitTotalCents)) || (feeCents !== null && !cents(feeCents))) return null;
   const tax = parseTax(raw, visitTotalCents ?? raw.amount_cents);
   if (tax === undefined) return null;
@@ -102,11 +104,11 @@ function parseSnapshot(raw: Json): Snapshot | null {
     tax,
     appointmentStartsAt: time(raw.appointment_starts_at),
     serviceName: text(raw.service_name),
-    clientName: clientCommunicationName({ name: clientName, preferred_name: text(raw.client_preferred_name) }),
+    clientName: erased ? null : clientCommunicationName({ name: clientName, preferred_name: text(raw.client_preferred_name) }),
     clientLegalName: text(raw.client_legal_name),
     studio: {
       name: studioName,
-      business: [text(studio.legal_entity_name), text(studio.address)].filter(Boolean).join(", ") || null,
+      address: text(studio.address),
       contactEmail: studioClientContactEmail({
         postcare_contact_email: text(studio.postcare_contact_email),
         owner_email: text(studio.owner_email),
@@ -125,8 +127,10 @@ function parsePayment(source: ReceiptSource, snapshot: Json, live: Json): Paymen
     return { method: "card", card: { reason: text(card.reason), livemode: card.livemode, last4: text(card.last4) }, charge: charge as Charge };
   }
   const { method } = snapshot;
-  if (method === "paid_cash" || method === "paid_e_transfer" || method === "paid_other_external") return { method };
-  return method === "waived" && source === "settlement" ? { method } : null;
+  const recordedAt = time(snapshot.recorded_at);
+  if (!recordedAt) return null;
+  if (method === "paid_cash" || method === "paid_e_transfer" || method === "paid_other_external") return { method, recordedAt };
+  return method === "waived" && source === "settlement" ? { method, recordedAt } : null;
 }
 
 export function parseIssuedReceipt(raw: unknown): IssuedReceipt | null {
@@ -156,16 +160,19 @@ const localDate = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-
 
 export function buildIssuedReceiptDocument(receipt: IssuedReceipt): ReceiptDocument | null {
   const { snapshot, payment } = receipt;
-  const document = payment.method === "card" ? cardDocument(receipt, payment) : recordedDocument(receipt, payment.method);
+  const document = payment.method === "card" ? cardDocument(receipt, payment) : recordedDocument(receipt, payment);
   if (!document) return null;
-  const { studio, clientLegalName, serviceName, appointmentStartsAt } = snapshot;
+  const { studio, appointmentStartsAt } = snapshot;
+  const address = printableReceiptText(studio.address ?? "");
+  const serviceName = printableReceiptText(snapshot.serviceName ?? "");
+  const client = snapshot.clientName === null ? "Name removed" : snapshot.clientLegalName;
   return {
     ...document,
     detailRows: [
       row("Receipt number", receipt.number, true),
       row("Studio", studio.name),
-      ...(studio.business ? [row("Business", studio.business)] : []),
-      ...(clientLegalName ? [row("Client", clientLegalName)] : []),
+      ...(address ? [row("Address", address)] : []),
+      ...(client ? [row("Client", client)] : []),
       ...(serviceName ? [row("Service", serviceName)] : []),
       ...(appointmentStartsAt ? [row("Appointment date", localDate(appointmentStartsAt, studio.timezone))] : []),
       ...document.detailRows,
@@ -173,8 +180,15 @@ export function buildIssuedReceiptDocument(receipt: IssuedReceipt): ReceiptDocum
   };
 }
 
-function taxLineRows(tax: NonNullable<Snapshot["tax"]>, money: (cents: number) => string): ReceiptDetailRow[] {
-  return tax.lines.map((line) => row(`${displayTaxLabel(line.label)} (${line.rateMilliPct / 1000}%)`, money(line.taxCents)));
+function taxRows(tax: Snapshot["tax"], visit: boolean, money: (cents: number) => string): ReceiptDetailRow[] {
+  if (!tax) return [];
+  return [
+    row(visit ? "Visit subtotal" : "Subtotal", money(tax.subtotalCents)),
+    ...(tax.lines.length > 0 ? [] : [row(visit ? "Visit tax" : "Tax", money(tax.taxCents))]),
+    ...(tax.registration ? [row("Tax registration", tax.registration)] : []),
+    ...tax.lines.map((line) =>
+      row("Tax detail", `${printableReceiptText(displayTaxLabel(line.label)) || "Tax"}, ${line.rateMilliPct / 1000}% · ${money(line.taxCents)}`)),
+  ];
 }
 
 function cardDocument({ snapshot, refunds }: IssuedReceipt, { card, charge }: Extract<Payment, { method: "card" }>): ReceiptDocument {
@@ -183,7 +197,7 @@ function cardDocument({ snapshot, refunds }: IssuedReceipt, { card, charge }: Ex
   const base = buildReceiptDocument({
     studioName: studio.name,
     studioContactEmail: studio.contactEmail,
-    clientName: snapshot.clientName,
+    clientName: snapshot.clientName ?? "",
     reasonLabel: chargeReasonLabel(card.reason),
     amountCents: snapshot.amountCents,
     currencyCode: currency,
@@ -194,14 +208,7 @@ function cardDocument({ snapshot, refunds }: IssuedReceipt, { card, charge }: Ex
   const visit = visitTotalCents !== null;
   const detailRows = base.detailRows.filter((item) => item.label !== "Studio");
   if (visit) detailRows.push(row("Original visit total", money(visitTotalCents)));
-  if (tax) {
-    detailRows.push(
-      row(visit ? "Visit subtotal" : "Subtotal", money(tax.subtotalCents)),
-      row(visit ? "Visit tax" : "Tax", money(tax.taxCents)),
-      ...taxLineRows(tax, money),
-      ...(tax.registration ? [row("Tax registration", tax.registration)] : []),
-    );
-  }
+  detailRows.push(...taxRows(tax, visit, money));
   const document = {
     ...base,
     detailRows,
@@ -211,12 +218,15 @@ function cardDocument({ snapshot, refunds }: IssuedReceipt, { card, charge }: Ex
   return withRecordedCardRefunds(document, { ...charge, amount_cents: snapshot.amountCents, currency }, refunds, charge.under_review);
 }
 
-type Facts = { lead: string; rows: ReceiptDetailRow[]; taxNote: string };
+type Facts = { lead: string; amounts: ReceiptDetailRow[]; rows: ReceiptDetailRow[]; taxNote: string };
 
-function recordedDocument({ snapshot, state, refunds }: IssuedReceipt, method: RecordedReceiptMethod): ReceiptDocument | null {
+// Constraint: the studio-recorded copy is a draft for owner receipts only; the portal switch keeps it from clients.
+function recordedDocument(
+  { snapshot, state, refunds }: IssuedReceipt, { method, recordedAt }: Extract<Payment, { method: RecordedReceiptMethod }>,
+): ReceiptDocument | null {
   const { studio, paidAt } = snapshot;
   const waived = method === "waived";
-  const title = waived ? "Fee waiver confirmation" : "Payment receipt";
+  const title = waived ? "Fee waiver confirmation" : "Studio-recorded payment receipt";
   const heading = state === "current" ? title : `${title} (no longer valid)`;
   const money = (value: number) => formatReceiptAmount(value, snapshot.currency);
   const facts = state !== "current" ? withdrawnFacts(snapshot, waived, state, money)
@@ -225,24 +235,28 @@ function recordedDocument({ snapshot, state, refunds }: IssuedReceipt, method: R
   return {
     subject: `${heading} from ${studio.name}`,
     headline: heading,
-    greeting: `Hi ${snapshot.clientName},`,
+    greeting: `Hi ${snapshot.clientName ?? "there"},`,
     lead: facts.lead,
     detailRows: [
-      ...(waived ? [] : [row("Payment method", RECEIPT_METHOD_LABEL[method])]),
-      row("Date", localDate(paidAt, studio.timezone)),
+      ...facts.amounts,
+      ...(waived ? [row("Date", localDate(paidAt, studio.timezone))] : [
+        row("Payment method", RECEIPT_METHOD_LABEL[method]),
+        row("Recorded", formatReceiptTimestamp(recordedAt)),
+        ...(paidAt.getTime() === recordedAt.getTime() ? [] : [row("Confirmed", formatReceiptTimestamp(paidAt))]),
+      ]),
       ...facts.rows,
     ],
     contact: studio.contactEmail ? { studioName: studio.name, email: studio.contactEmail, line: `Questions? Contact ${studio.name} at ${studio.contactEmail}.` } : null,
     taxDisclaimer: facts.taxNote,
     supportLine: studio.contactEmail ? "" : `Contact ${studio.name} with questions about this ${waived ? "waiver" : "payment"}.`,
     platformNote: null,
-    footer: studio.name,
+    footer: `${studio.name} via Hone`,
     studioDisplayName: studio.name,
     pdfHeading: heading,
     pdfFooter: "Powered by Hone",
     issuedAt: paidAt,
     pdfTitle: heading,
-    pdfFileName: `${title.toLowerCase().replaceAll(" ", "-")}-${localDateString(paidAt, studio.timezone)}.pdf`,
+    pdfFileName: `${waived ? "fee-waiver-confirmation" : "recorded-payment-receipt"}-${paidAt.toISOString().slice(0, 10)}.pdf`,
   };
 }
 
@@ -250,36 +264,26 @@ function withdrawnFacts(snapshot: Snapshot, waived: boolean, state: Exclude<Rece
   const change = state === "undone" ? "removed" : state;
   return {
     lead: `${snapshot.studio.name} later ${change} this ${waived ? "fee waiver. This confirmation" : "payment record. This receipt"} is no longer valid.`,
-    rows: [row(waived ? "Waiver first recorded" : "Amount first recorded", money(snapshot.amountCents))],
+    amounts: [row(waived ? "Waiver first recorded" : "Amount first recorded", money(snapshot.amountCents))],
+    rows: [],
     taxNote: "",
   };
 }
 
-// Constraint: a waiver is not a payment, so it never shows a payment method or an amount paid.
+// Constraint: a waiver settles the visit, so it never shows a payment method, an amount paid or a balance.
 function waiverFacts({ amountCents, feeCents, studio }: Snapshot, money: (cents: number) => string): Facts {
-  const fee = feeCents !== null && feeCents >= amountCents ? feeCents : amountCents;
-  const remaining = fee - amountCents;
+  const fee = Math.max(feeCents ?? 0, amountCents);
   return {
-    lead: remaining > 0
-      ? `${studio.name} has waived ${money(amountCents)} of your ${money(fee)} fee. The remaining balance is ${money(remaining)}.`
+    lead: fee > amountCents
+      ? `${studio.name} has waived ${money(amountCents)} of your ${money(fee)} fee.`
       : `${studio.name} has waived your ${money(amountCents)} fee. No payment is required.`,
-    rows: [row("Original fee", money(fee)), row("Amount waived", money(amountCents)), row("Remaining balance", money(remaining))],
+    amounts: [row("Original fee", money(fee)), row("Amount waived", money(amountCents))],
+    rows: [],
     taxNote: "",
   };
 }
 
 function paymentFacts({ amountCents, currency, tax, visitTotalCents, studio }: Snapshot, refunds: Refund[], money: (cents: number) => string): Facts | null {
-  const partOfVisit = visitTotalCents !== null && visitTotalCents > amountCents;
-  const rows: ReceiptDetailRow[] = [];
-  if (tax) {
-    rows.push(row(partOfVisit ? "Visit subtotal" : "Subtotal", money(tax.subtotalCents)),
-      ...(tax.lines.length > 0 ? taxLineRows(tax, money) : [row("Tax", money(tax.taxCents))]));
-  }
-  if (partOfVisit) rows.push(row("Visit total", money(visitTotalCents)));
-  rows.push(row("Amount paid", money(amountCents)));
-
-  let lead = `Thank you for your payment of ${money(amountCents)} to ${studio.name}.`;
-  if (partOfVisit) lead += ` This payment is toward a visit total of ${money(visitTotalCents)}.`;
   let refunded = 0;
   let taxReturned = 0;
   for (const refund of refunds) {
@@ -290,14 +294,22 @@ function paymentFacts({ amountCents, currency, tax, visitTotalCents, studio }: S
     taxReturned += reversed;
   }
   if (refunded > amountCents) return null;
+  const rows: ReceiptDetailRow[] = [];
+  let lead = `${studio.name} recorded receiving ${money(amountCents)} outside Hone.`;
   if (refunded > 0) {
-    lead += refunded === amountCents ? " This payment was refunded in full." : ` ${money(refunded)} of this payment was refunded.`;
-    rows.push(row("Refunded", money(refunded)));
-    if (refunds.some((refund) => refund.reversed_tax_cents !== null)) {
-      rows.push(row("Tax refunded", money(taxReturned) + (refunds.every((refund) => refund.reversed_tax_cents !== null) ? "" : " (where recorded)")));
-    }
-    rows.push(row("Paid after refund", money(amountCents - refunded)));
+    lead += ` The studio recorded a ${refunded === amountCents ? "full" : "partial"} refund.`;
+    rows.push(row("Refunds recorded", money(refunded)), row("Amount retained", money(amountCents - refunded)));
+    const withTax = refunds.filter((refund) => refund.reversed_tax_cents !== null).length;
+    if (withTax > 0) rows.push(row("Tax returned", money(taxReturned) + (withTax === refunds.length ? "" : " (recorded portion)")));
   }
-  if (tax?.registration) rows.push(row("Tax registration", tax.registration));
-  return { lead, rows, taxNote: tax && partOfVisit ? "The tax shown is for the whole visit, not only this payment." : "" };
+  const visit = visitTotalCents !== null;
+  if (visit) rows.push(row("Original visit total", money(visitTotalCents)));
+  rows.push(...taxRows(tax, visit, money));
+  return {
+    lead,
+    amounts: [row("Amount recorded", money(amountCents))],
+    rows,
+    taxNote: !tax ? "Tax details are unavailable for this payment."
+      : visit ? "Tax figures apply to the original visit bill as a whole." : "The tax shown is from the studio’s original payment record.",
+  };
 }
