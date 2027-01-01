@@ -215,3 +215,14 @@ describe("keyboard", () => {
     }
   });
 });
+
+it("prices a staff-only service at the client's own price and labels it in the list", async () => {
+  m.load.mockResolvedValue(context({
+    services: [{ id: SVC, name: "Patch test", staffOnly: true, defaultDurationMinutes: 15, priceCents: 5000, practitionerIds: null }],
+    customPricing: [{ service_name: "Patch test", price_cents: 2500, notes: null, effective_from: "2020-01-01" }],
+  }));
+  await mount();
+  expect([...get<HTMLSelectElement>("edit-service")!.options].map((o) => o.text)).toEqual(["Patch test · Staff only"]);
+  expect(host.textContent).toContain("$25.00");
+  expect(host.textContent).not.toContain("$50.00");
+});

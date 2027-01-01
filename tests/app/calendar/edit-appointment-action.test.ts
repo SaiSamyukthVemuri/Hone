@@ -197,7 +197,7 @@ beforeEach(() => {
 describe("loadEditAppointmentAction", () => {
   it("offers services only staff can book, and never an archived or hidden one", async () => {
     const r = await loadEditAppointmentAction({ appointmentId: APPT });
-    expect(r.ok && r.context.services.map((s) => s.name)).toEqual(["Electrolysis 15", "Electrolysis 30", "Patch test · Staff only"]);
+    expect(r.ok && r.context.services.map((s) => [s.name, s.staffOnly])).toEqual([["Electrolysis 15", false], ["Electrolysis 30", false], ["Patch test", true]]);
   });
 
   it("reads settlements as the signed-in owner, since service_role has no grant on that table", async () => {
