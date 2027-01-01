@@ -1,9 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { studioEntry } from "@/lib/booking/studio-subdomains";
 import { updateSession } from "@/lib/supabase/middleware";
 import { LEGACY_WAITLIST_PATH, WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { redirectForLegacyWaitlistPath } from "@/lib/waitlist/path-redirects";
 
 export async function middleware(request: NextRequest) {
+  const entry = studioEntry(request.headers.get("host") ?? request.nextUrl.hostname, request.nextUrl.pathname, request.method);
+  if (entry.kind !== "app") {
+    const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
+    return entry.kind === "redirect"
+      ? NextResponse.redirect(entry.url, { status: 307, headers })
+      : new NextResponse(null, { status: 404, headers });
+  }
+
   if (request.nextUrl.pathname.startsWith(LEGACY_WAITLIST_PATH)) {
     const target = redirectForLegacyWaitlistPath(request.nextUrl.pathname, request.nextUrl.search, WAITLIST_PATH);
     if (target) {

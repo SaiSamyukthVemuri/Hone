@@ -3,6 +3,7 @@ import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { redirect } from "next/navigation";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { publicBookingUrl } from "@/lib/booking/studio-subdomains";
 import { hasAftercare as studioHasAftercare, hasBothPolicies as studioHasBothPolicies, isLaunchComplete } from "@/lib/settings/launch-completion";
 import { CONSENT_SETTINGS_HREF } from "@/lib/consent/launch-readiness";
 import {
@@ -77,7 +78,7 @@ export default async function LaunchChecklistPage() {
   const hasFeedToken = nonEmpty(practitioner.calendar_feed_token_hash);
   const hasSlug = nonEmpty(studio.slug);
   const bookingUrl = hasSlug
-    ? `${getRequiredAppOrigin()}/book/${studio.slug}`
+    ? publicBookingUrl(studio.slug, getRequiredAppOrigin())
     : null;
 
   const rows: Row[] = [

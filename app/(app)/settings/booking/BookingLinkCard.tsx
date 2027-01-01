@@ -5,18 +5,15 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { CopyButton } from "@/components/copy-button";
 
 type Props = {
-  slug: string;
-  origin?: string;
+  url: string;
   variant?: "inline" | "card";
 };
 
 export function BookingLinkCard({
-  slug,
-  origin = "https://hone.care",
+  url,
   variant = "card",
 }: Props) {
-  const url = `${origin}/book/${slug}`;
-  const display = `${origin.replace(/^https?:\/\//, "")}/book/${slug}`;
+  const display = url.replace(/^https?:\/\//, "");
   const textId = useId();
 
   if (variant === "inline") {

@@ -13,6 +13,7 @@ import FirstVisitCardPolicy from "@/components/booking/FirstVisitCardPolicy";
 import { isFirstVisitCardReady } from "@/lib/booking/first-visit-card";
 import { parseBookingCardPolicy, parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { publicBookingUrl } from "@/lib/booking/studio-subdomains";
 import { bookingSettingsErrorSentence } from "@/lib/booking/settings-error-codes";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
 import {
@@ -265,7 +266,7 @@ export async function BookingView({
         <label id="booking-link" className="scroll-mt-24 text-sm font-medium">
           Your booking link
         </label>
-        <BookingLinkCard slug={studio.slug} origin={appOrigin} variant="card" />
+        <BookingLinkCard url={publicBookingUrl(studio.slug, appOrigin)} />
       </section>
 
       <section id="admission-options" className="flex scroll-mt-36 flex-col gap-3">
@@ -343,22 +344,24 @@ export async function BookingView({
         <input type="hidden" name="view" value="link" />
         <FormDirtyGuard name="booking-link" token={Date.now().toString(36)} />
         <label id="booking-slug" className="flex scroll-mt-24 flex-col gap-1.5">
-          <span className="text-sm font-medium">Booking URL slug</span>
+          <span id="booking-slug-label" className="text-sm font-medium">Booking URL slug</span>
           <div className="flex items-stretch">
             <span className="inline-flex items-center rounded-l-md border border-r-0 border-neutral-300 bg-neutral-50 px-3 text-xs text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
               {appOrigin.replace(/^https?:\/\//, "")}/book/
             </span>
             <input
               name="slug"
+              aria-labelledby="booking-slug-label"
+              aria-describedby="booking-slug-hint"
               defaultValue={studio.slug}
               required
               pattern="[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?"
               className="w-full rounded-r-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
             />
           </div>
-          <span className="text-xs text-neutral-500">
-            Lowercase letters, numbers, and dashes. Change at your own risk:
-            old links will stop working.
+          <span id="booking-slug-hint" className="text-xs text-neutral-500">
+            Use lowercase letters, numbers and hyphens. Changing the slug breaks
+            links you’ve already shared.
           </span>
         </label>
 
