@@ -365,6 +365,147 @@ describe("every word order of a request is read the same way", () => {
     expect(misread(messages, false)).toEqual([]);
   });
 
+  it("a message that only mentions stopping, or is about someone else, keeps texts", () => {
+    expect(misread([
+      "Please unsubscribe me from the waitlist, keep texting appointment reminders",
+      "Stop texting my husband, please keep texting me",
+      "Stop texting my wife, keep sending my reminders",
+      "No more texts about sales, but keep texting",
+      "No more texts about sales but keep sending appointment reminders",
+      "Stop texting my wife but keep texting me",
+      "No more texts about sales, keep my reminders, ok?",
+      "Unsubscribe me from the waiting list",
+      "Opt me out of the wait list",
+      "Remove me from the waitlist",
+      "Take me off the waitlist please",
+      "Unsubscribe me from your emails",
+      "Stop texting me offers, keep the appointment reminders",
+      "No more texts about sales but please. Keep sending my reminders",
+      "What does unsubscribe mean?",
+      "What happens if I unsubscribe?",
+      "If I unsubscribe will I still get emails?",
+      "Will I lose my appointment if I opt out of texts?",
+      "What does opt out mean",
+      "What happens when I stop the texts?",
+      "Does unsubscribe cancel my booking?",
+      "Stop texting my husband, keep texting me",
+      "Please stop texting my wife",
+      "Stop sending texts to my daughter",
+      "Stop messaging him",
+      "Don't send texts to my old number",
+      "Stop sending my husband reminders",
+      "Who unsubscribed me?",
+      "I accidentally unsubscribed",
+      "Why was I unsubscribed",
+      "Did I unsubscribe by mistake?",
+      "I think I unsubscribed by accident, please add me back",
+      "My husband wants to unsubscribe",
+      "Should I stop texting this number?",
+      "I'll stop texting you now",
+      "I will stop bothering you",
+      "Sorry I'll stop sending messages",
+      "Can I stop by to pick it up",
+      "I had to stop the car",
+      "The reminders stopped",
+      "Your texts stopped coming",
+      "No more appointments for me this month",
+      "No texts came through",
+      "I got no reminders",
+      "Stop by whenever",
+      "Please resubscribe me",
+      "I want to opt in",
+      "How do I opt back in",
+      "Cancel my reminder call",
+      "Cancel the appointment",
+      "Please end the session at 3",
+      "Thanks for the reminders, no need to stop",
+      "I don't have any messages from you",
+      "I need to cancel",
+      "The text said stop",
+      "It says reply STOP to unsubscribe",
+      "Do I have to text stop?",
+      "When does the bus stop",
+      "You can stop worrying",
+    ], false)).toEqual([]);
+  });
+
+  it("a question or complaint that asks to stop opts out", () => {
+    expect(misread([
+      "Stop texting me, keep texting my husband",
+      "Stop texting me. Keep sending the reminders to my wife",
+      "Stop texting me, keep messaging him",
+      "Stop texting me, continue texting her phone",
+      "Keep texting me? No thanks, please stop texting me.",
+      "You think texts are fine? Stop texting me",
+      "Stop texting me but keep my reminders by email",
+      "I said stop texting me but you keep texting me",
+      "Unsubscribe me from the waitlist and texts",
+      "Stop, you keep texting me",
+      "Stop the texts, keep sending emails",
+      "Stop texting me, keep reminders by email",
+      "Keep texting me and I'll report you. Stop",
+      "Unsubscribe me from your list",
+      "Unsubscribe from everything",
+      "Take me off the waitlist and stop texting me",
+      "How do I unsubscribe?",
+      "How do I opt out",
+      "How can I stop these texts?",
+      "How do I stop getting texts",
+      "Can I unsubscribe please",
+      "Can you unsubscribe me",
+      "I want to unsubscribe",
+      "I'd like to unsubscribe",
+      "I would like to opt out",
+      "Please unsubscribe",
+      "Unsubscribe me from texts",
+      "unsubscribe",
+      "I need to unsubscribe from this",
+      "Stop texting me and my husband",
+      "Stop texting my husband and me",
+      "Stop texting my phone",
+      "Please stop texting my cell number",
+      "Stop texting my work phone",
+      "I wish you would stop texting me",
+      "I'd be happy if you would stop these texts",
+      "I thought you will stop texting me",
+      "What part of stop texting me don't you understand",
+      "If you text me again I'll report you, stop",
+      "Will you stop texting me",
+      "Would you please stop sending me texts",
+      "Why are you still texting me? Stop",
+      "When will you stop texting me",
+      "Who is this? stop texting me",
+      "Wrong number stop texting me",
+      "Wrong number please remove me",
+      "I've asked you to unsubscribe me",
+      "This is not her number, stop texting me",
+      "Opt me out of reminders",
+    ], true)).toEqual([]);
+  });
+
+  it("a French request opts out only when it is the whole clause", () => {
+    expect(misread([
+      "Arrêtez les textos",
+      "Bonjour, pouvez-vous arrêter de m'envoyer des textos? Merci",
+      "Merci pour le rappel mais arrêtez les messages svp",
+      "Je ne veux plus recevoir vos messages",
+      "Ne me contactez plus",
+      "Je veux me désabonner",
+      "Cessez de m'écrire immédiatement",
+    ], true)).toEqual([]);
+    expect(misread([
+      "Je ne veux pas arrêter les messages",
+      "Merci de ne pas arrêter les rappels",
+      "Je ne voudrais pas arrêter les textos",
+      "Pourquoi avez-vous arrêté les rappels?",
+      "Arrêtez de texter ma soeur, pas moi",
+      "Ne m'envoyez pas de facture, je paie sur place",
+      "Ne me textez pas avant 9h svp",
+      "Comment je me désabonne des courriels?",
+      "Je ne me suis pas désabonné",
+    ], false)).toEqual([]);
+  });
+
   it("a client who says they did not stop texts keeps them", () => {
     const deeds = ["unsubscribe", "opt out", "opt out of texts", "stop the texts", "cancel my reminders", "turn off my reminders", "remove my number"];
     const messages = ["I didn't", "I did not", "I won't", "I will not", "I wouldn't", "I would not", "I haven't", "I shouldn't"].flatMap((no) => deeds.map((deed) => `${no} ${deed}`));
@@ -430,5 +571,10 @@ describe("the plain-language path keeps the STOP route's guarantees", () => {
       await say(unit.repeat(1600 / unit.length));
     }
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it("a far longer body than Twilio delivers does not slow the route down", async () => {
+    const started = performance.now();
+    for (const unit of ["a ", " ", "appointment ", "ne me "]) await say(unit.repeat(80_000 / unit.length));
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
