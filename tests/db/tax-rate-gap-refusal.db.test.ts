@@ -149,15 +149,37 @@ describe("a visit from before the service's new tax started", () => {
 
 describe("ending a tax", () => {
   const end = async (taxId: string) => (await import("@/app/(app)/settings/payments/tax-actions")).endStudioTaxAction(form({ studio_tax_id: taxId }));
-  const endedOn = async (taxId: string) => (await adminQuery(`select effective_to from public.studio_taxes where id = $1`, [taxId])).rows[0].effective_to;
+  const visitToday = (s: Visit) => adminQuery(`update public.appointments set starts_at = now(), ends_at = now() + interval '1 minute' where id = $1`, [s.appointmentId]);
 
-  it("is refused while a service uses it, and allowed once the service uses another", async () => {
+  it("keeps the tax on an unpaid visit from before, by card, cash and split bill", async () => {
+    const a = await studio();
+    expect(await end(a.old)).toEqual({ ok: true });
+    expect(await card(a.s)).toMatchObject({ ok: true });
+    expect(await attempt(a.s)).toEqual({ amount_cents: 9040, tax_cents: 1040 });
+    const b = await studio();
+    expect(await end(b.old)).toEqual({ ok: true });
+    expect(await settle(b.s, { amount_cents: "9040" })).toMatchObject({ ok: true });
+    expect(await live(b.s)).toMatchObject({ subtotal_cents: 8000, tax_cents: 1040 });
+    const c = await studio();
+    expect(await end(c.old)).toEqual({ ok: true });
+    expect(await startSplit(c.s)).toMatchObject({ ok: true, state: { ledger: { bill: { totalCents: 9040 } } } });
+  });
+
+  it("leaves a visit from today untaxed, without changing the service", async () => {
     const { s, old } = await studio();
-    expect(await end(old)).toEqual({ ok: false, error: "Still used by Synthetic service. Change that service's tax first." });
-    expect(await endedOn(old)).toBeNull();
-    await changeRate(s);
+    await visitToday(s);
     expect(await end(old)).toEqual({ ok: true });
-    expect(await endedOn(old)).not.toBeNull();
+    expect(await settle(s)).toMatchObject({ ok: true });
+    expect(await live(s)).toMatchObject({ amount_cents: 8000, tax_cents: 0 });
+  });
+
+  it("refuses a visit from today when a new tax started and the service was not switched", async () => {
+    const { s, old } = await studio();
+    await visitToday(s);
+    await addTax(s, "HST new", 15000, await day(0));
+    expect(await end(old)).toEqual({ ok: true });
+    expect(await settle(s)).toEqual({ ok: false, code: "tax_unavailable", message: TAX_NOT_IN_FORCE_MESSAGE });
+    expect(await money(s)).toEqual(NOTHING);
   });
 });
 

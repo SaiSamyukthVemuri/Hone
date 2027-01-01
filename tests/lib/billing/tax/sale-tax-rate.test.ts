@@ -144,9 +144,14 @@ describe("no rate for the visit date", () => {
     expect(await load(taxes(["new", "2026-06-02", null], ["other", "2026-06-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
   });
 
-  it("is refused when the service's tax had already ended, or an earlier tax ended before the visit", async () => {
-    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
-    expect(await load(taxes(["old", "2020-01-01", "2026-05-31"], ["new", "2026-07-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+  it("is untaxed when every tax had ended before the visit, or none was in force that day", async () => {
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"]))).toEqual(UNTAXED);
+    expect(await load(taxes(["old", "2020-01-01", "2026-05-31"], ["new", "2026-07-01", null]))).toEqual(UNTAXED);
+  });
+
+  it("is refused when another tax was in force, up to and including its last day", async () => {
+    expect(await load(taxes(["new", "2020-01-01", "2026-05-31"], ["other", "2026-06-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
+    expect(await load(taxes(["old", "2020-01-01", "2026-06-01"], ["new", "2026-07-01", null]))).toEqual({ kind: "refused", message: TAX_NOT_IN_FORCE_MESSAGE });
   });
 
   it.each([

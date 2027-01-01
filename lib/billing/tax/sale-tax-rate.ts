@@ -64,7 +64,7 @@ type VisitRow = {
 type TaxPeriod = { id: string; effective_from: string; effective_to: string | null };
 const one = <T,>(row: T | T[] | null | undefined): T | null | undefined => (Array.isArray(row) ? row[0] : row);
 
-// Constraint: after a studio's first tax began, an empty rate means a missed tax; never charge it untaxed.
+// Constraint: no rate while another studio tax was in force that day is a missed tax; never charge it untaxed.
 async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmentId: string): Promise<AppointmentSaleTax> {
   const visit = await admin.from("appointments").select("starts_at, service_id, service:services(active), studio:studios(timezone)")
     .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
@@ -84,7 +84,7 @@ async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmen
   const named = periods.find((tax) => tax.id === taxId);
   if (!named) return refusedRead("choice", "unexpected_shape");
   const day = localDateString(new Date(row.starts_at), timezone);
-  if (!periods.some((tax) => tax.effective_from <= day)) return { kind: "taxed", label: null, rateMilliPct: null };
+  if (!periods.some((tax) => tax.effective_from <= day && (tax.effective_to === null || tax.effective_to >= day))) return { kind: "taxed", label: null, rateMilliPct: null };
   return { kind: "refused", message: one(row.service)?.active === false ? TAX_NOT_IN_FORCE_MESSAGE + TAX_HIDDEN_SERVICE_HINT : TAX_NOT_IN_FORCE_MESSAGE };
 }
 
