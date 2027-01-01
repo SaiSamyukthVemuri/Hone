@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({}),
 }));
 
+const openReview = () => CheckPractitionerPage({ searchParams: Promise.resolve({}) });
 const staff = vi.fn();
 const appointments = vi.fn();
 const visit = {
@@ -33,6 +34,7 @@ beforeEach(() => {
       return {
         select() { return this; },
         eq(key: string, value: string) { filters[key] = value; return this; },
+        gt(key: string, value: string) { filters[`${key}>`] = value; return this; },
         order() { return this; },
         range() { return this; },
         then(resolve: (value: unknown) => void, reject: (error: unknown) => void) {
@@ -46,7 +48,7 @@ beforeEach(() => {
 
 it("refuses a non-owner before creating the review client", async () => {
   auth.mockResolvedValue({ practitioner: { role: "practitioner" }, studio: { id: "studio" } });
-  await expect(CheckPractitionerPage()).rejects.toThrow("not found");
+  await expect(openReview()).rejects.toThrow("not found");
   expect(createClient).not.toHaveBeenCalled();
 });
 
@@ -55,7 +57,7 @@ it("loads staff while confirmed visits are pending and uses both results in the 
   const roster = Promise.withResolvers<unknown>();
   appointments.mockReturnValueOnce(page.promise);
   staff.mockReturnValueOnce(roster.promise);
-  const review = CheckPractitionerPage();
+  const review = openReview();
   await setImmediate();
   expect(staff).toHaveBeenCalledExactlyOnceWith({ studio_id: "studio" });
   expect(appointments).toHaveBeenCalledExactlyOnceWith({ studio_id: "studio", status: "confirmed" });
@@ -69,7 +71,7 @@ it("loads staff while confirmed visits are pending and uses both results in the 
 
 it("shows a failure instead of an empty review when staff cannot be loaded", async () => {
   staff.mockResolvedValueOnce({ data: null, error: { code: "XX000" } });
-  const html = renderToStaticMarkup(await CheckPractitionerPage());
+  const html = renderToStaticMarkup(await openReview());
   expect(html).toContain('role="alert"');
   expect(html).not.toContain("check-practitioner-empty");
 });
@@ -77,7 +79,7 @@ it("shows a failure instead of an empty review when staff cannot be loaded", asy
 it("shows only the failure alert when the second page fails", async () => {
   appointments.mockResolvedValueOnce({ data: Array(500).fill(visit), error: null })
     .mockResolvedValueOnce({ data: null, error: { code: "XX000" } });
-  const html = renderToStaticMarkup(await CheckPractitionerPage());
+  const html = renderToStaticMarkup(await openReview());
   expect(html).toContain('role="alert"');
   expect(html).not.toContain("Preferred");
 });
@@ -85,12 +87,61 @@ it("shows only the failure alert when the second page fails", async () => {
 it("still throws a staff rejection after appointments succeed", async () => {
   const failure = new Error("staff offline");
   staff.mockRejectedValueOnce(failure);
-  await expect(CheckPractitionerPage()).rejects.toBe(failure);
+  await expect(openReview()).rejects.toBe(failure);
 });
 
 it("keeps the appointment rejection first even if staff rejects a turn earlier", async () => {
   const failure = new Error("visits offline");
   staff.mockRejectedValueOnce(new Error("staff offline"));
   appointments.mockImplementationOnce(async () => { await setImmediate(); throw failure; });
-  await expect(CheckPractitionerPage()).rejects.toBe(failure);
+  await expect(openReview()).rejects.toBe(failure);
 });
+
+const LEAVING = "00000000-0000-4000-8000-0000000000a2";
+const forPerson = (practitioner: string | string[]) => CheckPractitionerPage({ searchParams: Promise.resolve({ practitioner }) });
+const leavingTeam = [team[0], { id: LEAVING, display_name: "Ann", role: "practitioner", active: true }];
+
+it("lists one person's upcoming visits, reading only that person in this studio, and never offers them as the replacement", async () => {
+  staff.mockResolvedValue({ data: leavingTeam, error: null });
+  appointments.mockResolvedValue({
+    data: [
+      { ...visit, practitioner_id: LEAVING },
+      { ...visit, id: "charted", practitioner_id: LEAVING, sessions: [{ performed_by_practitioner_id: LEAVING, started_at: null, deleted_at: null }] },
+    ],
+    error: null,
+  });
+  const html = renderToStaticMarkup(await forPerson(LEAVING));
+  expect(appointments).toHaveBeenCalledExactlyOnceWith({
+    studio_id: "studio", status: "confirmed", practitioner_id: LEAVING, "starts_at>": expect.any(String),
+  });
+  expect(html).toContain("Upcoming appointments for Ann");
+  expect(html).toContain('href="/calendar/visit"');
+  expect(html).toContain('href="/calendar/charted"');
+  expect(html.match(/data-testid="check-practitioner-select"/g)).toHaveLength(1);
+  expect(html).toContain('value="owner"');
+  expect(html).not.toContain(`value="${LEAVING}"`);
+  expect(html).toContain("Open the appointment to cancel it");
+});
+
+it("says so when that person has no upcoming visits, and links back to the team", async () => {
+  staff.mockResolvedValue({ data: leavingTeam, error: null });
+  appointments.mockResolvedValue({ data: [], error: null });
+  const html = renderToStaticMarkup(await forPerson(LEAVING));
+  expect(html).toContain("Ann has no upcoming appointments.");
+  expect(html).toContain('href="/settings/team#practitioners"');
+});
+
+it("shows a failure, not an empty list, when that person's visits cannot be read", async () => {
+  staff.mockResolvedValue({ data: leavingTeam, error: null });
+  appointments.mockResolvedValue({ data: null, error: { code: "XX000" } });
+  const html = renderToStaticMarkup(await forPerson(LEAVING));
+  expect(html).toContain('role="alert"');
+  expect(html).not.toContain("no upcoming appointments");
+});
+
+it.each([["a malformed id", "nope"], ["a repeated id", [LEAVING, LEAVING]], ["someone outside this studio", "00000000-0000-4000-8000-0000000000ff"]])(
+  "answers not found for %s", async (_name, id) => {
+    staff.mockResolvedValue({ data: leavingTeam, error: null });
+    await expect(forPerson(id)).rejects.toThrow("not found");
+  },
+);

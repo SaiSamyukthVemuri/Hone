@@ -29,7 +29,7 @@ export default async function WaitlistReleasedPage() {
           {list.hits.map((h) => (
             <li key={h.id} className="rounded-lg border p-3" data-entry-id={h.id} data-testid="released-entry">
               <p className="font-medium break-words">{h.name}</p>
-              <p className="text-neutral-600">{h.status === "expired" ? "Section: Expired" : "Section: Released"}</p>
+              <p className="text-neutral-600">{h.status === "expired" ? "Section: No response" : "Section: Released"}</p>
               <InvitationFacts entryId={h.id} history={history?.kind === "ok" ? (history.byEntry.get(h.id) ?? []) : null} describe={describeInvitation} />
             </li>
           ))}

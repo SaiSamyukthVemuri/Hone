@@ -23,6 +23,7 @@ import {
   type PossibleDuplicate,
 } from "@/lib/clients/possible-duplicate";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { ARCHIVE_CHECK_FAILED_MESSAGE, archiveBlockedMessage, upcomingVisitsBlockingArchive } from "@/lib/clients/archive-guard";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 
@@ -312,7 +313,7 @@ export async function updateClientAction(
   redirect(`/clients/${clientId}`);
 }
 
-export async function archiveClientAction(formData: FormData): Promise<void> {
+export async function archiveClientAction(formData: FormData): Promise<ActionResult> {
   const clientId = formData.get("client_id");
   if (typeof clientId !== "string" || !clientId) {
     throw new Error("Missing client id.");
@@ -322,6 +323,9 @@ export async function archiveClientAction(formData: FormData): Promise<void> {
   await assertClientVisible(studio.id, clientId);
 
   const supabase = await createClient();
+  const upcoming = await upcomingVisitsBlockingArchive(supabase, studio.id, clientId);
+  if (!upcoming.ok) return actionFailed(ARCHIVE_CHECK_FAILED_MESSAGE);
+  if (upcoming.count > 0) return actionFailed(`Not archived. ${archiveBlockedMessage(upcoming.count)}`);
   const nowIso = new Date().toISOString();
   const { error } = await supabase
     .from("clients")

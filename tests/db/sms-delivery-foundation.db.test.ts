@@ -349,6 +349,27 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     expect(r.mobile_verified_at).toBeNull();
   });
 
+  it("0410: an owner-recorded attestation (0208, no wording or version) is reported as NO consent; the row is unchanged", async () => {
+    await setWaitlistSms(A, true);
+    const { invitationId, entryId } = await seedInvitation(A, { consent: false });
+    await q(
+      `update public.new_client_waitlist_entries
+          set sms_consent_at = now(), sms_consent_source = 'practitioner', sms_consent_recorded_by_practitioner_id = $2,
+              sms_consent_scope = 'waitlist_operational', sms_consent_evidence_ref = 'phone call'
+        where id = $1`,
+      [entryId, A.practitionerId],
+    );
+    const r = await claim(A.studioId, invitationId);
+    expect(r.result).toBe("claimed");
+    expect(r.sms_consent_at).toBeNull();
+    const [row] = await q<{ at: string | null; src: string }>(
+      `select sms_consent_at as at, sms_consent_source as src from public.new_client_waitlist_entries where id = $1`,
+      [entryId],
+    );
+    expect(row!.at).not.toBeNull();
+    expect(row!.src).toBe("practitioner");
+  });
+
   it("another studio cannot claim the invitation", async () => {
     await setWaitlistSms(A, true);
     await setWaitlistSms(B, true);

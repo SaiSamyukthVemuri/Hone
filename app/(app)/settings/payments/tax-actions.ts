@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { parseRatePercent } from "@/lib/billing/tax/engine";
+import { TAX_ARCHIVED_STAFF_SERVICE_HINT } from "@/lib/billing/tax/refusal-messages";
 import { isCalendarDate, studioYesterday } from "@/lib/billing/tax/settings-card";
 import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 
@@ -97,7 +98,7 @@ async function servicesUsingTax(supabase: Awaited<ReturnType<typeof createClient
     const names = rows.map((s) => (s.staff_booking ? `${s.name} (staff only)` : s.active ? s.name : `${s.name} (hidden from booking)`)).join(", ");
     const change = rows.length === 1 ? "Change that service's tax first." : "Change those services' tax first.";
     const inactive = rows.some((s) => !s.active && !s.staff_booking) ? " To change a hidden service, choose Show in booking in Settings → Services first." : "";
-    const archived = rows.some((s) => s.staff_booking === "archived") ? " Restore the archived service for staff in Settings → Services first." : "";
+    const archived = rows.some((s) => s.staff_booking === "archived") ? TAX_ARCHIVED_STAFF_SERVICE_HINT : "";
     return `Still used by ${names}. ${change}${inactive}${archived}`;
   } catch {
     return null;

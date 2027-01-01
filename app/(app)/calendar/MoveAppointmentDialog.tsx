@@ -40,7 +40,7 @@ export type MoveDialogAppointment = {
 type Props = {
   open: boolean;
   onClose: () => void;
-  onMoved: (r: { startsAt: string; endsAt: string; notificationStatus: string; message: string }) => void;
+  onMoved: (r: { startsAt: string; endsAt: string; notificationStatus: string; message: string; reminderNotice: string | null }) => void;
   appointment: MoveDialogAppointment;
   studioTimezone: string;
   timeFormat: "12h" | "24h";

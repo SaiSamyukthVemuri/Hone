@@ -4,6 +4,8 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: vi.
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 // The split-bill refusal re-reads the ledger through the service-role client; without this mock that is a real network call.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
+// The commands' own refusals are under test here, so the earlier tax read finds nothing to refuse.
+vi.mock("@/lib/billing/tax/sale-tax-rate-server", () => ({ getAppointmentSaleTax: async () => ({ kind: "off" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: vi.fn(async () => 8000) }));
 import {
@@ -38,7 +40,7 @@ beforeEach(() => {
   const from = () => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is", "order", "limit", "in"]) q[m] = () => q;
-    q.maybeSingle = async () => ({ data: null, error: null });
+    q.maybeSingle = async () => ({ data: { appointment_id: APPT }, error: null });
     q.then = (ok: (v: unknown) => unknown) => ok({ data: [], error: null });
     return q;
   };

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
 import { useRouter } from "next/navigation";
 import type { AttentionClient, NeedsAttention } from "@/lib/dashboard/needs-attention-model";
+import { directoryHref } from "@/lib/clients/directory-query";
 import { cardHasReaction } from "@/lib/dashboard/attention-card";
 import type { DashboardTodoItem } from "@/lib/dashboard/todo-model";
 import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard/needs-attention-visibility";
@@ -268,6 +269,7 @@ export function NeedsAttentionPanel({
   const waiting = needs.clients.filter((card, place) => place >= NEEDS_ATTENTION_COMPACT_COUNT && !cardHasReaction(card));
   const listed = expanded ? needs.clients : needs.clients.filter((card) => !waiting.includes(card));
   const olderNote = needs.notReturnedCount > 0 && !nothingListed;
+  const intakesToReview = needs.clients.filter((card) => card.items.some((item) => item.kind === "intake_review")).length;
   const hasNotes = olderNote || windowNote !== null || unpaidNote !== null || (dismissedView !== null && dismissed.length > 0);
 
   return (
@@ -295,6 +297,11 @@ export function NeedsAttentionPanel({
           <SuccessCheck />
           <span>Nothing needs attention right now.</span>
         </p>
+      )}
+      {intakesToReview > 1 && (
+        <PendingLink href={directoryHref({ view: "active", filters: ["intake_review"] })} pendingLabel="Opening clients…" className={cx(ACTION_CLASS, "self-start")}>
+          Review intakes
+        </PendingLink>
       )}
       {(waiting.length > 0 || hasNotes) && (
         <button

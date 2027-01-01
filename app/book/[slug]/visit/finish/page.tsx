@@ -7,6 +7,7 @@ import { getPortalBookingQuote } from "@/lib/portal/queries";
 import { getCurrentPortalSession } from "@/lib/portal/session";
 import { getFirstVisitCapability } from "@/lib/booking/first-visit-capability";
 import { loadOpenHold } from "@/lib/booking/holds";
+import { ALREADY_BOOKED_MESSAGE, visitAlreadyBooked } from "@/lib/booking/already-booked";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { openIntakeForInlineView } from "@/lib/intake/queries";
 import { loadIntakeForToken } from "@/lib/intake/load-for-token";
@@ -57,10 +58,21 @@ export default async function FinishPage({
   const capability = holdId ? await getFirstVisitCapability() : null;
   const scoped = capability !== null && capability.holdId === holdId;
   const session = scoped ? capability : await getCurrentPortalSession();
-  if (!session || session.studioId !== studio.id) redirect(`/book/${slug}`);
+  const admin = createAdminClient();
+  const bookedCard = async (owner: { studioId: string; clientId: string } | null) => {
+    const answer = await visitAlreadyBooked(admin, holdId, owner, studio.id);
+    if (answer === "unknown") throw new Error("portal_finish_already_booked_read_failed");
+    return answer === "not_booked" ? null : (
+      <VisitShell studioName={studio.name} studioSlug={slug} signedInName={null} showPortalLink={false}>
+        <StepCard title="Your visit is booked">
+          <p className="text-sm">{ALREADY_BOOKED_MESSAGE}</p>
+        </StepCard>
+      </VisitShell>
+    );
+  };
+  if (!session || session.studioId !== studio.id) return (await bookedCard(null)) ?? redirect(`/book/${slug}`);
   const { clientId } = session;
 
-  const admin = createAdminClient();
   const [held, { data: client }] = await Promise.all([
     /^[0-9a-f-]{36}$/i.test(holdId) ? loadOpenHold(admin, { studioId: studio.id, clientId, holdId }) : Promise.resolve({ ok: true as const, hold: null }),
     readWithPreferredName((includePreferred) => admin.from("clients")
@@ -72,7 +84,7 @@ export default async function FinishPage({
   const signaturePlaceholder = client?.name?.trim() ?? "";
 
   if (!held.hold) {
-    return (
+    return (await bookedCard({ studioId: studio.id, clientId })) ?? (
       <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink={!scoped}>
         <StepCard title="Your reserved time has ended">
           <p className="text-sm">Reserved times last 20 minutes. Choose a time again to continue.</p>

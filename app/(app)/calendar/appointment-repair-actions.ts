@@ -14,6 +14,7 @@ import {
   type RepairResult,
   type AppointmentRepairState,
 } from "./appointment-repair-contract";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClient } from "@/lib/clients/archive-guard";
 
 const UUID_RE =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -169,6 +170,16 @@ export async function revertAppointmentOutcomeAction(
   const admin = createAdminClient();
   if (await visitHasSplitMoney(studioId, input.appointmentId, me)) {
     return { ok: false, error: REVERT_MESSAGES.blocked_payment_state };
+  }
+  const { data: visit, error: visitErr } = await admin
+    .from("appointments")
+    .select("starts_at, client:clients!appointments_client_same_studio_fk(archived_at)")
+    .eq("id", input.appointmentId)
+    .eq("studio_id", studioId)
+    .maybeSingle();
+  if (visitErr) return { ok: false, error: GENERIC_FAILURE };
+  if (visit && isArchivedClient(visit.client) && Date.parse(visit.starts_at) > Date.now()) {
+    return { ok: false, error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
   }
   const { data, error } = await admin.rpc("revert_appointment_outcome", {
     p_appointment_id: input.appointmentId,

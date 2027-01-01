@@ -46,7 +46,7 @@ export function outcomeOf(f: InvitationFacts, nowMs: number): InvitationOutcome 
 }
 
 export const OUTCOME_DECLINED_LABEL = "Declined";
-export const OUTCOME_EXPIRED_LABEL = "Expired";
+export const OUTCOME_EXPIRED_LABEL = "No response";
 export const OUTCOME_RELEASED_LABEL = "Released without a recorded reason";
 
 const OUTCOME_LABEL: Record<InvitationOutcome, string> = {

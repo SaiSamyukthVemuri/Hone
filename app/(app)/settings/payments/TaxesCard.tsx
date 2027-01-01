@@ -32,7 +32,7 @@ export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; ser
         {rows.length > 0 && services.length > 0 && (
           <div className="mt-6 border-t border-line pt-4">
             <h4 className="text-sm font-medium text-fg">Services</h4>
-            <p className="mt-1 text-sm text-fg-muted">Select a rate or “Not taxed” for each service. Changes save automatically.</p>
+            <p className="mt-1 text-sm text-fg-muted">Select a rate or “Not taxed” for each service. Changes save automatically and also apply to earlier visits that are not paid yet and to payments you correct. To stop a tax, end it instead of choosing “Not taxed”: unpaid visits from before then keep their tax.</p>
             <ul className="mt-2 divide-y divide-line">
               {services.map((service) => (
                 <li key={service.serviceId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
@@ -51,6 +51,7 @@ export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; ser
                     name={service.name}
                     decided={service.decided}
                     taxId={service.taxId}
+                    endedLabel={service.endedLabel}
                     taxes={rows}
                   />
                 </li>

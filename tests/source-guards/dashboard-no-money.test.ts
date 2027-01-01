@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // DESIGN.md, Privacy law: clients see the dashboard, so it never shows studio money.
 // Part 1 renders the dashboard as an owner whose studio has money and looks for an amount.
 // Part 2 reads the source, so a money figure cannot come back through an import.
+// What the header's Practice snapshot button sends before and after it is pressed: tests/app/dashboard/snapshot-action.test.ts.
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -200,6 +201,9 @@ const DASHBOARD = "app/(app)/dashboard";
 
 /** The checkout window opened on purpose for one client. Its row words are checked above. */
 const CHECKOUT = "components/appointment-checkout-cell.tsx";
+/** The owner's figures, opened on purpose from the header. Only its opener may load it, and only when pressed (LAW 17, exception 2). */
+const SNAPSHOT = "components/practice-snapshot/snapshot-figures.tsx";
+const SNAPSHOT_OPENER = `${DASHBOARD}/snapshot-action.tsx`;
 /** Server modules that compare amounts to decide "paid" or "not fully paid". They send words and keys only. */
 const DECIDES_ON_THE_SERVER = ["lib/dashboard/other-money-forms.ts", "lib/dashboard/unpaid-attention.ts", "lib/dashboard/unpaid-dismissal.ts"];
 /** What dashboard files may take from the billing code: words, a rule, and the studio's country for its timezone list. */
@@ -254,7 +258,7 @@ function dashboardFiles(): string[] {
   const seen = new Set(sourceFiles(DASHBOARD));
   const queue = [...seen];
   for (let rel = queue.shift(); rel; rel = queue.shift()) {
-    if (rel === CHECKOUT) continue;
+    if (rel === CHECKOUT || rel === SNAPSHOT) continue;
     for (const specifier of scan(rel, readFileSync(path.join(ROOT, rel), "utf8")).imports) {
       const target = resolveLocal(specifier, rel);
       if (target && inScope(target) && !seen.has(target)) {
@@ -266,6 +270,15 @@ function dashboardFiles(): string[] {
   return [...seen].sort();
 }
 
+/** A plain import of the figures puts them in the page. Only the opener's import() waits for the press. */
+function loadsSnapshot(rel: string, source: string): string[] {
+  const here = (specifier: string) => resolveLocal(specifier, rel) === SNAPSHOT;
+  if (!scan(rel, source).imports.some(here)) return [];
+  const sf = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const plain = sf.statements.some((n) => (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier) && here(n.moduleSpecifier.text));
+  return plain || rel !== SNAPSHOT_OPENER ? [`${rel}: loads the practice snapshot figures`] : [];
+}
+
 function offences(rel: string, source: string): string[] {
   const { imports, money } = scan(rel, source);
   const finance = imports.filter((s) => {
@@ -273,23 +286,23 @@ function offences(rel: string, source: string): string[] {
     const specifier = target ? `@/${target.replace(/\.tsx?$/, "")}` : s;
     return FINANCE_IMPORT.test(specifier) && !BILLING_ALLOWED.includes(specifier) && !FINANCE_ALLOWED.includes(specifier);
   });
-  return [...finance.map((s) => `${rel}: imports ${s}`), ...money.map((m) => `${rel}: ${m}`)];
+  return [...finance.map((s) => `${rel}: imports ${s}`), ...money.map((m) => `${rel}: ${m}`), ...loadsSnapshot(rel, source)];
 }
 
 describe("no dashboard source can bring studio money back", () => {
   const files = dashboardFiles();
-  const exempt = [CHECKOUT, ...DECIDES_ON_THE_SERVER];
+  const exempt = [CHECKOUT, SNAPSHOT, ...DECIDES_ON_THE_SERVER];
 
   it("reads the real dashboard: its page, its panels, its modules and its components", () => {
     for (const rel of [
       `${DASHBOARD}/page.tsx`, `${DASHBOARD}/practice-snapshot.tsx`, `${DASHBOARD}/secondary-stack.tsx`, `${DASHBOARD}/needs-attention-panel.tsx`,
       `${DASHBOARD}/capacity/page.tsx`, `${DASHBOARD}/unfinished/page.tsx`, `${DASHBOARD}/onboarding/OnboardingWizard.tsx`,
-      "lib/dashboard/practice-metrics.ts", "lib/dashboard/needs-attention-model.ts", "lib/dashboard/needs-attention-visibility.ts", "lib/dashboard/todo-model.ts",
+      SNAPSHOT_OPENER, "lib/dashboard/practice-metrics.ts", "lib/dashboard/needs-attention-model.ts", "lib/dashboard/needs-attention-visibility.ts", "lib/dashboard/todo-model.ts",
       "components/appointment-prep-memory-card.tsx", ...exempt,
     ]) expect(files).toContain(rel);
   });
 
-  it("no money name, amount, money format or finance import, with checkout as the one exception on screen", () => {
+  it("no money name, amount, money format or finance import, with checkout and the opened snapshot as the exceptions on screen", () => {
     expect(files.filter((rel) => !exempt.includes(rel)).flatMap((rel) => offences(rel, readFileSync(path.join(ROOT, rel), "utf8")))).toEqual([]);
   });
 
@@ -314,6 +327,10 @@ describe("no dashboard source can bring studio money back", () => {
     ["a finance import by relative path", "x.ts", 'import { a } from "../../../lib/finance/practice-money";'],
     ["a dynamic finance import", "x.ts", 'export const a = () => import("@/lib/finance/practice-money");'],
     ["a new billing import", "x.ts", 'import { a } from "@/lib/billing/outstanding-balance";'],
+    ["the snapshot figures in any other file", "x.tsx", 'export const a = () => import("@/components/practice-snapshot/snapshot-figures");'],
+    ["the snapshot figures put straight into the page", "snapshot-action.tsx", 'import { SnapshotFigures } from "@/components/practice-snapshot/snapshot-figures";'],
+    ["the snapshot read on the server", "snapshot-action.tsx", 'import { a } from "@/lib/finance/practice-snapshot";'],
+    ["an amount in the snapshot's own opener", "snapshot-action.tsx", "export const T = () => <p>Collected revenue</p>;"],
     ["a Financials component", "x.ts", 'import { a } from "@/app/(app)/financials/practice-figures";'],
   ])("control: refuses %s", (_what, name, source) => {
     expect(offences(`${DASHBOARD}/${name}`, source)).not.toEqual([]);

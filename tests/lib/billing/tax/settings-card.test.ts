@@ -118,7 +118,7 @@ describe("loadTaxCardRows services", () => {
       error: null,
     }));
     const view = await loadTaxCardRows({ practitioner: { role: "owner" }, studio: { id: "studio-1", timezone: TORONTO }, now: new Date("2026-12-07T15:00:00Z") });
-    expect(view?.services).toEqual([{ serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null }]);
+    expect(view?.services).toEqual([{ serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null, endedLabel: null }]);
     expect(select).toHaveBeenCalledWith("services", "studio-1");
     expect(select).toHaveBeenCalledWith("studio_tax_services", "studio-1");
   });
@@ -183,8 +183,8 @@ describe("TaxesCard", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null, withdrawable: false }],
       services: [
-        { serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null },
-        { serviceId: "svc-2", name: "Peel", decided: true, taxId: null, preview: null, starts: null },
+        { serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null, endedLabel: null },
+        { serviceId: "svc-2", name: "Peel", decided: true, taxId: null, preview: null, starts: null, endedLabel: null },
       ],
     }));
     expect(html).toContain("Facial");
@@ -199,7 +199,7 @@ describe("TaxesCard", () => {
   it("a service with no stored choice shows a disabled 'Choose…' placeholder, not a decided 'Not taxed' (review P2)", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null, withdrawable: false }],
-      services: [{ serviceId: "svc-1", name: "Facial", decided: false, taxId: null, preview: null, starts: null }],
+      services: [{ serviceId: "svc-1", name: "Facial", decided: false, taxId: null, preview: null, starts: null, endedLabel: null }],
     }));
     expect(html).toMatch(/<option value="" disabled="" selected="">Choose…<\/option>/);
     expect(html).toMatch(/<option value="exempt">Not taxed<\/option>/);

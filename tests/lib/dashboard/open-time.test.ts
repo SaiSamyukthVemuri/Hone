@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const db = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, failing: "", opened: 0, selects: [] as string[] }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, failing: "", opened: 0, selects: [] as string[], filters: [] as string[] }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     db.opened += 1;
@@ -10,6 +10,10 @@ vi.mock("@/lib/supabase/server", () => ({
         const answer = async () => (db.failing === "missing-" + table ? { data: null, error: null } : db.failing === table ? { data: null, error: { message: "down" } } : { data: db.tables[table] ?? [], error: null });
         const chain: Record<string, unknown> = { then: (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => answer().then(ok, no) };
         for (const m of ["eq", "lt", "gt", "gte", "lte", "order", "range"]) chain[m] = () => chain;
+        chain.or = (filter: string) => {
+          db.filters.push(`${table}: ${filter}`);
+          return chain;
+        };
         chain.select = (columns: string) => {
           db.selects.push(`${table}: ${columns}`);
           return chain;
@@ -158,6 +162,7 @@ describe("reading it", () => {
     const capacity = { ...studio, practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true };
     expect(await loadOpenTime(owner, { ...capacity, practitioner_capacity_booking_enabled: false }, "everyone", NOW)).toEqual({ known: false, reason: "paused" });
     expect(await loadOpenTime(owner, capacity, "everyone", NOW)).toEqual({ known: false, reason: "nobody" });
+    expect(db.filters, "a service only staff can book still fills a day").toContain("services: active.eq.true,staff_booking.eq.enabled");
     db.tables.services = [];
     expect(await loadOpenTime(owner, studio, "everyone", NOW)).toEqual({ known: false, reason: "no_services" });
   });

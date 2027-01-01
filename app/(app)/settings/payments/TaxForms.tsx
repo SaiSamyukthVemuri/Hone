@@ -107,15 +107,16 @@ export function StopTaxButton({ id, label, kind }: { id: string; label: string; 
 
 const NOT_TAXED = "exempt";
 
-export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
+export function ServiceTaxSelect({ serviceId, name, decided, taxId, endedLabel, taxes }: {
   serviceId: string;
   name: string;
   decided: boolean;
   taxId: string | null;
+  endedLabel: string | null;
   taxes: readonly TaxCardRow[];
 }) {
   const router = useRouter();
-  const stored = taxId ?? (decided ? NOT_TAXED : "");
+  const stored = taxId ?? (decided && !endedLabel ? NOT_TAXED : "");
   const [value, setValue] = useState(stored);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -145,7 +146,7 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
           });
         }}
       >
-        {!decided && <option value="" disabled>Choose…</option>}
+        {endedLabel ? <option value="" disabled>{endedLabel} (ended)</option> : !decided && <option value="" disabled>Choose…</option>}
         <option value={NOT_TAXED}>Not taxed</option>
         {taxes.map((tax) => (
           <option key={tax.id} value={tax.id}>
@@ -187,7 +188,7 @@ export function CollectionForm({ enabled, version, registration }: { enabled: bo
       <FieldLabel label="Tax registration number (optional)">
         <input name="registration" autoComplete="off" maxLength={50} defaultValue={registration ?? ""} className={fieldControlClass()} />
       </FieldLabel>
-      <p className="text-sm text-fg-muted">If provided, this number appears on applicable client receipts. Rates apply by visit date. No-show and late cancellation fees are excluded.</p>
+      <p className="text-sm text-fg-muted">If provided, this number appears on applicable client receipts. A tax applies to visits from its start date until it ends. If another of your taxes was in force on the visit date instead of the one selected for the service, Hone stops the payment and says what to do. No-show and late cancellation fees are excluded.</p>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="responsibility" required />
         I accept responsibility for tax registration, rates, which services are taxable, and remitting the taxes collected.

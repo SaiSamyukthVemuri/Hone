@@ -41,6 +41,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE } from "@/lib/clients/archive-guard";
 
 export type BookResult =
   | { ok: true; appointmentId: string }
@@ -176,7 +177,7 @@ export async function bookAppointmentForClientAction(
 
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -185,6 +186,7 @@ export async function bookAppointmentForClientAction(
     return { ok: false, error: "Could not load the client. Please try again." };
   }
   if (!client) return { ok: false, error: "Client not found." };
+  if (client.archived_at) return { ok: false, error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
 
   const choice = isTyped
     ? appointmentStartFromLocal(typedDate, typedTime, studio.timezone, resolveTimeFormat(studio), formDataStr(formData, "local_occurrence"))

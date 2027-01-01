@@ -101,7 +101,7 @@ export async function findDeskOpeningsAction(input: {
 
 const refusalMessages: Record<string, string> = {
   not_authorized: "You no longer have access to book at this studio.",
-  invalid_client: "This client is no longer available. Find the client again.",
+  invalid_client: "This client is archived or no longer available. Ask a practitioner to unarchive them first, or find the client again.",
   invalid_practitioner: "That practitioner is no longer available. Search again.",
   not_eligible: "This practitioner cannot perform this service. Search again.",
   invalid_service: "That service is no longer available. Choose another service.",
