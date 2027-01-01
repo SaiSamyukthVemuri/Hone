@@ -35,7 +35,7 @@ import {
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
-import { typedStudioInstant } from "@/lib/booking/typed-time";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
@@ -185,8 +185,12 @@ export async function bookAppointmentForClientAction(
   }
   if (!client) return { ok: false, error: "Client not found." };
 
-  const start = isTyped ? typedStudioInstant(typedDate, typedTime, studio.timezone) : new Date(startsAt);
-  if (start === null || Number.isNaN(start.getTime())) {
+  const choice = isTyped
+    ? appointmentStartFromLocal(typedDate, typedTime, studio.timezone, resolveTimeFormat(studio), formDataStr(formData, "local_occurrence"))
+    : { ok: true as const, instant: new Date(startsAt) };
+  if (choice && !choice.ok) return { ok: false, error: choice.error };
+  const start = choice?.instant;
+  if (!start || Number.isNaN(start.getTime())) {
     return { ok: false, error: "Invalid start time." };
   }
   if (start.getTime() <= Date.now()) {
