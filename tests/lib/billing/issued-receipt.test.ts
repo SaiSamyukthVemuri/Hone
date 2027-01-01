@@ -107,6 +107,25 @@ describe("text the PDF fonts cannot draw", () => {
     expect(receipt.detailRows.map((row) => row.value)).toContain("Tax, 13% · $13.00 CAD");
     await expect(renderReceiptPdf(receipt)).resolves.toBeInstanceOf(Uint8Array);
   });
+  it.each(["charge_attempt", "settlement"])("%s: a frozen name, studio name or tax number with such characters never stops the download", async (source) => {
+    const receipt = document({ source, snapshot: {
+      ...TAXED, tax_registration: "123 RT0001 🌸", client_name: "王芳 Wang", client_preferred_name: null, client_legal_name: "王芳 Wang",
+      studio: { ...studio, name: "Glow ✨ Studio" },
+    } })!;
+    expect(receipt.greeting).toBe("Hi there,");
+    expect(receipt.studioDisplayName).toBe("Glow Studio");
+    const shown = receipt.detailRows.map((row) => `${row.label}: ${row.value}`);
+    expect(shown).toContain("Studio: Glow Studio");
+    expect(shown.join()).not.toMatch(/Client:|Wang|Tax registration|Name removed/);
+    expect(await extractPdfText(await renderReceiptPdf(receipt))).toContain("Glow Studio");
+    await expect(renderReceiptCollectionPdf([receipt, document({ source })!])).resolves.toBeInstanceOf(Uint8Array);
+  });
+  it("a studio name with nothing left to draw gets a plain one, and a keycap keeps its digit", async () => {
+    const receipt = document({ snapshot: { service_name: "Area 1️⃣ + 2️⃣", studio: { ...studio, name: "电解", address: "Unit 5️⃣, 1 Main St" } } })!;
+    expect(receipt.lead).toBe("Your studio recorded receiving $113.00 CAD outside Hone.");
+    expect(receipt.detailRows.map((row) => row.value)).toEqual(expect.arrayContaining(["Your studio", "Unit 5, 1 Main St", "Area 1 + 2"]));
+    await expect(renderReceiptPdf(receipt)).resolves.toBeInstanceOf(Uint8Array);
+  });
 });
 
 describe("a receipt whose client was erased", () => {

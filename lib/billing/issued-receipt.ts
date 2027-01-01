@@ -1,5 +1,5 @@
 import { buildReceiptDocument, formatReceiptAmount, formatReceiptTimestamp, type ExternallyCollectedMethod, type ReceiptDetailRow, type ReceiptDocument } from "@/lib/billing/receipt-document";
-import { printableReceiptText } from "@/lib/billing/receipt-fonts";
+import { printableReceiptText, wholeReceiptText } from "@/lib/billing/receipt-fonts";
 import { withRecordedCardRefunds, type CardReceiptRefundEvidence } from "@/lib/billing/receipt-refunds";
 import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
 import { clientCommunicationName } from "@/lib/clients/identity";
@@ -158,7 +158,20 @@ export function parseIssuedReceipt(raw: unknown): IssuedReceipt | null {
 const row = (label: string, value: string, monospace = false): ReceiptDetailRow => ({ label, value, monospace });
 const localDate = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-CA", { dateStyle: "long", timeZone }).format(date);
 
-export function buildIssuedReceiptDocument(receipt: IssuedReceipt): ReceiptDocument | null {
+// Constraint: a frozen name must never stop its receipt, and no part of a person’s name is printed.
+function printableSnapshot(snapshot: Snapshot): Snapshot {
+  const { studio, tax, clientName } = snapshot;
+  return {
+    ...snapshot,
+    clientName: clientName === null ? null : wholeReceiptText(clientName) ?? "",
+    clientLegalName: wholeReceiptText(snapshot.clientLegalName),
+    tax: tax && { ...tax, registration: wholeReceiptText(tax.registration) },
+    studio: { ...studio, name: printableReceiptText(studio.name, "serifBold") || "Your studio" },
+  };
+}
+
+export function buildIssuedReceiptDocument(issued: IssuedReceipt): ReceiptDocument | null {
+  const receipt = { ...issued, snapshot: printableSnapshot(issued.snapshot) };
   const { snapshot, payment } = receipt;
   const document = payment.method === "card" ? cardDocument(receipt, payment) : recordedDocument(receipt, payment);
   if (!document) return null;
@@ -235,7 +248,7 @@ function recordedDocument(
   return {
     subject: `${heading} from ${studio.name}`,
     headline: heading,
-    greeting: `Hi ${snapshot.clientName ?? "there"},`,
+    greeting: `Hi ${snapshot.clientName || "there"},`,
     lead: facts.lead,
     detailRows: [
       ...facts.amounts,
