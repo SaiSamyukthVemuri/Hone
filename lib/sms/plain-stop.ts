@@ -13,7 +13,9 @@ function plainWords(text: string): string {
 const TEXTS = "(?:texts|txts|texting|txting|textin|messages|msgs|messaging|sms|reminders|notifications|communications?)\\b";
 const DETAIL = "(?:(?:all|any|more|of|the|these|those|this|your|my|me|us|to|with|and|sending|getting|receiving|get|receive|calling|emails|automated|appointment|reminder|text|sms|w) ){0,6}";
 const TEXT_ME = "(?:text|txt|message|msg|contact|sms) (?:me|us|this number)\\b";
-const TIME_LIMIT = "(?! (?:again )?(?:until|till|while|during|today|tonight|right now|so|(?:at|before|after) (?:night|noon|midnight|work|\\d{1,2}(?:am|pm)?))\\b)";
+const UNTIL = "(?:until|till)(?! (?:further notice|i (?:say|tell|ask|opt|sign|agree)))";
+const AT_TIMES = `(?:${UNTIL}|while|during|(?:at|before|after) (?:night|noon|midnight|work|\\d{1,2}(?:am|pm)?))`;
+const TIME_LIMIT = `(?! (?:again )?(?:${AT_TIMES}|today|tonight|right now|so)\\b)`;
 const DO_NOT = "(?:dont|do not)";
 
 const REQUESTS = [
@@ -44,10 +46,15 @@ const REQUESTS = [
   "\\b(?:desabonner|desabonnez|desabonne|desinscrire|desinscrivez|desabonnement|desinscription)\\b",
 ].map((source) => new RegExp(source));
 
+const ASK = `(?:stop|quit|cease|cancel|end|turn off|no more|(?:${DO_NOT}|no longer) (?:want|wish|need|send|keep sending)) ${DETAIL}`;
+
+// Each match is cut out of its clause, so it cancels only the words it covers.
 const NOT_A_REQUEST = [
+  `\\b${ASK}(?:messages|msgs|messaging|reminders|notifications|communications?)(?: me| us)? (?:by|via|through|over|on|in) (?:my |your )?e ?mails?\\b(?! (?:and|or|nor) (?:by |via )?(?:text|txt|sms)(?! me))`,
+  `\\b${ASK}(?:contacting|${TEXTS})(?: me| us)? (?:again )?(?:${AT_TIMES}|so (?:much|often|many|late|early))\\b`,
   /(?<!\b(?:you|u) )\b(?:dont|do not|never|not to) (?:ever |please )?(?:remove|delete|lose|take|turn off|revoke|cease)\b/,
   /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:be )?(?:remove|removed|delete|deleted|lose|take|taken|turn off|revoke|cease)\b/,
-  /\bne (?:(?:me|pas|veux|souhaite|desire|etre) ){0,4}(?:desabonn|desinscri)/,
+  /\bne (?:(?:me|pas|veux|souhaite|desire|etre) ){0,4}(?:desabonn|desinscri)[a-z]*/,
   /\b(?:dont|do not|never|not to|ne) (?:ever |please )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\bdid (?:you|u|they|it|we|i) (?:guys |all )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
@@ -55,7 +62,7 @@ const NOT_A_REQUEST = [
   /\bi (?:cant|cannot|wont|will not) stop\b/,
   /\bunsubscribe (?:me )?from (?:(?:the|your|this|all) )*(?:emails?|newsletters?)\b/,
   /\bstop to opt out\b/,
-];
+].map((source) => new RegExp(source, "g"));
 
 const OTHER_CHANNEL = "(?:e ?mail|emailed|whatsapp|voice|phone)";
 const STILL_WANTS_TEXTS = new RegExp(
@@ -68,5 +75,8 @@ const STILL_WANTS_TEXTS = new RegExp(
 export function isFreeTextOptOut(body: string): boolean {
   const clauses = body.split(CLAUSE_BREAKS).map(plainWords);
   if (clauses.some((clause) => STILL_WANTS_TEXTS.test(clause))) return false;
-  return clauses.some((clause) => REQUESTS.some((r) => r.test(clause)) && !NOT_A_REQUEST.some((r) => r.test(clause)));
+  return clauses.some((clause) => {
+    const rest = NOT_A_REQUEST.reduce((words, r) => words.replace(r, "|"), clause);
+    return REQUESTS.some((r) => r.test(rest));
+  });
 }
