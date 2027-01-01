@@ -28,7 +28,7 @@ beforeEach(() => { viewer.role = "practitioner"; });
 
 it.each(["full_day_blockout", "recurring_break_occurrence", "timed_block"])("%s in the way: a practitioner is not told to change what only the owner can", async (source) => {
   viewer.source = source;
-  expect(await add()).toMatch(/^This overlaps .* Choose another time, or ask the studio owner\.$/);
+  expect(await add()).toMatch(/^This overlaps .* Choose another time\. If you set this yourself, change it first\. Otherwise, ask the studio owner\.$/);
   viewer.role = "owner";
   expect(await add()).toMatch(/^This overlaps .* Edit or remove .* first\.$/);
 });

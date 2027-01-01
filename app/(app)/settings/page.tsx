@@ -22,6 +22,7 @@ const descriptions: Record<string, string> = {
   "Connections & data": "Manage connected tools and studio data.",
   "My profile": "Update your personal details and calendar preferences.",
 };
+const OWN_HOURS_DESCRIPTION = "Set the hours you work and the time you take off.";
 const admissionLabels = {
   closed: "Returning clients only",
   waitlist: "Taking waitlist requests",
@@ -105,7 +106,7 @@ export default async function SettingsIndexPage() {
                 <span className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken"><SettingIcon name={section.name}/></span>
                 <PendingLink href={section.links[0].href} {...directoryLinkProps} className={cx(CONTROL_MIN_TOUCH, "pointer-fine:min-h-10 justify-start hover:underline")}>{section.name}</PendingLink>
               </h3>
-              {descriptions[section.name] && <p className="mt-2 text-sm text-fg-muted">{descriptions[section.name]}</p>}
+              {descriptions[section.name] && <p className="mt-2 text-sm text-fg-muted">{role !== "owner" && section.name === "Booking & availability" ? OWN_HOURS_DESCRIPTION : descriptions[section.name]}</p>}
               <ul className="mt-2 flex flex-wrap gap-x-4">
                 {section.links.slice(0, 2).map(link => <li key={link.href}><PendingLink href={link.href} {...directoryLinkProps} className={cx(CONTROL_MIN_TOUCH, "pointer-fine:min-h-10 justify-start text-sm underline-offset-4 hover:underline")}>{link.label}</PendingLink></li>)}
               </ul>

@@ -52,7 +52,7 @@ function conflictMessageFromRow(
   isOwner = true,
 ): string {
   if (!row) return fallback;
-  const fix = (owner: string) => (isOwner ? owner : "Choose another time, or ask the studio owner.");
+  const fix = (owner: string) => (isOwner ? owner : "Choose another time. If you set this yourself, change it first. Otherwise, ask the studio owner.");
   const dateFmt = formatDateInTz(row.starts_at, tz);
   const startFmt = formatTimeInTz(row.starts_at, tz, format);
   const endFmt = formatTimeInTz(row.ends_at, tz, format);
