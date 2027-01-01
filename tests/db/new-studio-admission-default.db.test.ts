@@ -242,6 +242,9 @@ describe("the shipped column comments are what the catalog actually holds", () =
   // has now spoken. 55 tests passed on that stack; the shared stack's census
   // was unchanged across the run.
   const COMMENT_INVENTORY: Readonly<Record<string, string>> = {
+    // HON-302 (0745): the owner switch for the service-or-length change notice.
+    appointment_edit_notice_enabled:
+      "c1a5e0ec29b7573a6625c6d5b4f87d4badefd33f9b0e223a76f7c82081eb4b41",
     client_cancellation_enabled:
       "c6cd2ae72320a7a98f58950cea9556614703294df8439225a448b3d755477673",
     client_reschedule_enabled:

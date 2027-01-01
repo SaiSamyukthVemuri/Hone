@@ -125,6 +125,25 @@ describe("staff booking for an archived client", () => {
     expect(await move(id, start, startIn(72))).toMatchObject({ ok: true });
   });
 
+  it("refuses to give that visit a new time or a longer length through the edit form, and saves it for an active client", async () => {
+    const start = startIn(24), to = startIn(72);
+    const id = await visit(start);
+    const { editAppointmentAction } = await import("@/app/(app)/calendar/edit-appointment-actions");
+    const { notesFingerprint } = await import("@/lib/appointments/notes-fingerprint");
+    const edit = (at = to, minutes = 30) => editAppointmentAction({
+      appointmentId: id,
+      expected: { startsAt: start.toISOString(), endsAt: new Date(start.getTime() + HOUR / 2).toISOString(), serviceId, practitionerId: S.practitionerId, notesFingerprint: notesFingerprint(null) },
+      localDate: localDateString(at, "UTC"), localTime: localTimeString(at, "UTC"), serviceId, durationMinutes: minutes, practitionerId: S.practitionerId,
+      notesChanged: false, notes: null, outsideAvailabilityConfirmed: true,
+    });
+    await archiveDirectly();
+    expect(await edit()).toMatchObject(ARCHIVED);
+    expect(await edit(start, 360)).toMatchObject(ARCHIVED);
+    expect((await stored(id)).starts_at.toISOString()).toBe(start.toISOString());
+    await adminQuery(`update public.clients set archived_at = null where id = $1`, [S.clientId]);
+    expect(await edit()).toMatchObject({ ok: true, changed: ["time"] });
+  });
+
   it("refuses to restore a cancelled upcoming visit, and restores it for an active client", async () => {
     const id = await visit(startIn(24), "cancelled");
     await seedHistoricalAppointmentAudit({ appointmentId: id, actorType: "practitioner", actorId: S.practitionerId, action: "cancelled", createdAtSql: "now() - interval '1 hour'" });

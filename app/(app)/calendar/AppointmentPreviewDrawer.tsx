@@ -8,6 +8,7 @@ import { formatTimeForStudio, localDateString, type TimeFormat } from "@/lib/boo
 import { appointmentDisplayStatus } from "./appointment-display-status";
 import { timeRangeLabel, weekdayLabel, monthDayLabel } from "./calendar-format";
 import { MoveAppointmentButton, type MoveNotice } from "./MoveAppointmentButton";
+import { EditAppointmentButton } from "./EditAppointmentButton";
 import { PractitionerTag } from "./PractitionerTag";
 import { calendarPractitionerIdentity } from "@/lib/calendar/practitioner-identity";
 
@@ -142,6 +143,17 @@ export function AppointmentPreviewDrawer({
             <dd className="text-right font-medium">{statusLabel}</dd>
           </div>
         </dl>
+
+        {canMove && (
+          <EditAppointmentButton
+            appointmentId={a.id}
+            showPrices
+            onSaved={(r) => {
+              if (r.reminderNotice) setMoved(r);
+              onClose();
+            }}
+          />
+        )}
 
         {canMove && (
           <MoveAppointmentButton

@@ -156,3 +156,49 @@ describe("CONTROL no notice when a reminder still goes out", () => {
     expect(await move(id, from, to)).toBeNull();
   });
 });
+
+describe("an edited time follows the same rules as a move", () => {
+  async function edit(id: string, from: Date, to: Date, over: { notes?: string; sameDayAck?: string } = {}) {
+    const { editAppointmentAction } = await import("@/app/(app)/calendar/edit-appointment-actions");
+    const { notesFingerprint } = await import("@/lib/appointments/notes-fingerprint");
+    return editAppointmentAction({
+      appointmentId: id,
+      expected: {
+        startsAt: from.toISOString(), endsAt: new Date(from.getTime() + HOUR / 2).toISOString(), serviceId, practitionerId: S.practitionerId, notesFingerprint: notesFingerprint(null),
+      },
+      localDate: to.toISOString().slice(0, 10), localTime: to.toISOString().slice(11, 16), serviceId, durationMinutes: 30, practitionerId: S.practitionerId,
+      notesChanged: over.notes !== undefined, notes: over.notes ?? null, outsideAvailabilityConfirmed: false, sameDayAck: over.sameDayAck ?? null,
+    });
+  }
+
+  it("FAULT the reminder already went out: the edit says so and leaves the reminder record alone", async () => {
+    await switchesOn(["reminder_24h"]);
+    const from = day(1), to = day(5);
+    const id = await visit(from, { reminder_24h: "sent" });
+    const before = await marksOf(id);
+    expect(await edit(id, from, to)).toMatchObject({ ok: true, changed: ["time"], reminderNotice: WENT_OUT });
+    expect(await marksOf(id)).toEqual(before);
+    expect(note.calls).toBe(1);
+  });
+  it("CONTROL a reminder is still due, or only the notes change: no notice", async () => {
+    await switchesOn(["reminder_24h"]);
+    const from = day(1), to = day(5);
+    const id = await visit(from, {});
+    expect(await edit(id, from, to)).toMatchObject({ ok: true, reminderNotice: null });
+    const other = await visit(day(2), { reminder_24h: "sent" });
+    note.calls = 0;
+    expect(await edit(other, day(2), day(2), { notes: "Synthetic note" })).toMatchObject({ ok: true, changed: ["notes"], reminderNotice: null });
+    expect(note.calls).toBe(0);
+  });
+  it("warns about the client's other visit that day before it writes, and refuses a start that is not an open time", async () => {
+    const from = day(1), to = day(5);
+    const id = await visit(from, {});
+    const there = new Date(to.getTime() + 3 * HOUR);
+    await visit(there, {});
+    const warned = await edit(id, from, to);
+    expect(warned).toMatchObject({ ok: false, code: "same_day", sameDay: { existing: [{ startsAt: there.toISOString() }] } });
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    expect(await edit(id, from, new Date(to.getTime() + 7 * 60_000))).toMatchObject({ ok: false, code: "not_offered" });
+    expect(await edit(id, from, to, { sameDayAck: warned.sameDay.ack })).toMatchObject({ ok: true });
+  });
+});
