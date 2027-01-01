@@ -231,7 +231,7 @@ it("shows the renewal, masked card, editable tax ID and real invoice links for a
   h.invoices.mockResolvedValue({ rows: [{ id: "in_paid", date: 1795600000, total: 9900, currency: "usd",
     status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false, former: false }], next: "in_paid" });
   const html = await page();
-  for (const label of ["Renews December", "4242", "12/2030", "Billing address and tax ID", "Your billing address decides the tax on your subscription.", "Update address or tax ID", "$99.00 USD", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
+  for (const label of ["Renews December", "4242", "12/2030", "Billing address and tax ID", "Your billing address decides the tax on your subscription.", "Update address or tax ID", "On Stripe’s page, open Wallet, then Edit profile.", "$99.00 USD", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
   h.profile.mockResolvedValue({ hasMethod: false, taxIds: [], renews: null, ends: 1798200000 });
   h.taxEdit.mockResolvedValue(false);
   const ending = await page();
@@ -240,6 +240,7 @@ it("shows the renewal, masked card, editable tax ID and real invoice links for a
   expect(ending).toContain("Cancel at end of billing period");
   expect(ending).not.toContain("Change tier");
   expect(ending).not.toContain("Update address or tax ID");
+  expect(ending).not.toContain("open Wallet");
 });
 
 it("keeps billing recovery reachable if Stripe's inline details fail independently", async () => {
