@@ -1,0 +1,66 @@
+const CLAUSE_BREAKS = /[.!?,;:\n]+/;
+
+function plainWords(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[\u2018\u2019'`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+const TEXTS = "(?:texts|txts|texting|txting|textin|messages|msgs|messaging|sms|reminders|notifications|communications?)\\b";
+const DETAIL = "(?:(?:all|any|more|of|the|these|those|this|your|my|me|us|to|with|and|sending|getting|receiving|get|receive|calling|emails|automated|appointment|reminder|text|sms|w) ){0,6}";
+const TEXT_ME = "(?:text|txt|message|msg|contact|sms) (?:me|us|this number)\\b";
+const TIME_LIMIT = "(?! (?:again )?(?:until|till|while|during|today|tonight|right now|so|(?:at|before|after) (?:night|noon|midnight|work|\\d{1,2}(?:am|pm)?))\\b)";
+const DO_NOT = "(?:dont|do not)";
+
+const REQUESTS = [
+  `\\b(?:stop|quit|cease) ${DETAIL}${TEXTS}`,
+  "\\b(?:stop|quit) (?:(?:sending|me|the|this) ){0,3}(?:text|txt|message|msg)(?: me\\b|$)",
+  "(?<!\\bthe )\\b(?:cancel|end|turn off) (?:(?:all|the|these|those|my|your|text|sms|appointment) ){0,3}(?:texts|messages|sms|reminders|notifications)\\b",
+  "\\b(?:stop|quit) (?:contacting|spamming|bothering|harassing) (?:me|us)\\b",
+  "\\bstop sending(?: me)?(?: (?:these|this|those|stuff|things|anything))?$",
+  `(?<!^(?:you|u) |\\b(?:if|since|because|when|why) (?:you|u) )\\b(?:${DO_NOT}|never|not to) (?:ever |please )?${TEXT_ME}${TIME_LIMIT}`,
+  `\\b(?:${DO_NOT}|no longer) (?:want|wish|need|consent|send|keep sending) ${DETAIL}${TEXTS}`,
+  `\\b(?:${DO_NOT}|no longer) (?:want|wish) (?:(?:you|u|anyone) (?:to )?|to be )(?:text|message|contact)(?:ing|ed)?(?: me\\b| us\\b| any ?more\\b| again\\b|$)`,
+  `(?<!\\b(?:got|get|have|had|received|were|are) )\\bno more ${DETAIL}${TEXTS}`,
+  "^(?:please )?no (?:texts|text messages|texting)(?: please| thanks| thank you)?$",
+  "\\bunsubscribe\\b",
+  `\\bopt (?:me |us )?out(?: please| thanks| now|$| (?:of|from) ${DETAIL}${TEXTS})`,
+  "\\b(?:remove|delete) me(?: please| now| thanks)?$",
+  `\\b(?:remove me|take me) (?:from|off) ${DETAIL}${TEXTS}`,
+  "^(?:please )?revoke$|\\brevoke (?:my )?(?:text |sms )?consent$",
+  "\\boptout\\b|\\bleave me alone$",
+  "\\b(?:remove me|take me|(?:remove|take) my number) (?:from|off|out)(?: of)? (?:(?:your|this|the|all|any|text|texting|sms|message|messaging|contact|phone) ){0,4}lists?\\b",
+  "\\b(?:delete|remove|lose) (?:my|this) (?:phone |cell )?number\\b",
+  "^(?:(?:please|pls|plz|just|hi|hello|hey|ok|okay|no|yes|so|and|now|(?:can|could|would|will) (?:you|u)|i (?:already )?(?:said|texted|sent|replied)|i (?:already )?(?:told|asked) you to|i (?:want|need) (?:you|this|it) to|make (?:it|this)) ){0,5}stop(?: (?:stop|it|this|that|these|now|please|pls|plz|thanks|thank you|already|immediately|asap|all|everything|right now|ok|okay)){0,5}$",
+  "^(?:svp |bonjour |merci d)?(?:arret|arrete|arretez|arreter|cessez|stop)(?: (?:svp|stp|sil vous plait|sil te plait|merci|ca|tout|maintenant)){0,3}$",
+  "\\b(?:arrete|arretez|arreter|cesse|cessez|cesser) (?:(?:de (?:me |m)?|d)(?:texter|ecrire|contacter|envoyer)\\b|(?:(?:les|ces|vos|tous|de|menvoyer|des) ){0,4}(?:textos?|sms|messages|rappels)\\b)",
+  "\\bne (?:me |m)(?:textez|texte|texter|envoyez|envoie|envoyer|ecrivez|ecris|ecrire|contactez|contacte|contacter) (?:plus|pas)\\b",
+  "\\bne (?:veux|souhaite|desire) (?:plus|pas) (?:(?:recevoir|de|des|ces|vos|les|aucun) ){0,4}(?:textos?|sms|messages|rappels)\\b",
+  "^(?:svp )?plus (?:de|aucun) (?:textos?|sms|messages?)\\b",
+  "\\b(?:desabonner|desabonnez|desabonne|desinscrire|desinscrivez|desabonnement|desinscription)\\b",
+].map((source) => new RegExp(source));
+
+const NOT_A_REQUEST = [
+  /\b(?:dont|do not|never|not to|ne) (?:ever |please )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
+  /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
+  /\bdid (?:you|u|they|it|we|i) (?:guys |all )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
+  /\b(?:bus|train|tram|subway|metro|streetcar|next|last|my|the|a|one|more|non) stop\b/,
+  /\bi (?:cant|cannot|wont|will not) stop\b/,
+  /\bunsubscribe (?:me )?from (?:(?:the|your|this|all) )*(?:emails?|newsletters?)\b/,
+  /\bstop to opt out\b/,
+];
+
+const STILL_WANTS_TEXTS = /(?<!\bemail )\b(?:texts|messages|reminders) are (?:still )?(?:fine|ok|okay|good)\b/;
+
+// Constraint: a phone's reaction quotes Hone's own "Reply STOP to opt out" back, and that is not a request.
+export function isFreeTextOptOut(body: string): boolean {
+  if (STILL_WANTS_TEXTS.test(plainWords(body))) return false;
+  return body
+    .split(CLAUSE_BREAKS)
+    .map(plainWords)
+    .some((clause) => REQUESTS.some((r) => r.test(clause)) && !NOT_A_REQUEST.some((r) => r.test(clause)));
+}
