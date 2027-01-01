@@ -108,6 +108,7 @@ describe("card receipts", () => {
   it("shows a split visit's total beside the card amount, and a charge without a visit", () => {
     expect(rows(card({ snapshot: { amount_cents: 5000, visit_total_cents: 11300, ...TAXED } }))).toEqual(expect.arrayContaining([
       "Amount: $50.00 CAD", "Original visit total: $113.00 CAD", "Visit subtotal: $100.00 CAD", "Visit tax: $13.00 CAD"]));
+    expect(rows(card({ snapshot: { amount_cents: 5000, visit_total_cents: 11300 } }))).toContain("Original visit total: $113.00 CAD");
     expect(rows(card({ snapshot: { appointment_starts_at: null, service_name: null } }))).not.toContain("Appointment date: December 1, 2026");
   });
   it("counts the same refund once, and withholds the net while a refund is under review", () => {

@@ -222,12 +222,13 @@ test("a client downloads their own numbered card receipt, and cannot open a reco
   const open = (query = "", id = january.attemptId) => page.request.get(`/portal/documents/receipt/${id}${query}`);
   const first = await open();
   expect(first.status()).toBe(200);
-  const shown = `Receipt number: ${String(await number()).padStart(6, "0")}`;
-  await expectPdf(await first.body(), 1, [shown, "$79.42 CAD", "$117.77 CAD"]);
+  const shown = String(await number()).padStart(6, "0");
+  await expectPdf(await first.body(), 1, ["Receipt number:", shown, "$79.42 CAD", "$117.77 CAD"]);
   await expectPdf(await (await open()).body(), 1, [shown]);
   expect((await open("?source=visit_external_payment", cashId)).status()).toBe(404);
   expect((await open("", cashId)).status()).toBe(404);
 
+  await page.getByRole("link", { name: "Payments", exact: true }).click();
   const links = page.locator('a[href^="/portal/documents/receipt/"]');
   await expect(links).toHaveCount(3);
   await expect(page.locator('a[href*="source="]')).toHaveCount(0);

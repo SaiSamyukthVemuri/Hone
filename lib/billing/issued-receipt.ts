@@ -193,8 +193,8 @@ function cardDocument({ snapshot, refunds }: IssuedReceipt, { card, charge }: Ex
   });
   const visit = visitTotalCents !== null;
   const detailRows = base.detailRows.filter((item) => item.label !== "Studio");
+  if (visit) detailRows.push(row("Original visit total", money(visitTotalCents)));
   if (tax) {
-    if (visit) detailRows.push(row("Original visit total", money(visitTotalCents)));
     detailRows.push(
       row(visit ? "Visit subtotal" : "Subtotal", money(tax.subtotalCents)),
       row(visit ? "Visit tax" : "Tax", money(tax.taxCents)),
