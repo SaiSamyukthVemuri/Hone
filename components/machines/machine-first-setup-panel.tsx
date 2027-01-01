@@ -487,8 +487,18 @@ function MachineFirstSetupPanelImpl({
   useEffect(() => {
     putBackEntry.current = null;
   }, [putBackCount]);
-  const restoredDraft = settingKey ? parkedNative.current.get(settingKey) : undefined;
   const onSourceMode = settingIdentity && source?.deviceId === settingIdentity.deviceId && source.modeKey === settingIdentity.modeKey;
+  const parkedDraft = settingKey ? parkedNative.current.get(settingKey) : undefined;
+  // Constraint: The new draft can already be parked by the time the copy commits.
+  const [displaced] = useState(() => !blockId && onSourceMode && settingKey && parkedDraft
+    ? { key: settingKey, draft: parkedDraft }
+    : null);
+  useEffect(() => {
+    if (displaced && parkedNative.current.get(displaced.key) === displaced.draft) {
+      parkedNative.current.delete(displaced.key);
+    }
+  }, [displaced, parkedNative]);
+  const restoredDraft = displaced && displaced.key === settingKey && displaced.draft === parkedDraft ? undefined : parkedDraft;
   const copiedGroups = !restoredDraft && !blockId && reuse && settingIdentity && onSourceMode
     ? copyCurrentSettingGroups(reuse.readings, settingIdentity, groups)
     : [];
@@ -496,7 +506,7 @@ function MachineFirstSetupPanelImpl({
     reading.deviceId === source.deviceId && reading.modeKey === source.modeKey && reading.value.kind !== "absent",
   );
   const settingsNeedEntry = (legacyChosen && Boolean(source?.deviceId)) || (
-    Boolean(source && settingIdentity) && !restoredDraft && copiedGroups.length === 0 && (!onSourceMode || sourceHasReadings)
+    Boolean(source && settingIdentity) && !restoredDraft && copiedGroups.length === 0 && (!onSourceMode || sourceHasReadings || reuse?.requiresEntry)
   );
 
   return (

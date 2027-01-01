@@ -1,3 +1,7 @@
+import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
+import { isRetiredFromNewEntry } from "@/lib/machines/entry-policy";
+import { currentProfile } from "@/lib/machines/profile-contract";
+import { currentMachineReadings } from "@/lib/machines/recorded-summary";
 import { copyPatchForMachine, legacySettingsEntered, type ReusedMachineSetup } from "@/lib/machines/pending-setup";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { blockAreaTitle, type TitledBlock } from "@/lib/sessions/area-title";
@@ -84,6 +88,8 @@ export function recordedForReuse(blocks: readonly (ReuseBlock & { entries?: read
 
 export type NativeReadings = Readonly<Record<string, { readings: RecordedReading[]; unavailable: boolean }>>;
 
+export type ReuseProfile = { profileId: string; version: number; modes: readonly { key: string }[] };
+
 export type ReuseSource = {
   key: string;
   blockId: string;
@@ -97,6 +103,8 @@ export type ReuseSource = {
   settings: ReusedSettings;
   machine: ReusedMachineSetup;
   unavailable: boolean;
+  machineMismatch?: boolean;
+  hasExcludedReadings?: boolean;
 };
 
 function settingsOf(block: ReuseBlock, entry: ReuseEntry | null, kind: ReuseSource["kind"]): ReusedSettings {
@@ -106,20 +114,50 @@ function settingsOf(block: ReuseBlock, entry: ReuseEntry | null, kind: ReuseSour
   return Object.fromEntries(COPIED.map((f) => [f, patch[f]])) as ReusedSettings;
 }
 
+// Constraint: history can span machines. Preview and entry must use the same profile version and groups.
+function readingsForReuse(block: ReuseBlock, read: NativeReadings[string], catalogue: readonly ReuseProfile[]) {
+  const profileId = block.machine_profile_id;
+  if (!profileId) return null;
+  if (!read.readings.length) return [];
+  const profile = currentProfile(catalogue, profileId);
+  const modeKey = block.machine_mode_key;
+  if (!profile?.modes.some((mode) => mode.key === modeKey)) return null;
+  const matching = read.readings.filter((r) =>
+    r.blockId === block.id && r.deviceId === block.studio_machine_id &&
+    r.profileId === profile.profileId && r.modeKey === modeKey,
+  );
+  if (!matching.length) return null;
+  return matching.filter((r) => r.profileVersion === profile.version);
+}
+
+function isRetiredReading(r: RecordedReading) {
+  return isRetiredFromNewEntry(r.profileId, r.modeKey, r.fieldKey);
+}
+
 export function reuseSources(
   recorded: readonly { block: ReuseBlock; entries: readonly ReuseEntry[] }[],
   nativeReadings: NativeReadings,
   unitNames: Readonly<Record<string, string>>,
+  extraProfiles?: readonly ReuseProfile[],
 ): ReuseSource[] {
+  const catalogue = extraProfiles ? [...MACHINE_CATALOGUE, ...extraProfiles] : MACHINE_CATALOGUE;
   return recorded.flatMap(({ block, entries }) => {
     const deviceId = block.studio_machine_id ?? null;
     const profileId = block.machine_profile_id ?? null;
     const kind = deviceId ? "native" as const : profileId ? "legacy" as const : "none" as const;
-    const read = deviceId ? nativeReadings[block.id] : undefined;
+    const raw = deviceId ? nativeReadings[block.id] : undefined;
+    const loaded = raw && !raw.unavailable;
+    const readings = loaded ? readingsForReuse(block, raw, catalogue) : null;
+    const excluded = loaded && readings && (readings.length < raw.readings.length || readings.some(isRetiredReading));
+    // Constraint: choose current groups before excluding fields so older settings cannot reappear.
+    const preview = excluded
+      ? currentMachineReadings(readings)?.readings.filter((r) => !isRetiredReading(r)) ?? []
+      : readings ?? [];
     const unitName = deviceId ? (unitNames[deviceId] ?? null) : null;
     const machine: ReusedMachineSetup = {
       identity: deviceId || profileId ? { deviceId, profileId, modeKey: block.machine_mode_key ?? null } : null,
-      readings: read?.readings ?? [],
+      readings: readings ?? [],
+      ...(excluded && preview.every((r) => r.value.kind === "absent") ? { requiresEntry: true } : {}),
       unitName,
     };
     const live = entries.filter((e) => e.deleted_at == null).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
@@ -127,7 +165,7 @@ export function reuseSources(
     return passes.flatMap((entry, i) => {
       const settings = settingsOf(block, entry, kind);
       if (kind !== "native" && !blockSettingsEntered({ ...EMPTY_BLOCK_DRAFT, ...settings })) return [];
-      const shown = recordedSettings(block, entry, kind === "native" ? { readings: machine.readings, unitName } : null);
+      const shown = recordedSettings(block, entry, kind === "native" ? { readings: preview, unitName } : null);
       return [{
         key: `${block.id}:${entry?.id ?? ""}`,
         blockId: block.id,
@@ -140,7 +178,9 @@ export function reuseSources(
         kind,
         settings,
         machine,
-        unavailable: kind === "native" && (read?.unavailable ?? true),
+        unavailable: kind === "native" && !readings,
+        ...(loaded && !readings ? { machineMismatch: true } : {}),
+        ...(excluded ? { hasExcludedReadings: true } : {}),
       }];
     });
   });

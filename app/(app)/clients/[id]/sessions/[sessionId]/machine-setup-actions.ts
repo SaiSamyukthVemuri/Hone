@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isUuid } from "@/lib/sessions/probe-lot-validation";
 import { readClientLastMachine } from "@/lib/sessions/client-last-machine";
 import { validateClientLastMachine } from "@/lib/machines/client-last-machine";
 import { createClient } from "@/lib/supabase/server";
+import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { isAreaOperationId } from "@/lib/machines/area-operation";
 import { SETUP_GROUPS_MOVED } from "@/lib/machines/pending-setup";
 import { recordedGroupsMoved } from "@/lib/machines/setting-groups";
@@ -58,7 +60,6 @@ import {
   setupSubmissionExists,
   retireStudioMachine,
   type MachineDb,
-  type ReadingInputRow,
   type ReadingSubmission,
   type RecordedReading,
   type SetupSubmissionGroup,
@@ -78,6 +79,7 @@ import { readChartingRollout, ROLLOUT_UNAVAILABLE_MESSAGE, xcellRouteDecision } 
 import { machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
 import {
   assertSessionForClient,
+  liveReuseBlockIds,
   SessionLineageError,
 } from "@/lib/sessions/session-lineage";
 
@@ -735,7 +737,76 @@ export async function readingsForBlockAction(input: {
     if (e instanceof SessionLineageError) return { ok: false, refused: "unavailable" };
     throw e;
   }
+  return readBlock(await machineDb(), scope, { blockId: input.blockId, sessionId: input.sessionId });
+}
+
+function isCopyId(id: unknown): id is string {
+  return typeof id === "string" && id.length === 36 && isUuid(id);
+}
+
+export async function readingsForCopyBlockAction(input: {
+  clientId: string;
+  sessionId: string;
+  blockId: string;
+}): Promise<ReadingsRead> {
+  const scope = await identity();
+  if (!scope) return { ok: false, refused: "access" };
+  if (![input?.clientId, input?.sessionId, input?.blockId].every(isCopyId)) return { ok: false, refused: "unavailable" };
+  try {
+    await assertSessionForClient(scope.studioId, input.clientId, input.sessionId);
+  } catch (e) {
+    if (e instanceof SessionLineageError) return { ok: false, refused: "unavailable" };
+    throw e;
+  }
+
+  const result = await readBlock(await machineDb(), scope, { blockId: input.blockId, sessionId: input.sessionId });
+  if (!result.ok) return result;
+  const live = await liveReuseBlockIds(scope.studioId, input.clientId, input.sessionId, [input.blockId]);
+  return live.includes(input.blockId) ? result : { ok: false, refused: "unavailable" };
+}
+
+export async function readingsForBlockPairAction(input: {
+  clientId: string;
+  sessionId: string;
+  blockIds: [string, string];
+}): Promise<Record<string, ReadingsRead> | null> {
+  const scope = await identity().catch((error: unknown) => {
+    if (error instanceof IdentityRefusalError) return null;
+    throw error;
+  });
+  if (!scope || !Array.isArray(input?.blockIds) || input.blockIds.length !== 2) return null;
+  const [first, second] = input.blockIds;
+  const validIds = [input.clientId, input.sessionId, first, second].every(isCopyId);
+  if (!validIds || first.toLowerCase() === second.toLowerCase()) return null;
+
+  try {
+    await assertSessionForClient(scope.studioId, input.clientId, input.sessionId);
+  } catch (e) {
+    if (e instanceof SessionLineageError) return null;
+    throw e;
+  }
+
   const db = await machineDb();
+  const read = (blockId: string) =>
+    readBlock(db, scope, { blockId, sessionId: input.sessionId }).catch(() => ({ ok: false as const }));
+  const [left, right] = await Promise.all([read(first), read(second)]);
+  const pair: Record<string, ReadingsRead> = { [first]: left, [second]: right };
+  const successful = input.blockIds.filter((id) => pair[id].ok);
+  if (!successful.length) return pair;
+
+  // Security: Historical reads can outlive deletion. Return a refusal so the client never retries it.
+  const live = await liveReuseBlockIds(scope.studioId, input.clientId, input.sessionId, successful);
+  for (const id of successful) {
+    if (!live.includes(id)) pair[id] = { ok: false, refused: "unavailable" };
+  }
+  return pair;
+}
+
+async function readBlock(
+  db: MachineDb,
+  scope: SelectionScope,
+  input: { blockId: string; sessionId: string },
+): Promise<ReadingsRead> {
   const got = await readingsForBlock(db, input.blockId, input.sessionId);
   if (!got.ok) return got.refused ? { ok: false, refused: got.refused } : { ok: false };
 

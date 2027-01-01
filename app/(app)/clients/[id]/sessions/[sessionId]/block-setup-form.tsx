@@ -6,7 +6,7 @@ import { MULTIPLEX_CONVERT_UNKNOWN } from "@/lib/machines/multiplex-convert";
 import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import { EMPTY_BLOCK_DRAFT as EMPTY, type BlockDraft as Draft } from "@/lib/sessions/block-draft";
 import { applyReusedSettings, blockSettingsEntered, reuseSourceName, sourcesForSavedBlock, type ReuseSource } from "@/lib/sessions/reuse-settings";
-import { LAST_OTHER_MACHINE, NO_OTHER_BLOCK, NO_VISIT_BLOCKS, OTHER_MACHINE, ReuseActions, SAVED_MACHINE_SETTINGS, type ReuseOffer } from "./reuse-actions";
+import { LAST_OTHER_MACHINE, NO_OTHER_BLOCK, NO_VISIT_BLOCKS, OTHER_MACHINE, ReuseActions, SAVED_MACHINE_SETTINGS, type ReuseOffer, type ReuseRequest } from "./reuse-actions";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -254,8 +254,12 @@ const legacySettingsOf = (d: Draft): LegacySettings => ({
 const appliedReuse = (source: ReuseSource, seq: number): AppliedReuse => ({
   seq, name: reuseSourceName(source), kind: source.kind, machine: source.machine, reselected: null, settingsUnavailable: source.unavailable,
 });
-const reuseNote = (source: ReuseSource) =>
-  `Settings copied from ${reuseSourceName(source)}. Check the readings${source.settings.probeKey ? " and choose the probe lot in use" : ""}. Not saved yet.`;
+function reuseNote(source: ReuseSource) {
+  const message = source.machine.requiresEntry
+    ? `Readings from ${reuseSourceName(source)} could not be copied. Enter the readings again`
+    : `Settings copied from ${reuseSourceName(source)}. Check the readings`;
+  return `${message}${source.settings.probeKey ? " and choose the probe lot in use" : ""}. Not saved yet.`;
+}
 
 // Constraint: a refresh can replace the first pass without changing the block version under a draft.
 function samePass(opened: ElectrolysisEntry | null, current: ElectrolysisEntry | null): boolean {
@@ -1055,8 +1059,11 @@ export function BlockSetupForm({
     }
   }
 
-  const [askedReuse, setAskedReuse] = useState<ReuseSource | null>(null);
-  const settingsEntered = blockSettingsEntered(draft, isEdit ? null : defaultMachineFrequency) || machineDraftHasEntries(machineDraft) || identityDirty;
+  const [askedReuse, setAskedReuse] = useState<ReuseRequest | null>(null);
+  const settingsEntered = blockSettingsEntered(draft, isEdit ? null : defaultMachineFrequency) ||
+    machineDraftHasEntries(machineDraft) || identityDirty ||
+    reuse?.kind === "native" ||
+    (!block && convertParkStore.current.size > 0);
   const reuseHeld = draftFrozen || multiplexLoad === "loading" || revisionUnresolved || identityWritePending || resume.state === "checking" || resume.state === "saved" || resumeChoicePending;
   function clearMachineChoice(kind: "none" | "legacy" | "native") {
     setMachineKind(kind);
@@ -1082,7 +1089,7 @@ export function BlockSetupForm({
   useEffect(() => {
     takeFromCard.current = (source) => {
       if (reuseHeld || usable([source]).length === 0) return false;
-      if (settingsEntered) setAskedReuse(source);
+      if (settingsEntered) setAskedReuse({ from: "visit", source });
       else reuseSettings(source);
       formRef.current?.scrollIntoView({ block: "start" });
       return true;

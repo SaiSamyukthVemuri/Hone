@@ -8,6 +8,7 @@ import {
   closePool,
   resolveLocalDbUrl,
   routeFor,
+  seedMember,
   seedSession,
   seedStudio,
   type SeededStudio,
@@ -546,6 +547,21 @@ describe("0223 · the single-statement reader", () => {
         ]),
       ),
     ).rejects.toThrow(/unknown treatment block for this session/i);
+  });
+
+  it("rechecks active membership on each block read after a practitioner loses access", async () => {
+    const studio = await seedStudio("gid-revoked");
+    const member = await seedMember(studio, "gid-reader");
+    const { blockId, sessionId } = await seedSession(studio);
+    const machineId = await registerMachine(studio);
+    await save(studio.userId, blockId, machineId, "gid-revoked-0001", [asNew("local-1", [1], "120")]);
+
+    const read = () => asUser(member.userId, (q) =>
+      q("select public.setup_readings_for_block($1,$2) as r", [blockId, sessionId]),
+    );
+    expect((await read()).rows[0].r).toMatchObject([{ session_block_id: blockId, value_numeric: "120" }]);
+    await adminQuery("update public.practitioners set active = false where id = $1", [member.practitionerId]);
+    await expect(read()).rejects.toMatchObject({ code: "P0002" });
   });
 
   it("a FOREIGN studio is refused, in the same words as a block that does not exist", async () => {

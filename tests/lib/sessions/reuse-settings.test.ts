@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_BLOCK_DRAFT, type BlockDraft } from "@/lib/sessions/block-draft";
 import { applyReusedSettings, blockSettingsEntered, REUSE_RULE, reuseSources, sourcesForSavedBlock } from "@/lib/sessions/reuse-settings";
+import { recordedSettings } from "@/lib/sessions/recorded-settings";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
@@ -115,6 +116,77 @@ describe("the choice of recorded settings", () => {
     expect(list[1].settings.thermolysisDurationSeconds).toBe("0.1");
     for (const s of list) for (const lot of CLEARED) expect(s.settings).not.toHaveProperty(lot);
   });
+
+  it("limits Copy to the block identity without rewriting the recorded history", () => {
+    const other = { ...reading("snap", "snap_count", 5, "count", 0), deviceId: "unit-2", captureId: "cap-2", recordedAt: "2026-12-13T10:01:00Z" };
+    const readings = [...multiplex, other];
+    const original = structuredClone(readings);
+    const [copy] = reuseSources([{ block: chin, entries: [] }], { [chin.id]: { readings, unavailable: false } }, {});
+    expect(copy.machine.readings).toEqual(multiplex);
+    expect(copy.readings.join(" ")).toContain("3 pulses");
+    expect(readings).toEqual(original);
+    expect(recordedSettings(chin, null, { readings, unitName: null }).readings.join(" ")).toContain("5 pulses");
+  });
+
+  it("does not revive a superseded capture when the latest group contains only a retired field", () => {
+    const retired = { ...reading(null, "displayed_ul", 17, "device-display", 0), revision: 2, captureId: "latest", recordedAt: "2026-12-13T10:01:00Z" };
+    const readings = [...multiplex, retired];
+    const [source] = reuseSources([{ block: chin, entries: [] }], { [chin.id]: { readings, unavailable: false } }, {});
+    expect(source.readings).toEqual([]);
+    expect(source.energyLevel).toBeNull();
+    expect(source.machine.requiresEntry).toBe(true);
+    expect(recordedSettings(chin, null, { readings, unitName: null }).readings).toEqual(["UL 17"]);
+  });
+
+  it("warns when the current capture has only absences after exclusions, without reviving older values", () => {
+    const latest = { revision: 2, captureId: "latest", recordedAt: "2026-12-13T10:01:00Z" };
+    const absent = multiplex.map((r) => ({ ...r, ...latest, value: { kind: "absent", reason: "not-legible" } as const }));
+    const retired = { ...reading(null, "displayed_ul", 17, "device-display", 0), ...latest };
+    const other = { ...reading("snap", "snap_count", 5, "count", 0), deviceId: "unit-2" };
+    const source = (readings: RecordedReading[]) => reuseSources([{ block: chin, entries: [] }], {
+      [chin.id]: { readings, unavailable: false },
+    }, {})[0];
+    for (const excluded of [retired, other]) {
+      const current = source([...multiplex, ...absent, excluded]);
+      expect(current.readings).toEqual([]);
+      expect(current.machine.requiresEntry).toBe(true);
+    }
+    const partial = absent.map((r) => r.fieldKey === "snap_count" ? { ...reading("snap", "snap_count", 4, "count", 0), ...latest } : r);
+    expect(source([...partial, retired]).machine.requiresEntry).toBeUndefined();
+    expect(source([]).machine.requiresEntry).toBeUndefined();
+  });
+
+  it("uses the highest runtime version in either order and never borrows a mode from an older version", () => {
+    const profileId = "synthetic:versioned";
+    const block = { ...chin, machine_profile_id: profileId };
+    const readings = multiplex.map((r) => ({ ...r, profileId, profileVersion: 2 }));
+    const read = { [chin.id]: { readings, unavailable: false } };
+    const earlier = { profileId, version: 1, modes: [{ key: "multiplex" }] };
+    const current = { ...earlier, version: 2 };
+    for (const profiles of [[earlier, current], [current, earlier]]) {
+      const [source] = reuseSources([{ block, entries: [] }], read, {}, profiles);
+      expect(source.unavailable).toBe(false);
+      expect(source.machine.readings).toEqual(readings);
+    }
+    const [removed] = reuseSources([{ block, entries: [] }], read, {}, [earlier, { ...current, modes: [] }]);
+    expect(removed).toMatchObject({ unavailable: true, machineMismatch: true, machine: { readings: [] } });
+  });
+
+  it("does not let older compact metadata override a newer built-in machine", () => {
+    const profileId = "dectro-apilus:senior-3g";
+    const block = { ...chin, machine_profile_id: profileId, machine_mode_key: "flash" };
+    const readings = [{ ...reading(null, "hf_intensity", 12, "%", 0), profileId, profileVersion: 3, modeKey: "flash" }];
+    const [source] = reuseSources([{ block, entries: [] }], { [chin.id]: { readings, unavailable: false } }, {},
+      [{ profileId, version: 2, modes: [{ key: "flash" }] }]);
+    expect(source.machine.readings).toEqual(readings);
+  });
+
+  it.each([{ machine_profile_id: null }, { machine_mode_key: null }, { machine_mode_key: "unknown" }])(
+    "does not infer a missing or unknown source identity from the readings (%j)", (missing) => {
+      const [copy] = reuseSources([{ block: { ...chin, ...missing }, entries: [] }], { [chin.id]: { readings: multiplex, unavailable: false } }, {});
+      expect(copy).toMatchObject({ unavailable: true, readings: [], machine: { readings: [] } });
+    },
+  );
 
   it("a MultiPlex block carries its machine and readings, and no value in the other fields", () => {
     expect(list[2].machine).toMatchObject({ identity: { deviceId: "unit-1", modeKey: "multiplex" }, unitName: "xCell Pur room 1" });

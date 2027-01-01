@@ -238,5 +238,13 @@ export function catalogueForRuntime(
     : MACHINE_CATALOGUE;
 }
 
+export function extraReuseProfiles(studioId: string, env: NodeJS.ProcessEnv = process.env) {
+  const catalogue = catalogueForRuntime(env, studioId);
+  if (catalogue === MACHINE_CATALOGUE) return undefined;
+  return catalogue
+    .filter((profile) => !MACHINE_CATALOGUE.includes(profile))
+    .map(({ profileId, version, modes }) => ({ profileId, version, modes: modes.map(({ key }) => ({ key })) }));
+}
+
 export { SYNTHETIC_PROFILE_ID };
 export { SYNTHETIC_SINGLE_PROBE };

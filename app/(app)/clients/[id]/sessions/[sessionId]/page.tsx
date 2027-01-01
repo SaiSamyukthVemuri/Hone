@@ -76,6 +76,7 @@ import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
 import { readSoleMachine } from "@/lib/machines/sole-machine";
 import { readStudioMachineSwitches } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
+import { extraReuseProfiles } from "@/lib/machines/synthetic-profile";
 import { readingsForBlock, machinesByIds, type MachineDb, type RecordedReading } from "@/lib/machines/machine-queries";
 import {
   addLaserEntryAction,
@@ -808,6 +809,7 @@ export default async function SessionDetailPage({
           chartFinished={isFinalized || session.chart_completed_at != null}
           nativeReadings={nativeReadings}
           nativeUnitNames={nativeUnitNames}
+          extraReuseProfiles={extraReuseProfiles(studio.id)}
           orphanEntries={blockData.orphan_entries}
           clientTagLabels={clientTags.map((t) => t.label)}
           probeLotSuggestions={probeLotSuggestions}

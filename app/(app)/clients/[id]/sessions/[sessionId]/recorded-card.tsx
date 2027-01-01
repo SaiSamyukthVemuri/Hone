@@ -14,6 +14,7 @@ import { reuseSourceName, type ReuseSource } from "@/lib/sessions/reuse-settings
 import { formatMinutes, summarizeTreatmentTime } from "@/lib/sessions/treatment-time-summary";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "./icons";
+import { SourceDetails } from "./reuse-actions";
 import styles from "./workspace.module.css";
 
 const quiet = buttonClasses({ variant: "quiet", size: "sm" });
@@ -141,9 +142,23 @@ export function RecordedCard({ block, title, entries, probeLine, disabledInSetti
       <div className={styles.cardActions}>
         <button type="button" className={quiet} onClick={onEdit} data-testid={`edit-area-${block.id}`} aria-label={`Edit ${title.text}`}><Icon name="pencil" />Edit</button>
         <button type="button" className={quiet} onClick={onAddPass} data-testid={`add-pass-${block.id}`} aria-label={`Add pass to ${title.text}`}><Icon name="plus" />Add pass</button>
-        {single && (
+        {single && (single.hasExcludedReadings && !single.unavailable ? (
+          <details className="open:basis-full">
+            <summary className={`${quiet} list-none`} data-testid={`reuse-area-${block.id}`} aria-label={`Review before reuse of ${reuseSourceName(single)}`}>
+              <Icon name="repeat" />Review before reuse
+            </summary>
+            <div className="flex flex-col items-start gap-1 px-2 py-1 text-sm">
+              <p>Some recorded readings cannot be reused. Check these settings{unitName ? ` for ${unitName}` : ""}.</p>
+              <SourceDetails source={single} />
+              <button type="button" className={quiet} onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                onReuse(single);
+              }}>Reuse these settings</button>
+            </div>
+          </details>
+        ) : (
           <button type="button" className={quiet} disabled={single.unavailable} onClick={() => onReuse(single)} data-testid={`reuse-area-${block.id}`} aria-label={`Reuse the settings of ${reuseSourceName(single)}`}><Icon name="repeat" />Reuse</button>
-        )}
+        ))}
         <details className={styles.cardMore}>
           <summary className={quiet} aria-label={`More for ${title.text}`}>More</summary>
           <div>
