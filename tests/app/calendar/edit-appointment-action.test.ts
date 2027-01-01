@@ -104,6 +104,9 @@ function tableData(table: string): unknown {
       return [
         { id: SVC15, name: "Electrolysis 15", default_duration_minutes: 15, price_cents: 3000, active: true, sort_order: 1 },
         { id: SVC30, name: "Electrolysis 30", default_duration_minutes: 30, price_cents: 5000, active: true, sort_order: 2 },
+        { id: "staff-only", name: "Patch test", default_duration_minutes: 15, price_cents: 0, active: false, staff_booking: "enabled", sort_order: 3 },
+        { id: "staff-archived", name: "Old patch test", default_duration_minutes: 15, price_cents: 0, active: false, staff_booking: "archived", sort_order: 4 },
+        { id: "hidden", name: "Hidden", default_duration_minutes: 15, price_cents: 0, active: false, staff_booking: null, sort_order: 5 },
       ];
     case "practitioners":
       return [
@@ -192,6 +195,11 @@ beforeEach(() => {
 });
 
 describe("loadEditAppointmentAction", () => {
+  it("offers services only staff can book, and never an archived or hidden one", async () => {
+    const r = await loadEditAppointmentAction({ appointmentId: APPT });
+    expect(r.ok && r.context.services.map((s) => s.name)).toEqual(["Electrolysis 15", "Electrolysis 30", "Patch test"]);
+  });
+
   it("reads settlements as the signed-in owner, since service_role has no grant on that table", async () => {
     const res = await loadEditAppointmentAction({ appointmentId: APPT });
     expect(res.ok).toBe(true);
@@ -220,7 +228,7 @@ describe("loadEditAppointmentAction", () => {
   it("sends no price to the dashboard, even for the owner", async () => {
     const r = await loadEditAppointmentAction({ appointmentId: APPT });
     if (!r.ok) throw new Error("expected ok");
-    expect(r.context.services.map((s) => s.priceCents)).toEqual([null, null]);
+    expect(r.context.services.map((s) => s.priceCents)).toEqual([null, null, null]);
     expect(r.context.customPricing).toBeNull();
     expect(JSON.stringify(r)).not.toMatch(/3000|5000/);
   });
@@ -248,7 +256,7 @@ describe("loadEditAppointmentAction", () => {
     const r = await loadEditAppointmentAction({ appointmentId: APPT, showPrices: true });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.context.services.map((s) => s.priceCents)).toEqual([3000, 5000]);
+    expect(r.context.services.map((s) => s.priceCents)).toEqual([3000, 5000, 0]);
     expect(r.context.practitioners).toHaveLength(2);
     expect(r.context.appointment.notesFingerprint).toBe("d41d8cd98f00b204e9800998ecf8427e");
   });

@@ -110,7 +110,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string; 
   const [svcRes, prRes, linkRes, blockRes, settledRes, attemptRes] = await Promise.all([
     admin
       .from("services")
-      .select("id, name, default_duration_minutes, price_cents, active, sort_order")
+      .select("id, name, default_duration_minutes, price_cents, active, staff_booking, sort_order")
       .eq("studio_id", studio.id),
     admin.from("practitioners").select("id, display_name").eq("studio_id", studio.id).eq("active", true),
     studio.practitioner_capacity_enabled === true
@@ -149,9 +149,10 @@ export async function loadEditAppointmentAction(input: { appointmentId: string; 
     default_duration_minutes: number;
     price_cents: number | null;
     active: boolean;
+    staff_booking: string | null;
     sort_order: number | null;
   }>)
-    .filter((s) => s.active || s.id === appt.service_id)
+    .filter((s) => s.active || s.staff_booking === "enabled" || s.id === appt.service_id)
     .sort((a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100) || a.name.localeCompare(b.name))
     .map((s) => ({
       id: s.id,

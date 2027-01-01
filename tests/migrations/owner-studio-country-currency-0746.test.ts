@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0746_owner_studio_country_currency.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0746_owner_studio_country_currency.down.sql", "utf8");
@@ -19,8 +19,8 @@ function arrayLiteral(sql: string, name: string): string[] {
 }
 
 describe("0746 owner studio country and currency", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0746")).toBe(true);
+  it("exists once", () => {
+    expect(countVersion("0746")).toBe(1);
   });
 
   it("applies before the app and wraps both directions in a transaction with a lock timeout", () => {

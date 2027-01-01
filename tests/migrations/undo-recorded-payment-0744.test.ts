@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0744")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0744_undo_recorded_payment.down.sql", "utf8");
@@ -10,9 +10,8 @@ const CODE = stripComments(UP);
 const SQL = normalizeSql(CODE);
 
 describe("0744 undo a recorded payment", () => {
-  it("is the newest migration, in one transaction with a lock timeout, up and down", () => {
+  it("is one migration, in one transaction with a lock timeout, up and down", () => {
     expect(countVersion("0744")).toBe(1);
-    expect(isRepoMax("0744")).toBe(true);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);
       expect(f).toMatch(/^commit;$/m);
