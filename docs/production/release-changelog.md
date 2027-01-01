@@ -1578,6 +1578,6 @@ deployment, route smoke and human acceptance.
 | **#2781** | `01-ops/2781-release-receipt.json` | Merge commit | Check the opening again before each later batch invitation (QA-P19-01) | `e5dd31764`. No GitHub Vercel status was found when the record was refreshed. |
 | **#2791** | `01-ops/2791-release-receipt.json` | Merge commit | Refuse to archive a client who has an upcoming visit | `82f5783aa`. No GitHub Vercel status was found when the record was refreshed. |
 | **#2773** | `01-ops/2773-release-receipt.json` | Merge commit | Practice snapshot for the owner, opened on purpose | `006f06174`. No GitHub Vercel status was found when the record was refreshed. |
-| **#2776** | `01-ops/2776-release-receipt.json` | Merge commit | Records of text agreements and STOP messages (eleven migrations, not applied) | `ad6264e78`. No GitHub Vercel status was found when the record was refreshed. |
+| **#2776** | `01-ops/2776-release-receipt.json` | Merge commit | Records of text agreements and STOP messages (eleven migrations, applied to production before the merge) | `ad6264e78`. No GitHub Vercel status was found when the record was refreshed. |
 | **#2786** | `01-ops/2786-release-receipt.json` | Merge commit | Refuse removing a team member who still has upcoming appointments | `305344214`. No GitHub Vercel status was found when the record was refreshed. |
 | **#2793** | `01-ops/2793-release-receipt.json` | Merge commit | Refuse a payment that would miss the tax of the visit date | `2d64581a3`. No GitHub Vercel status was found when the record was refreshed. |
