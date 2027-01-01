@@ -5,7 +5,7 @@ const db = vi.hoisted(() => ({
   hold: null as null | Record<string, unknown>,
   cookie: "raw-token" as string | undefined,
   intakes: 0, signatures: 0, appointments: 0,
-  loseBooking: false, unreadable: "",
+  loseBooking: false, unreadable: "", overlapping: false,
   appointment: "confirmed", portal: null as null | { studioId: string; clientId: string },
 }));
 
@@ -67,6 +67,11 @@ vi.mock("@/app/intake/[token]/actions", () => ({ submitBookingIntakeAction: asyn
 // What the real booking does once it has committed: the hold is used up and the first-visit session is revoked.
 vi.mock("@/app/portal/rebook-actions", () => ({
   bookAnotherAppointmentAction: async () => {
+    if (db.overlapping) {
+      db.appointments += 1;
+      Object.assign(db.hold!, { consumed_at: new Date().toISOString(), appointment_id: "appointment-1" });
+      Object.assign(db.session!, { revoked_at: new Date().toISOString() });
+    }
     if (db.hold!.consumed_at) return { ok: false, code: "hold_expired", error: "Your reserved time has ended. Please choose a time again." };
     db.appointments += 1;
     Object.assign(db.hold!, { consumed_at: new Date().toISOString(), appointment_id: "appointment-1" });
@@ -97,7 +102,7 @@ const openPage = async (slug = "test-studio", hold = HOLD) =>
   renderToStaticMarkup(await FinishPage({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({ hold }) }));
 
 beforeEach(() => {
-  Object.assign(db, { appointment: "confirmed", portal: null, cookie: "raw-token", intakes: 0, signatures: 0, appointments: 0, loseBooking: false, unreadable: "" });
+  Object.assign(db, { appointment: "confirmed", portal: null, cookie: "raw-token", intakes: 0, signatures: 0, appointments: 0, loseBooking: false, unreadable: "", overlapping: false });
   db.session = {
     id: "session-1", studio_id: "studio", client_id: "client", booking_hold_id: HOLD, expires_at: later(), revoked_at: null, scope: "booking",
     client: { id: "client", studio_id: "studio", archived_at: null, first_visit_isolated_at: "2026-12-01T00:00:00Z" },
@@ -118,6 +123,12 @@ describe("a first visit whose confirmation never arrived", () => {
     expect(again).toMatchObject({ ok: false, alreadyBooked: true });
     expect((again as { error: string }).error).toMatch(/already booked/);
     expect(db).toMatchObject({ signatures: 1, appointments: 1 });
+  });
+
+  it("a press that overlaps the one that booked says that the visit is booked", async () => {
+    db.overlapping = true;
+    expect(await finishBookingAction(form())).toMatchObject({ ok: false, alreadyBooked: true });
+    expect(db.appointments).toBe(1);
   });
 
   it("an unanswered check never says that the session or time ended", async () => {
@@ -191,9 +202,9 @@ describe("reloading the page after the answer got lost", () => {
     await expect(openPage()).rejects.toThrow("redirect:/book/test-studio");
   });
 
-  it("a cancelled visit is not called booked", async () => {
+  it.each(["cancelled", "no_show", "completed"])("a %s visit is not called booked", async (status) => {
     usedUp();
-    db.appointment = "cancelled";
+    db.appointment = status;
     await expect(openPage()).rejects.toThrow("redirect:/book/test-studio");
     signedIn();
     expect(await openPage()).toContain("Your reserved time has ended");

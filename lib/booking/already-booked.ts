@@ -25,7 +25,7 @@ async function holdAnswer(admin: SupabaseClient, owner: Owner, holdId: string): 
     .eq("id", hold.appointment_id).eq("studio_id", owner.studioId).eq("client_id", owner.clientId)
     .maybeSingle<{ status: string }>();
   if (visitError) return unreadable(dbErrorCode(visitError));
-  return visit && visit.status !== "cancelled" ? "booked" : "not_booked";
+  return visit?.status === "confirmed" ? "booked" : "not_booked";
 }
 
 // Security: a revoked first-visit session still answers for its own hold, and only yes or no.

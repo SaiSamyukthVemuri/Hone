@@ -113,7 +113,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         }
         return { ok: true };
       },
-      book: () => {
+      book: async (): Promise<FinishBookingResult> => {
         const book = new FormData();
         book.set("holdId", holdId);
         book.set("policy_accepted", "true");
@@ -124,7 +124,11 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
           const value = formData.get(field);
           if (typeof value === "string") book.set(field, value);
         }
-        return bookAnotherAppointmentAction(book);
+        const result = await bookAnotherAppointmentAction(book);
+        // Constraint: an overlapping press may have booked while this one waited.
+        return !result.ok && (result.code === "hold_expired" || result.code === "session_expired")
+          ? ended(result.error, { studioId, clientId })
+          : result;
       },
     },
   );

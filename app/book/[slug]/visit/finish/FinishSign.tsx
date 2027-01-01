@@ -188,7 +188,7 @@ export function FinishSign({
         deciding.current = false;
         replyLost.current = true;
         setIntakeSaved(true);
-        setError("We didn't get an answer, so your visit may already be booked. Press the same button again to check. It won't be booked twice.");
+        setError("We didn't get an answer, so your visit may already be booked. Check your connection, then press the same button again to see. It won't be booked twice.");
         return;
       }
       if (!r.ok) {
