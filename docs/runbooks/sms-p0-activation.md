@@ -61,24 +61,40 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 | 21e | **HON-93, a Canadian studio texts from the shared number by itself** | **`0663`** | **Migration first:** after `0662`, before the merge. It adds three tables, one rule (`shared_texting_state`) and one switch for the whole of Canada, which is closed. Nobody texts by this rule until the owner opens the switch at `/admin/texting`. The first opening writes down the studios that exist at that moment (`studios_made_before` of `0661`) and starts none of them: the page must say 0 studios. The database's own trigger turns confirmations and 24-hour reminders on only for a Canadian studio made after the first opening. The application of this release sends from the shared number for a listed studio only while `0663` is missing. Its way back is refused once an owner agreed or a text was counted. | Pending-ness is derived below. Hosted apply is a separate owner approval, and so is the opening. |
 | 21f | **HON-214, no second text to a number a US carrier refused** | **`0449`** | **Apply first** (same release). It needs only objects that are hosted already, so it takes its place in number order. Twilio reports error 30034 after it has billed the text; `0449` keeps that sender and a digest of that number, and every later text of the studio from that sender to that number is held back before it is sent or billed. A block is no opt-out and changes no consent. **A block has no end:** when a sender is registered with the US carriers later, somebody has to remove its old blocks, or those numbers stay without texts. If the application is live first, it reads the missing command as "not blocked" and sends as before. Nothing is backfilled. Its way back is refused while blocks exist, unless their exact count is confirmed. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 
-| 21g | **The Privacy Policy and the SMS Terms get a day of their own** | **`0664`** | **Migration first:** after `0596` and `0663`, before the merge. It adds the later day to the versions the database accepts. The day in the file, on the pages and in `lib/legal/policy-dates.ts` is the day of the merge; `scripts/set-policy-publish-day.mjs` sets all of them. On the way back the application goes first. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+| 21g | **The Privacy Policy and the SMS Terms get a day of their own** | **`0664`** | **Migration first:** after `0596` and `0663`, before the merge. It adds the later day to the versions the database accepts. The day in the file, on the pages and in `lib/legal/policy-dates.ts` is the day of the merge; `scripts/set-policy-publish-day.mjs --privacy` sets all of them, and `--privacy-check` stops the release on any other day. On the way back the application goes first. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21h | **The notices about setting up texts are the owner's** | **`0720`** | **Migration first:** after `0568` and `0664`, before the merge. It adds the three notice types of the texting set-up to the two rules of `0568`, and refuses to commit when those rules are not exactly the ones `0568` wrote. It changes no row. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21i | **HON-214, no text for 90 days to a number that can't receive any** | **`0721`** | **After `0449`, before its application.** Twilio reports error 30006 for a landline or a carrier that it can't reach, after it has billed the text. `0721` lets the table of `0449` keep such a number too, for every sender of the studio. The studio's owner reads it on the visit and on the client's overview. The block and the line end when the client gets another number, or 90 days after the last 30006. 30005 blocks nothing, because it can be a phone that is off. Without it the application treats a 30006 as it does today. Its way back goes before the one of `0449` and is refused while there are 30006 rows, unless their exact count is confirmed. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21j | **HON-93, a studio's own number needs a plan** | **`0722`** | **Migration first:** after `0458`, `0650` and `0663`, before the merge, and before the first US studio may text. A number in an account that Hone opened texts only while the studio's plan runs, by the same function as the shared number (`studio_has_running_plan`): a paid plan or an accepted agreement, with the same days of grace as in billing. A number of the older account is not asked. The texts stop and start again with the plan, and STOP, START and HELP go on. The studio's page then says that texts come with a plan, and `/admin/texting` says "Number costs money, studio has no plan". Nothing gives a number back by itself: that is a step at Hone with its own approval. If the application is live first, `/admin/texting` says for each such studio that its state could not be read. Its way back lets these numbers text without a plan again, and goes before the ways back of `0663` and `0650`: with `0663` taken back first, a number that needs a plan sends nothing, because nobody can read the plan. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21k | **HON-93, a limit on how many numbers Hone buys** | **`0723`** | **Migration first:** after `0191`, `0605`, `0650` and `0660`, before the merge, and before `TWILIO_HONE_REGISTRATION_ENABLED` opens. Right before each purchase Hone asks the database, one purchase at a time: a current paid plan for the one designated US studio, no plan override, at most 5 numbers in 24 hours, and at most 25 held. A second try of the same request counts once. A refused studio keeps its details and its chosen number and can press again. How to change the limits: sms-account-suspension.md, §13. Without the file nothing is bought, because an answer that can't be read buys nothing. Its way back goes before the one of `0660` and is refused once a number was bought. **After the first bought number `0723` is not taken back:** the way back is then the older application with `TWILIO_HONE_REGISTRATION_ENABLED` off, and the file stays. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21l | **HON-219, shared STOP origin** | **`0730`** | **Migration first.** After `0426`, `0427`, `0428`, `0449`, `0458` and `0650`. Reverse `0730` before removing a dependency in rehearsal. Rehearse both orders of two independent STOPs and each START direction. A copied STOP still blocks the new number. An independent STOP or uncertain origin keeps the shared number blocked. |
-| 21m | **A timed reminder belongs to one start time** | **`0507`** | **Migration first.** Pause and let both reminder workers finish before the apply and keep them paused until the new application is live. Each 24-hour and two-hour reminder, by text and by email, is claimed for the start it was made for, and a staff change of time rearms only those four. It replaces the function that moves an appointment and refuses to apply when that function is not the reviewed one. A worker of the older application can still claim a new start. Its way back is refused once a timed reminder or a rearmed appointment exists. In the production-history rehearsal of 31 December it was applied after `0734`. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+| 21m | **A timed reminder belongs to one start time** | **`0507`** | **Migration first.** Pause and let both reminder workers finish before the apply and keep them paused until the new application is live. Each 24-hour and two-hour reminder, by text and by email, is claimed for the start it was made for, and a staff change of time rearms only those four. It replaces the function that moves an appointment and refuses to apply when that function is not the reviewed one. A worker of the older application can still claim a new start. Its way back is refused once a timed reminder or a rearmed appointment exists. It stops the reminder emails of every studio, not only texts, while the workers are paused, and it closes a reminder that already failed: see *One release* below. Apply it directly before `0737`. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21n | **Clients renew their own agreement to appointment texts** | **`0731`** | **Migration first.** After `0409`, `0426`, `0471` and `0730`. A client can agree again to texts from their own signed-in page. A changed contact retires an old link. No old agreement is inferred and no client starts to get texts by the apply. Its way back is refused once a renewal or a changed contact is recorded. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21o | **HON-93, which US studios may set up a number, and who pays** | **`0732`** | **Migration first.** After `0191`, `0427`, `0429`, `0576`, `0605`, `0650`, `0660`, `0663`, `0722` and `0723`. It adds an append-only record of operator decisions and of number orders. The record is empty after the apply, which keeps the earlier single-studio pilot. Buying, filing and sending each stay closed by default. No role of the application can add a decision. Its way back is refused once a decision or an order exists. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21p | **HON-93, Canadian studios are admitted to the shared number in steps** | **`0733`** | **Migration first.** After `0663`, and in one release with `0732`. The mode after the apply is `legacy`, which keeps the rule of row 21e. An operator can later limit new studios to a named list or open it to all. Studios that already text by the rule keep it. Its way back is refused once a mode or a list is set. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21q | **HON-248, texts about a cancelled or moved appointment** | **`0734`** | **Migration first.** After `0220`, `0427`, `0449`, `0650`, `0721`, `0730` and `0731`. Both switches of a studio are off after the apply, and a client must agree to these texts separately. Existing appointments are not filled in. The emails about a change stay. Its way back is refused once a switch, an agreement or a text exists. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21r | **Owners see what became of their texts and emails** | **`0735`** | **Migration first.** It adds one read for the studio's owner of the last 14 days, without message text, client or provider ids. It writes nothing. Take the application back before its way back. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
-| 21s | **One delivery slot for each client email about a visit or the waitlist** | **`0736`** | **Migration first, for every studio, also those without texts.** After `0212`, `0221`, `0409`, `0449`, `0471`, `0730`, `0731`, `0734` and `0735`. The new application asks for a slot before it sends a confirmation, a cancellation, a change of time or a waitlist email. If the application is live without it, these emails are held back. Its way back is refused once a slot was used. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+| 21s | **One delivery slot for each client email about a visit or the waitlist** | **`0736`** | **Migration first, for every studio, also those without texts.** After `0212`, `0221`, `0409`, `0449`, `0471`, `0730`, `0731`, `0734` and `0735`. The new application asks for a slot before it sends a confirmation, a cancellation, a change of time or a waitlist email. If the application is live without it, these emails are held back. Its way back is refused once a slot was used, and already once a client was sent a portal link: each new link records the contact it was made for (`notice_contact_revision`). Expect that within minutes of the apply. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21t | **A STOP on the shared number also holds for the studio's own number** | **`0737`** | **Migration first.** After `0458`, `0507` and `0734`. When a studio's own number is approved, the STOPs on the shared number are copied to it if the studio may have texted before. A lost reply or an open attempt now counts as texted. Nothing is copied again for a number that is approved already. Its way back keeps every STOP. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21u | **HON-257, a signed STOP is recorded in one step** | **`0738`** | **Migration first.** After `0737`. The STOP and the mark on the client are saved together, and a STOP that could not be saved in full keeps blocking texts until it is repaired. Nothing is filled in. Its way back is refused while such a record exists. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21v | **One US texting pilot that Hone pays for** | **`0740`** | **Migration first.** After `0409`, `0426`, `0429`, `0507`, `0660`, `0662`, `0730`, `0731`, `0732`, `0734` and `0738`. It offers, buys, files and sends nothing. An offer is an operator decision with its own approval. Deploy it together with the application of this release, never with a reminder worker that knows only `0507`. Its way back is refused once an offer exists. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 
-**One release (rows 10 to 21v).** These rows ship together from one head, so the strictest order in them governs: apply `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0449`, `0458`, `0463`, `0464`, `0476`, `0507`, `0513`, `0576`, `0650`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722`, `0723`, `0730`, `0731`, `0732`, `0733`, `0734`, `0735`, `0736`, `0737`, `0738` and `0740` in that (numeric) order, then verify continuity before release. During any interval on the older application, apply the older-build safeguards in §7 to all affected studios. The earlier application trusts client stamps and can send to a changed number. Hold cutover if those safeguards would disrupt existing delivery. Reconcile the window in §6 and verify all other release gates before deployment.
+**One release (rows 10 to 21v).** These rows ship together from one head, in this one order. It has two parts, so that the reminder workers stand still for four files only.
+
+1. **With the workers running, apply 31 files:** `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0449`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576`, `0650`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722`, `0723`, `0730`, `0731`, `0732`, `0733`, `0734`, `0735` and `0736`. Today's application keeps booking, reminding and taking STOPs after them. Stop here as long as you need, but first read *What changes for studios* below.
+2. **Pause both reminder workers and wait until a run that has started is done.** Both are one job outside this repository, the one that calls `/api/cron/appointment-reminders` every 15 minutes. Turn that job off.
+3. **With the workers paused, apply 4 files:** `0507`, `0737`, `0738` and `0740`. `0737`, `0738` and `0740` need `0507` or each other, so none of them can go earlier.
+4. Read the 35 versions back, post the signed `hone/production-apply` status on the same commit and edit the PR description, which starts a new `production apply evidence` check. No other check runs again. Merge, and wait until the production deployment is live.
+5. Turn the job on again. Read one complete run on the admin page, then do §6.
+
+Never resume the workers on the application before this release once `0507` is applied. If the deployment cannot go live, keep them paused and repair the deployment: the way back of `0507` is refused as soon as a visit is moved.
+
+**What the pause costs.** The job sends the 24-hour and two-hour reminder **emails** of every studio, also of studios that never text, and the texts. It sends the alerts about new leads too. Nothing catches up on the emails: a two-hour email goes out only while the visit is 105 to 135 minutes away, and a 24-hour email only while it is 23 to 25 hours away. A pause of more than about 15 minutes can lose two-hour emails, and one of more than about 1 hour 45 minutes can lose 24-hour emails. Count them first (§0a), and choose a time with few visits. Before step 2 have everything of step 4 ready: checks green on the exact commit, approvals given, the time the last production deployment took known. The pause lasts four files plus step 4.
+
+**A reminder that already failed is not tried again.** `0507` cannot know what an earlier attempt did, so it closes every reminder that was tried or claimed for its present start time. Count them in §0a.
+
+**What changes for studios.** After the first 31 files today's application no longer sends a waitlist text on a permission that the studio recorded for a client. Everybody else is texted as before until the new application is live. From then on a client gets texts only with a recorded number and wording. During any interval on the older application, apply the older-build safeguards in §7 to all affected studios. That application trusts client stamps and can send to a changed number. Hold cutover if those safeguards would disrupt existing delivery. Verify continuity, reconcile the window in §6 and verify all other release gates before deployment.
+
+**The day of the Privacy Policy and the SMS Terms** is the day of the release. As the last change before the approval request, on that day, run `node scripts/set-policy-publish-day.mjs --privacy YYYY-MM-DD` and commit. Run `node scripts/set-policy-publish-day.mjs --privacy-check` directly before the first file and again before the merge. It stops unless the pages and `0664` name today, Toronto time. Once `0664` is applied its day is fixed, so apply and merge on the same day. The production build cannot check this: it also runs on every later day, and a failed build here would only make the pause longer.
 
 **The two switches for US numbers.** Until all 35 migrations through `0740` have passed isolated rehearsal, been approved, applied and verified, and this application is live with checks on both senders, `TWILIO_HONE_REGISTRATION_ENABLED` and `TWILIO_HONE_SENDING_ENABLED` stay off. Registration requires separate owner approval for one designated paying US studio. The single canonical studio ID in `HONE_SMS_OWN_NUMBER_STUDIOS` limits entry. It grants no free plan. A purchase, a filing and live sending require separate approvals. Keep the existing Canadian sender, switches and allowlist intact. Do not send until the exact number is verified and the checks in §2d pass.
 
@@ -92,6 +108,87 @@ Merging and deploying the five original units (rows 1–5) **sends nothing new b
 - every new path is behind a studio switch that defaults off;
 - every recipient must have recorded consent and no STOP. For prospects verification is optional (§5);
 - non-production deployments are fenced.
+
+## 0a. Counts before the release window (read-only)
+
+Run these on production with the release's own approval for a read, before the first file is applied. Each one reads only and returns
+only counts: no name, phone, email or id. They need nothing from this release. Put the results in the approval request.
+
+**Reminders the pause would hold.** Set the two times to when the workers stop and when they start again. An email in
+`lost_at_most` is not sent later by anybody; the count assumes the worst moment between two runs of the job. The texts are the most that could be due:
+quiet hours can move a text, and not every client may be texted. Choose the window with the lowest `lost_at_most`.
+
+```sql
+with pause as (select '<pause start>'::timestamptz as p, '<pause end>'::timestamptz as r, interval '15 minutes' as tick),
+kinds(channel, kind, opens, closes) as (values
+  ('email', '24h', interval '25 hours', interval '23 hours'), ('email', '2h', interval '135 minutes', interval '105 minutes'),
+  ('text', '24h', interval '35 hours', interval '14 hours'), ('text', '2h', interval '5 hours', interval '-15 minutes')),
+due as (
+  select k.channel, k.kind, a.starts_at - k.opens as opens, a.starts_at - k.closes as closes
+    from kinds k cross join public.appointments a
+    join public.studios s on s.id = a.studio_id
+    join public.clients c on c.id = a.client_id and c.studio_id = a.studio_id
+   where a.status = 'confirmed' and c.archived_at is null
+     and case k.channel || k.kind
+           when 'email24h' then s.send_24h_reminders and a.reminder_24h_sent_at is null and coalesce(c.email, c.pending_email, '') <> ''
+           when 'email2h' then s.send_2h_reminders and a.reminder_2h_sent_at is null and coalesce(c.email, c.pending_email, '') <> ''
+           when 'text24h' then s.send_24h_sms_reminders and a.sms_reminder_24h_sent_at is null and c.sms_consent_at is not null
+           when 'text2h' then s.send_2h_sms_reminders and a.sms_reminder_2h_sent_at is null and c.sms_consent_at is not null
+         end)
+select k.channel, k.kind, count(d.opens) filter (where d.opens < pause.r and d.closes > pause.p) as due_in_the_pause,
+       case k.channel when 'email' then count(d.opens) filter (where d.opens > pause.p - pause.tick and d.closes < pause.r + pause.tick) end as lost_at_most
+  from pause cross join kinds k left join due d on d.channel = k.channel and d.kind = k.kind
+ group by k.channel, k.kind order by k.channel, k.kind;
+```
+
+**Reminders that already failed once.** `0507` closes each of these for its present start time, so nobody tries it again. Only a change of
+time opens it. Phone or email these clients yourself if the number is small.
+
+```sql
+select v.channel, v.kind, count(*) filter (where v.attempts > 0) as failed_before, count(*) filter (where v.attempts = 0) as claimed_without_a_result
+  from public.appointments a
+  cross join lateral (values
+    ('email', '24h', a.reminder_24h_sent_at, a.reminder_24h_claimed_at, a.reminder_24h_send_attempts, interval '23 hours'),
+    ('email', '2h', a.reminder_2h_sent_at, a.reminder_2h_claimed_at, a.reminder_2h_send_attempts, interval '105 minutes'),
+    ('text', '24h', a.sms_reminder_24h_sent_at, a.sms_reminder_24h_claimed_at, a.sms_reminder_24h_send_attempts, interval '14 hours'),
+    ('text', '2h', a.sms_reminder_2h_sent_at, a.sms_reminder_2h_claimed_at, a.sms_reminder_2h_send_attempts, interval '-15 minutes')
+  ) as v(channel, kind, sent, claimed, attempts, closes)
+ where a.status = 'confirmed' and a.starts_at - v.closes > now() and v.sent is null and (v.attempts > 0 or v.claimed is not null)
+ group by v.channel, v.kind order by v.channel, v.kind;
+```
+
+**What would stop `0458`.** It stops when both counts are above 0: a studio already has an approved toll-free number, and a STOP from before this
+release is not tied to a number yet. Then run `attribute_legacy_sms_stops` after `0427` and before `0458` (§2a). Nothing is lost when it
+stops: the file is rolled back whole.
+
+```sql
+select (select count(*) from public.studio_sms_senders s
+         where s.status = 'active' and s.messaging_service_sid is not null and s.phone_number ~ '^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$'
+           and exists (select 1 from public.studio_sms_sender_registrations r
+                        where r.sender_id = s.id and r.studio_id = s.studio_id and r.phone_number = s.phone_number
+                          and r.kind = 'toll_free_verification' and r.status = 'approved')) as approved_toll_free_numbers,
+       (select count(*) from public.clients c where c.sms_opted_out_at is not null and c.sms_opt_out_source = 'twilio_stop' and c.phone is not null)
+     + (select count(*) from public.new_client_waitlist_entries w where w.sms_opted_out_at is not null and w.sms_opt_out_source = 'twilio_stop' and w.phone is not null)
+         as stops_without_a_number;
+```
+
+**Clients who would lose their texts.** One row per studio with a texting switch on, without its name. The new application texts a client only when it has a
+recorded number and wording. Before this release nobody has that, so every client here goes back to email until they agree again in
+person. A client in `without_email` would get nothing.
+
+```sql
+select row_number() over (order by count(*) desc) as studio, count(*) as lose_texts, count(*) filter (where not c.has_email) as without_email,
+       count(*) filter (where c.upcoming) as with_a_visit_ahead, count(*) filter (where c.upcoming and not c.has_email) as with_a_visit_ahead_without_email
+  from public.studios s
+  join lateral (
+    select coalesce(k.email, k.pending_email, '') <> '' as has_email,
+           exists (select 1 from public.appointments a where a.client_id = k.id and a.studio_id = s.id and a.status = 'confirmed' and a.starts_at > now()) as upcoming
+      from public.clients k
+     where k.studio_id = s.id and k.archived_at is null and k.sms_phone is not null and k.sms_consent_at is not null and k.sms_opted_out_at is null
+  ) c on true
+ where s.send_confirmation_sms or s.send_24h_sms_reminders or s.send_2h_sms_reminders or s.send_waitlist_invitation_sms
+ group by s.id order by studio;
+```
 
 ## 1. Apply `0206` (operator) — DONE 2026-10-09, with `0207`
 
@@ -198,7 +295,7 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
   - **`HONE_SMS_STUDIO_ALLOWLIST`** is **required** once HON-93's shared-number change is deployed: it fails closed (malformed means no studio uses the shared number; unset or empty lists nobody, and the rule of 0663 decides for every other studio), and a production build without a well-formed value fails. Set it BEFORE that deploy, as in §2b. **`HONE_SMS_SHARED_SENDER_COUNTRIES`** is optional (default `CA`);
     - **Value:** only the studio ids approved for the shared number (today one, §2b), and nothing else, on the Production target. Every other studio without an approved number of its own texts only when the rule of 0663 says so (§2b).
     - **Read-back after setting it:** the value is non-empty; every comma-separated entry is a 36-character UUID; no quotes, spaces, trailing comma or other characters; it is on Production only (Preview stays unset); and the listed ids match the studios approved for the shared number, including every studio a read-only query shows texting in the last 30 days. One bad entry refuses every studio. Then confirm one reminder from the texting studio is recorded sent, not skipped `no_approved_sender`;
-  - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): both unset is plaintext mode, which keeps texting and STOP working until hashed rows exist. Set both together, as a sensitive variable, before the backfill below. One without the other, or a malformed value, fails the production build (`sms-phone-hash-env`); at run time it would skip every text and answer every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by the owner only. After 0423 is applied, and with the owner's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): the owner types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
+  - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): set both together, as a sensitive variable, **before this release is deployed**. Without them `0738` records no STOP and no START: a STOP still blocks the client, but the webhook answers 500 and the block cannot be lifted by a START. The production build does not stop on two unset values, so read both names back in step 2 of the deployment sequence. One without the other, or a malformed value, fails the production build (`sms-phone-hash-env`); at run time it would skip every text and answer every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by the owner only. After 0423 is applied, and with the owner's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): the owner types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
   - **`TWILIO_WEBHOOK_BASE_URL`** = `https://hone.care`. Without it no delivery reports are requested: sends still work, but outcomes stop at `accepted` / `unknown`.
 - **Who may start the setup.** Limit the pilot to the designated paying US studio. A missing, ambiguous or different designation cannot open a new purchase. Recheck eligibility just before placing the order. Reopening an existing account to correct a filing must never buy a second number. In the setup the owner ticks that they accept the SMS Terms; Hone saves the account, the time, the wording version, both exact texts and the date of the SMS Terms page (`lib/sms/setup-consent.ts`). A studio that already texts keeps its texts and is asked nothing.
 - **A US studio's own number is a toll-free number that the owner chooses,** on Hone's commercial Twilio account, §2d. The page lists five free numbers at a time, with no area code. Hone buys the chosen number or none: when it was taken meanwhile, the owner is told and chooses again. A Canadian studio is offered none: it uses Hone's shared number (next point). A Canadian local number stays closed in the code (`lib/sms/own-number-countries.ts`): it needs a carrier registration of its own, and Twilio has published no way for an application to file one. A studio that already has its own approved number keeps it.
@@ -369,9 +466,9 @@ or `CA`. Another Canadian studio needs no entry: the rule above decides for it. 
    `studio_payment_jurisdictions` row with `payment_country = 'CA'`.** A studio without one is refused from the shared number.
 2. **Set the environment first.** In the Vercel Production environment set `HONE_SMS_STUDIO_ALLOWLIST` to the id of the Canadian
    studio that texts today (and `HONE_SMS_SHARED_SENDER_COUNTRIES` unset or `CA`). `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` stays
-   empty (row e above); a day is a later decision of the owner. Read back the names and the id
+   empty (row e above); a day is a later decision of the owner. Set `SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY` too. Read back the names and the id
    count (never print the ids). The application before this release ignores these values, so setting them early changes nothing.
-3. **Apply the migrations of rows 10 to 21v** in the order under *One release* (§0), each verified.
+3. **Apply the migrations of rows 10 to 21v** in the two parts under *One release* (§0), each verified.
 4. **Merge and deploy the application at once.** Its production build fails if step 2 was skipped (`shared-sms-number-env` in
    `scripts/check-production-env-gates.mjs`), and at run time an unset list raises the critical `sms_studio_allowlist_unset` alert.
 5. **Verify:** the next text from the texting studio leaves from the shared number (`sms_outbound_messages` row `accepted`), and no
@@ -671,7 +768,7 @@ select k.row_kind,
   from (values ('client'), ('waitlist entry')) k(row_kind)
   left join stamped s on s.row_kind = k.row_kind and not exists (
     select 1 from public.sms_keyword_events e
-     where e.kind = 'stop' and e.phone_e164 = s.phone
+     where e.kind = 'stop' and (e.phone_e164 = s.phone or (e.phone_hash is not null and s.phone is not null))
        and (date_trunc('milliseconds', e.occurred_at) = date_trunc('milliseconds', s.stamped_at)
             or exists (select 1 from public.sms_stop_holds h
                         where h.message_sid = e.message_sid
@@ -679,8 +776,8 @@ select k.row_kind,
  group by k.row_kind order by k.row_kind;
 ```
 
-This is the rule the send check uses (`stamp_explained` in `0426`). It matches plain phone numbers, so it is exact only while
-`select count(*) from public.sms_keyword_events where phone_hash is not null;` is 0. Hashed rows would be counted as missing.
+This is the rule the send check uses (`stamp_explained` in `0426`), with one difference. A hashed ledger row shows no phone number, so it
+is matched by its exact time, or by the hold that step 2 below writes.
 A stamp with no usable phone needs nothing: that row cannot be texted.
 
 **Find their message ids, read-only.** The older application wrote each one in the audit log. Set the start to when `0410` was applied, or
@@ -736,7 +833,8 @@ Each write needs the owner's per-change approval. For each message id:
    the message id followed by `shared`. For one sent to the shared number from that day on, write the shared number.
 
    The answer is `recorded`, or `duplicate` when that message id is already there. Repeating it is safe.
-   Once the ledger holds hashed rows this call is refused (55000). Once `SMS_PHONE_HASH_KEYS` is set, do not use it even if it would
+   Once the ledger holds hashed rows this call is refused (55000). That starts with the first STOP or
+   START this release takes, so have the tool named below ready before the deploy. Once `SMS_PHONE_HASH_KEYS` is set, do not use it even if it would
    work, because it stores the plain number. Pass the hashes the application makes (`ledgerPhoneArgs` in `lib/sms/phone-hash-core.ts`)
    as `p_phone_hashes`, `p_active_key_id` and `p_key_ids`. No script prints them for a real number, so that case needs a small reviewed tool first.
 4. Run the count again. A stamp that still has no ledger STOP keeps blocking its row. Leave it, and report how many are left.
@@ -854,6 +952,7 @@ E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continu
 
 The database must have the migrations production has and none of this release's. The run seeds one Canadian studio on the shared number,
 drives both applications against a fake Twilio, and stops at the first difference from `tests/db/rehearsal/texting-continuity/expected.ts`.
+It applies the release in the two parts of *One release* and checks today's application after each part.
 `REHEARSAL_TWO_HOUR_TEXTS=off` gives that studio no two-hour texts; `REHEARSAL_HOLD_UNTIL=YYYY-MM-DD` sets the shared number's day.
 It also runs that studio beside a US studio with its own approved number while the commercial account is present, on, and failing.
 `--previous <checkout of the release before this one>` ends the run by going back to that release.

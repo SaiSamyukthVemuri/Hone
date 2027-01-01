@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+// @ts-expect-error -- a plain .mjs operator script with no type declarations
+import { releaseMigrations } from "../../scripts/rehearse-texting-continuity.mjs";
 const ROOT = path.resolve(__dirname, "../..");
 const RUNBOOK = readFileSync(path.join(ROOT, "docs/runbooks/sms-p0-activation.md"), "utf8");
 function section(heading: RegExp): string {
@@ -24,17 +26,35 @@ describe("§0 names every SMS migration with its gate", () => {
     }
   });
 });
-describe("the order of the texting release is complete", () => {
-  it("the one-release line and the small release after it name exactly the rows from 0409 on, each in number order and none twice, and each file exists", () => {
-    const line = RUNBOOK.split("\n").find((l) => l.startsWith("**One release (rows")) ?? "";
-    const listed = [...(/governs: apply (.+?) in that \(numeric\) order/.exec(line)?.[1] ?? "").matchAll(/`(\d{4})`/g)].map((m) => m[1]);
+describe("the order of the texting release is one order, with the shortest pause", () => {
+  const numbers = (text: string) => [...text.matchAll(/`(\d{4})`/g)].map((m) => m[1]!);
+  const running = numbers(/^1\. \*\*With the workers running, apply 31 files:\*\* (.+?)\. Today/m.exec(RUNBOOK)?.[1] ?? "");
+  const paused = numbers(/^3\. \*\*With the workers paused, apply 4 files:\*\* (.+?)\. `0737`/m.exec(RUNBOOK)?.[1] ?? "");
+  const order = [...running, ...paused];
+  it("names exactly the rows from 0409 on, none twice, with only 0507 and what needs it in the pause, and each file exists", () => {
     const rows = [...ORDER().matchAll(/^\| \d+[a-z]? \| .*? \| \*\*(.+?)\*\* \|/gm)].flatMap((m) => [...m[1].matchAll(/`(\d{4})`/g)].map((n) => n[1]));
     const after = RUNBOOK.split("\n").find((l) => l.startsWith("**A small release after it (row")) ?? "";
-    const later = [...(/Apply (.+?), then merge/.exec(after)?.[1] ?? "").matchAll(/`(\d{4})`/g)].map((m) => m[1]);
-    for (const list of [listed, later]) expect(list).toEqual([...list].sort());
-    expect([...listed, ...later].sort()).toEqual([...new Set(rows)].filter((version) => version >= "0409").sort());
+    const later = numbers(/Apply (.+?), then merge/.exec(after)?.[1] ?? "");
+    expect([running.length, paused]).toEqual([31, ["0507", "0737", "0738", "0740"]]);
+    for (const list of [running, later]) expect(list).toEqual([...list].sort());
+    expect([...order, ...later].sort()).toEqual([...new Set(rows)].filter((version) => version >= "0409").sort());
     const files = readdirSync(path.join(ROOT, "supabase/migrations")).map((name) => name.slice(0, 4));
-    for (const version of [...listed, ...later]) expect(files).toContain(version);
+    for (const version of [...order, ...later]) expect(files).toContain(version);
+  });
+  it("is the order the rehearsal applies and, while the release is pending, the order of its receipt", () => {
+    const files = readdirSync(path.join(ROOT, "supabase/migrations"));
+    const others = files.filter((name) => !order.includes(name.slice(0, 4)));
+    expect(releaseMigrations(others, files).map((name: string) => name.slice(0, 4))).toEqual(order);
+    const pending = path.join(ROOT, "docs/production/pending-releases");
+    const receipts = readdirSync(pending).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(path.join(pending, name), "utf8")))
+      .filter((receipt) => receipt.migrations?.some((name: string) => name.includes("/0507_")));
+    for (const receipt of receipts) expect(receipt.migrations.map((name: string) => path.basename(name).slice(0, 4))).toEqual(order);
+  });
+  it("says that the pause stops every studio's reminder emails for good and that a failed reminder is not tried again", () => {
+    expect(RUNBOOK).toMatch(/reminder \*\*emails\*\* of every studio, also of studios that never text/);
+    expect(RUNBOOK).toContain("Nothing catches up on the emails");
+    expect(RUNBOOK).toContain("**A reminder that already failed is not tried again.**");
+    expect(RUNBOOK).toContain("--privacy-check");
   });
 });
 describe("§1b applies and verifies 0208 before the merge", () => {
