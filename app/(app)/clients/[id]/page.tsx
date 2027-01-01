@@ -125,6 +125,7 @@ import { ClientBirthdayCard } from "@/components/client-birthday-card";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
+import { ContactLinks } from "../ContactLinks";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
@@ -795,6 +796,7 @@ export default async function ClientCheatSheetPage({
                   <StatusPill>Archived</StatusPill>
                 )}
               </div>
+              <ContactLinks phone={client.phone} email={client.email} />
               <p data-testid="client-profile-subline" className="mt-0.5 text-xs text-fg-muted">
                 {client.pronouns && <span>{client.pronouns} · </span>}
                 {client.archived_at ? "Archived client" : "Client profile"}

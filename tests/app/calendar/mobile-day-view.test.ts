@@ -72,7 +72,7 @@ describe("mobile timeline: labels, now-line, timezone + 12h/24h", () => {
 });
 describe("mobile cards + create flow reuse existing paths (no new server actions)", () => {
   it("appointment card links to the existing detail page with returnTo", () => {
-    expect(TIMELINE).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
+    expect(TIMELINE).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}#appointment-details`\}/);
   });
   it("block card opens the existing edit drawer via onEditBlock", () => {
     expect(TIMELINE).toMatch(/onClick=\{\(\) => onEditBlock\(tb\)\}/);

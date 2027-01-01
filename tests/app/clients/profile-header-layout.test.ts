@@ -12,6 +12,9 @@ describe("profile header (HON-69 phase 1)", () => {
     for (let i = 0; i < order.length; i++) expect(order[i], String(i)).toBeGreaterThan(i === 0 ? -1 : order[i - 1]!);
     expect(HEADER.slice(HEADER.indexOf("<BookAppointment"), HEADER.indexOf("View statement"))).toMatch(/\{isOwner && \(/);
   });
+  it("call and email sit directly under the client's name", () => {
+    expect(HEADER).toMatch(/<\/h1>[\s\S]{0,200}<\/div>\s*<ContactLinks phone=\{client\.phone\} email=\{client\.email\} \/>\s*<p data-testid="client-profile-subline"/);
+  });
   it("the edit link says Edit beside its pencil", () => {
     expect(HEADER).toMatch(/aria-label="Edit client"[\s\S]{0,200}?<PencilIcon \/>\s*Edit<\/span>\s*<\/PendingLink>/);
   });
