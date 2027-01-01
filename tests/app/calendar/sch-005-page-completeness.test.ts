@@ -188,6 +188,26 @@ describe("SCH-005 the real views receive every loaded appointment", () => {
   });
 });
 
+describe("a calendar address with a date it cannot read still opens the calendar", () => {
+  it.each<[Record<string, string | undefined>, Record<string, string | undefined>]>([
+    [{ view: "month", month: "2026-10-01", day: "x" }, { view: "month", month: "2026-10-01" }],
+    [{ week: "soon" }, {}], [{ week: "2026-02-31" }, {}], [{ day: "soon" }, {}], [{ day: "2026-13-45", week: "" }, {}],
+    [{ day: "soon", week: "2026-10-18" }, { week: "2026-10-18" }],
+    [{ view: "day", day: "2026-13-45" }, { view: "day" }],
+    [{ view: "day", day: ["2026-10-19", "2026-10-20"] as unknown as string }, { view: "day" }],
+  ])("%o opens the same dates as %o", async (unreadable, without) => {
+    state.team = unreadable.view === "day";
+    const loaded = async (params: Record<string, string | undefined>) => {
+      state.calls = [];
+      await CalendarPage({ searchParams: Promise.resolve(params) });
+      return state.calls;
+    };
+    const expected = await loaded(without);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(await loaded(unreadable)).toEqual(expected);
+  });
+});
+
 describe("team Week adapts to the selected practitioners", () => {
   it.each(["owner", "practitioner"] as const)("%s sees both appointments separately in the team overview and only the selected person's visit in a single time grid", async role => {
     state.role = role;
