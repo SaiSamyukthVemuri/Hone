@@ -395,6 +395,31 @@ describe("0650: applied while the older application is live, and taken back", ()
       expect((await q(`select count(*)::int as n from public.studio_sms_senders where phone_number_sid is not null and account_owner is distinct from 'legacy'`)).rows).toEqual([{ n: 0 }]);
     });
   });
+  it("a released sender that still holds a number becomes legacy too, and is never rewritten afterwards", async () => {
+    const gone = await studioIn("before-released", "CA");
+    await withoutGuard(() => claim(gone, "CA"));
+    await buy(gone);
+    await inRolledBackTx(async (q) => {
+      await withoutSubaccounts(q);
+      await q("update public.studio_sms_senders set status = 'releasing' where studio_id = $1", [gone.studioId]);
+      await q("update public.studio_sms_senders set status = 'released', released_at = now() where studio_id = $1", [gone.studioId]);
+      const row = async () =>
+        (await one<{ row: Record<string, unknown> }>("select to_jsonb(s) - array['account_owner', 'account_sid', 'account_country', 'updated_at'] as row from public.studio_sms_senders s where studio_id = $1", [gone.studioId], q)).row;
+      const before = await row();
+      await q(inner(UP));
+      expect(await owned(gone, q)).toEqual({ owner: "legacy", sid: null, country: "CA" });
+      expect(await row()).toEqual(before);
+      expect((await q("select account_owner from public.studio_sms_sender_account(null, $1)", [before.phone_number])).rows).toEqual([{ account_owner: "legacy" }]);
+      const refused = async (sql: string, why: RegExp) => {
+        await q("savepoint s");
+        await expect(q(sql)).rejects.toThrow(why);
+        await q("rollback to savepoint s");
+      };
+      await refused(`update public.studio_sms_senders set last_test_ok_at = now() where id = '${before.id}'`, /a released sender is history/);
+      await refused(inner(UP), /already exists/);
+      expect(await one("select tgenabled as state from pg_trigger where tgrelid = 'public.studio_sms_senders'::regclass and tgname = 'studio_sms_senders_transition_guard'", [], q)).toEqual({ state: "O" });
+    });
+  });
   it("the way back is refused while any studio has a subaccount, and changes nothing", async () => {
     await inRolledBackTx(async (q) => {
       await q("savepoint s");
