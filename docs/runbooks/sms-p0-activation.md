@@ -43,6 +43,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 | 7 | **SMS-CLAIM-RECOVERY-01**, definitive unpurchased-claim release and number reservation | **`0226`** | **Migration first:** after `0225`, apply and verify the exact reviewed source before recovery callers deploy. Preserve owner-only release, definitive pre-purchase refusal and provider-resource reconciliation; unknown purchase outcomes are not releasable. Live-number reservation must precede competing claims. | Pending-ness is derived below. No release, purchase, adoption or provisioning is authorized by this row. |
 | 8 | **SMS-CAMPAIGN-BINDING-01 (HON-50 G4a)**, recorded Messaging Service/campaign binding | **`0229`** | **Migration first:** after `0228` and the `0217` registration foundation, apply and verify the exact reviewed source before binding/readiness callers deploy. Preserve the sender/number compare-and-set and `0217` snapshot keys; evidence does not activate messaging. | Pending-ness is derived below. Provider observation, campaign configuration and cutover remain separately held. |
 | 9 | **SMS-STOP-PREFLIGHT-RECORD-01 (HON-50 G6)**, complete recorded inbound STOP checklist | **`0230`** | **Migration first:** after `0229`, apply and verify the exact reviewed source before recorded-preflight callers deploy. Preserve every prior snapshot key, exact checklist/version and stale-observation refusal. A stored record is not proof of a live provider check unless that check was actually performed. | Pending-ness is derived below. Live inbound/provider checks, sender activation and real messages remain separately held. |
+| 10 | **SMS consent renewal**, the first of two releases: clients can agree to texts again | **`0409`**, **`0410`**, **`0423`**, **`0426`**, **`0427`**, **`0428`**, **`0449`**, **`0458`**, **`0650`**, **`0730`**, **`0731`** | **Migration first:** apply all eleven in number order as one approved package, from an isolated bundle and never from the repository tree (§1d), then merge the application change that offers the renewal. Appointment texts keep today's sender and today's rule. After `0410`, a waitlist invitation to a client whose permission the studio recorded goes by email, not text. After `0650`, setting up a new texting number is refused until the studio has its own provider account. Each rollback refuses for its own reasons only, `0730`'s never refuses, and several delete records without a warning. `0731`'s refuses after one ordinary contact edit (§1d has the table). | Pending-ness is derived below. No studio switch, provider change or real message is authorized by this row. |
 
 **Whether a migration is still pending is DERIVED, never restated:** run `npm run migration:state` on the head. A unit's migration-first gate holds while it reads **MIGRATION-FIRST PENDING** for that unit's migration.
 
@@ -147,6 +148,56 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 
    The entries and consents totals, every studio's SMS switches and the ledger row count must be unchanged.
 4. **Record it in a change on the SMS-04 PR:** `docs/production/migration-state.json` (`hosted_migration_max` → `0210`) and the ledger's current block. That moves the PR head, so it needs fresh CI and an exact-head review before the merge approval.
+
+## 1d. Apply the eleven text-consent migrations (operator) — BEFORE the change that offers the renewal
+
+`0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0449`, `0458`, `0650`, `0730` and `0731`, in that order, as one approved package.
+
+1. **Count first, read-only.** Run the four statements of `scripts/ops/sms-consent-before-apply-checks.sql` one at a time. They return counts only.
+   - **Approved senders and STOPs to copy.** If `approved_toll_free` and `stops_to_copy` are both above 0, **do not start**: `0458` refuses (`55000`, `run attribute_legacy_sms_stops before approving a studio number`). `0409` to `0449` would stay applied and `0458` to `0731` would not.
+   - If `verified_campaign` and `stops_to_copy` are both above 0, the apply succeeds. From then on a write to that studio's number, campaign or toll-free record is refused (`55000`) when it would leave the number active and approved, for example a repeated campaign check that is still verified, or opening a suspended number again. Suspending or releasing the number, and recording that an approval was lost, still pass. This lasts until the old STOPs have been given their number. Decide that first.
+   - **Set-up in progress.** A number set-up must finish **before** `0650`. If `being_set_up` is above 0, **do not start**. Report it and settle it first, because a set-up that crashed stays in this count. A set-up that ends after `0650` leaves a number with no recorded owner, and the texting release then does not use it. If `waiting_for_another_try` is above 0, find out first whether that attempt already bought a number. If its number was already saved here, `0650` records the old account as its owner and the next try still works. Otherwise the next try is refused after `0650` until the studio has its own Twilio account, and it would look for the number there, not in the account that bought it.
+   - **Studio-recorded permission.** `texted_today` is how many waitlist clients get an email instead of a text invitation after `0410`.
+2. **Use an isolated bundle, never the repository tree.** The bundle's migrations folder holds exactly the versions production has (`docs/production/migration-state.json`) plus these eleven. Nine of the eleven sit below the hosted maximum, so the push needs `--include-all`. From the repository tree that flag would also push `0319`, `0375`, `0384`, `0443` and `0453`.
+3. **Dry run.** It must list exactly the eleven files, in number order. Anything more, less or different: **stop**.
+4. **Apply once, then read back.** Each file is its own transaction. If one fails, the files before it stay applied and the files after it do not run. Today's application keeps working at every one of those points.
+   - **`0409` may be applied while clients book.** It no longer takes a full lock on `clients`. In 45 trials on a local copy, with about 20 bookings a second, no write was lost, nothing deadlocked and `0409` always applied. The longest write took 0.1 s. All eleven together ran four times under the same load with no lost write, and the longest write took 0.2 s.
+   - **A transaction that stays open makes bookings wait.** If one has changed a client and is still open, `0409` waits up to 5 s for it and new client writes wait behind `0409`. With a transaction open for 12 s, `0409` stopped with `55P03`, the longest write took 5.0 s and none was lost.
+   - **One case still deadlocks.** A transaction that locks a client first and then changes the studio, while `0409` runs, was ended with `40P01` in 3 of 3 tries on a local copy, and `0409` applied. That transaction was built for the test. No path of the application takes the two locks in that order.
+   - If the push stops with `40P01` (deadlock) or `55P03` (lock timeout), that file changed nothing. Do a new dry run, check that it lists exactly the files that are left, and run the same push again. Any other error: **stop and report it**.
+   - After `0650` the database refuses a new number set-up for a studio without its own Twilio account. No screen of today's application starts one.
+
+**Going back.** Go in reverse number order, `0731` first. **If one refuses, stop. Do not run the lower ones.** They would remove columns that the functions still in place read. **Choose a quiet minute for `0409`'s rollback.** It needs full locks on `clients` and `studios`. In 10 tries under the same load it deadlocked every time: 7 times it rolled back and changed nothing, and in 9 of the 10 a booking or waitlist signup was refused.
+
+`0731`'s rollback refuses as soon as one client who once agreed to texts has had a phone, email, archive or STOP change. That is an ordinary edit, so plan as if this rollback is not available. Each rollback protects only what its row says. **Export what the last column names before you run one.**
+
+| Rollback | Refuses while | Deletes without refusing |
+|---|---|---|
+| `0731` | a client has a renewal revision (any phone, email, archive or STOP change after an old agreement), or an agreement came from the client portal | nothing |
+| `0730` | **never** | no row. The send check no longer says which Twilio accounts a STOP concerns |
+| `0650` | a studio has a Twilio account row, in any state, or a sender is owned by `hone` | the recorded owner (`legacy`) and country of every older number, also of released ones |
+| `0458` | a rejected registration carries a reason | no row. A toll-free number no longer counts as approved, so that studio no longer texts from it |
+| `0449` | a carrier block (30034) is recorded, unless `hone.confirm_0449_block_count` is set to the exact total. Then it deletes the blocks | every note of which number a text was sent from and to |
+| `0428` | a waitlist client's **latest** choice is email only **and** that studio is not paused | **all** waitlist choices and attempts: every "texts" choice, and the email-only choices of paused studios |
+| `0427` | a studio is paused now | the whole pause history, Hone's own number list, the record of which number the old STOPs were given to, and the marks of copied STOPs. The old STOPs go back to "number not known" and block every number again. STOPs already copied to a studio's number stay |
+| `0426` | an agreement was recorded through a renewal link the studio sent (`practitioner_requested`) | nothing |
+| `0423` | a STOP or START is stored without its plain number | the number hashes and the record of the hash runs |
+| `0410` | a STOP exists other than those `0410` itself copied (one carried to a studio's own number counts as other), one that it copied no longer has its client or waitlist stamp, or a STOP is held | the copied STOPs (their stamps stay on the rows), every START and every message receipt |
+| `0409` | any agreement is recorded, current or ended | nothing |
+
+`0428` and `0427` work against each other. Pausing a studio lets `0428`'s rollback pass, and `0427`'s then refuses until the studio is resumed. Resuming it texts its email-only clients again, because their choices are gone.
+
+**If saving a client fails because of the new trigger**, run `scripts/ops/sms-renewal-trigger-remove.sql` with its own approval. It closes renewal, so no open offer can be saved, and then removes only the trigger `invalidate_sms_renewal_on_contact_change`. It writes no row, so every agreement and STOP stays. Turning renewal on again needs a new migration; the file says what it must do first.
+
+**Required before the next texting release: repeat the STOP copy.** `0410` copies the STOPs that exist at that moment, once. Until the next release today's application writes a STOP on the client or waitlist row only. That row stays blocked, but the new records do not know the STOP. No later migration repeats the copy: `0737` and `0738` of #2421 both say `No backfill` (line 3 of each file). Right before that release, with its own approval:
+
+- Run section 4 of `0410` (the one `insert into public.sms_keyword_events … select`) again. It adds only the stamps it has not copied, and a second run adds nothing.
+- The copy reads the phone that is on the row **now**. It misses, or gives to the wrong phone, a STOP in these cases:
+  - the phone had no client or waitlist row;
+  - an earlier STOP had already stamped the row, so there is no new stamp;
+  - the client's phone was changed after the STOP and before the copy. The copy then records the STOP for the new phone, and the phone that sent it has none;
+  - the client or waitlist entry was deleted before the copy.
+- The first copy, in `0410` itself, has the same gaps. Compare with the provider's inbound log, as the release's own runbook describes.
 
 ## 2. Configuration check (read-only; names, never values)
 

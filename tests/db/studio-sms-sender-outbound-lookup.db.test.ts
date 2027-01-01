@@ -6,6 +6,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+import { seedStudioWithTwilioAccount } from "./helpers/twilio-account";
 
 // COMMS-01B2 — the BEHAVIOURAL half of migration 0194.
 //
@@ -144,7 +145,7 @@ describe("the lookup resolves each studio to its own sender", () => {
   });
 
   it("a NON-ACTIVE sender resolves to nothing", async () => {
-    const pending = await seedStudio("sms-out-pending");
+    const pending = await seedStudioWithTwilioAccount("sms-out-pending");
     await seedSender(
       pending,
       "provisioning",

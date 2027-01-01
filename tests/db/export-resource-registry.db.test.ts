@@ -650,9 +650,9 @@ describe("what is excluded, and on what grounds", () => {
       counts[d.category] = (counts[d.category] ?? 0) + 1;
     }
     expect(counts).toEqual({
-      security: 7,
-      platform: 22,
-      derived: 11,
+      security: 8,
+      platform: 30,
+      derived: 13,
       deliberate_privacy: 3,
     });
     const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)
@@ -667,6 +667,7 @@ describe("what is excluded, and on what grounds", () => {
       "first_visit_card_attempts",
       "google_oauth_states",
       "payment_recovery_tokens",
+      "sms_renewal_revisions",
     ]);
     expect(EXPORT_RESOURCE_REGISTRY.client_portal_signup_links).toMatchObject({ kind: "excluded", category: "security" });
   });
