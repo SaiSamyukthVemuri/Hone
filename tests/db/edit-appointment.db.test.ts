@@ -224,10 +224,10 @@ describe("0745 edit_appointment", () => {
     await q("set local session_replication_role = replica");
     return (await q(sql, params)).rows;
   });
-  const attempt = (a: Seeded, reason: string, status: string, sessionId: string | null = null) => plant(
-    `insert into public.payment_charge_attempts (studio_id, client_id, appointment_id, session_id, charge_reason, status, amount_cents, created_by_practitioner_id, stripe_payment_intent_id, stripe_charge_id, charged_at)
-     values ($1,$2,$3,$4,$5,$6,2500,$7, case when $6 = 'succeeded' then 'pi_' || $8 end, case when $6 = 'succeeded' then 'ch_' || $8 end, case when $6 = 'succeeded' then now() end)`,
-    [B.studioId, B.clientId, sessionId ? null : a.id, sessionId, reason, status, owner().practitionerId, hash64()],
+  const attempt = (a: Seeded, reason: string, status: string, sessionId: string | null = null, stripeStatus: string | null = null) => plant(
+    `insert into public.payment_charge_attempts (studio_id, client_id, appointment_id, session_id, charge_reason, status, amount_cents, created_by_practitioner_id, stripe_payment_intent_id, stripe_charge_id, charged_at, stripe_status)
+     values ($1,$2,$3,$4,$5,$6,2500,$7, case when $6 = 'succeeded' then 'pi_' || $8 end, case when $6 = 'succeeded' then 'ch_' || $8 end, case when $6 = 'succeeded' then now() end, $9)`,
+    [B.studioId, B.clientId, sessionId ? null : a.id, sessionId, reason, status, owner().practitionerId, hash64(), stripeStatus],
   );
   const refusesShape = async (a: Seeded, result: string) => {
     expect(await edit(a, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result } });
@@ -235,16 +235,16 @@ describe("0745 edit_appointment", () => {
     expect(await row(a.id)).toMatchObject({ d: 15, service_id: svc15 });
   };
 
-  it.each(["late_cancellation_fee", "no_show_fee"])("protects a visit with a %s, and frees it once that attempt is cancelled or failed", async (reason) => {
-    for (const [i, status] of ["ready", "pending_stripe", "succeeded"].entries()) {
+  it.each(["late_cancellation_fee", "no_show_fee"])("protects a visit with a %s, and frees it once that attempt is cancelled or failed with nothing open at Stripe", async (reason) => {
+    for (const [i, status] of ["ready", "pending_stripe", "succeeded", "failed"].entries()) {
       const a = await seedAppt(P(1), T(`${10 + i}:00`));
       await attempt(a, reason, status);
       await refusesShape(a, "protected_manual_fee");
       expect(await edit(a, owner().practitionerId, { setNotes: true, notes: "Still editable" })).toMatchObject({ ok: true, row: { result: "edited" } });
     }
-    for (const [i, status] of ["cancelled", "failed"].entries()) {
+    for (const [i, [status, stripeStatus]] of ([["cancelled", null], ["failed", "no_intent_created"]] as const).entries()) {
       const a = await seedAppt(P(1), T(`${15 + i}:00`));
-      await attempt(a, reason, status);
+      await attempt(a, reason, status, null, stripeStatus);
       expect(await edit(a, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result: "edited" } });
     }
   });
