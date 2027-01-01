@@ -64,7 +64,7 @@ type VisitRow = {
 type TaxPeriod = { id: string; effective_from: string; effective_to: string | null };
 const one = <T,>(row: T | T[] | null | undefined): T | null | undefined => (Array.isArray(row) ? row[0] : row);
 
-// Constraint: an empty rate is right before the studio's first tax began; after that it hides a missed tax, so never charge it untaxed.
+// Constraint: after a studio's first tax began, an empty rate means a missed tax; never charge it untaxed.
 async function saleTaxWithoutRate(admin: RpcClient, studioId: string, appointmentId: string): Promise<AppointmentSaleTax> {
   const visit = await admin.from("appointments").select("starts_at, service_id, service:services(active), studio:studios(timezone)")
     .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
