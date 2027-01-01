@@ -222,7 +222,7 @@ const KEEPS_TEXTS = [
   "Ne me désabonnez pas",
   "Je ne veux pas me désabonner",
   "Ne cessez pas les messages",
-  "Stop the email, texts are fine",
+  "Stop messages by email, reminders are fine",
   "No more texts about sales please, appointment reminders are fine",
   "I'll stop by at 3",
   "can you stop by",

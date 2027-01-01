@@ -48,7 +48,6 @@ const NOT_A_REQUEST = [
   /(?<!\b(?:you|u) )\b(?:dont|do not|never|not to) (?:ever |please )?(?:remove|delete|lose|take|turn off|revoke|cease)\b/,
   /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:be )?(?:remove|removed|delete|deleted|lose|take|taken|turn off|revoke|cease)\b/,
   /\bne (?:(?:me|pas|veux|souhaite|desire|etre) ){0,4}(?:desabonn|desinscri)/,
-  /\bne cesse[rz]? pas\b/,
   /\b(?:dont|do not|never|not to|ne) (?:ever |please )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\bdid (?:you|u|they|it|we|i) (?:guys |all )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
