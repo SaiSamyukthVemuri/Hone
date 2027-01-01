@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 import { assertMayMutateFrontDeskRollout } from "./helpers/rollout-mutation-guard";
 
 // PD-P16-01 edge cases beyond Duet's acceptance file: what must NOT be recorded,
@@ -13,7 +13,7 @@ const UPDATE_SQL = `select * from public.update_block_with_entry(
   $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`;
 type Area = { area: string; laterality: string };
 const rows = (areas: Area[]) => JSON.stringify(areas.map((a, i) => ({ ...a, display_order: i })));
-type Chart = { areas: Area[]; side: string; notes: string; comments: string; chips: string[] };
+type Chart = { areas: Area[]; side: string | null; notes: string; comments: string; chips: string[] };
 const BASE: Chart = { areas: [{ area: "chin", laterality: "midline" }, { area: "jaw", laterality: "left" }], side: "left", notes: "sensitive skin", comments: "mild redness", chips: ["redness"] };
 
 let S: SeededStudio;
@@ -91,7 +91,7 @@ describe("0747 correction history: what is recorded", () => {
     });
     return ids;
   };
-  it.each([[null, "n/a", "not_applicable"], ["left", "left", "left"], ["center", "center", "midline"]])(
+  it.each([[null, "n/a", "not_applicable"], ["n/a", null, "not_applicable"], ["left", "left", "left"], ["center", "center", "midline"]])(
     "an unchanged save of an older area with no stored set (side %s) writes nothing",
     async (stored, sent, laterality) => {
       const ids = await olderArea(stored);
@@ -121,6 +121,27 @@ describe("0747 correction history: what is recorded", () => {
       old: { present: true, value: BASE.areas },
       new: { present: true, value: next },
     });
+  });
+
+  it("when two saves overlap, the second records the set the first one saved as its old value", async () => {
+    const ids = await chart(BASE);
+    const first = [{ area: "neck", laterality: "midline" }];
+    const second = [{ area: "cheeks", laterality: "left" }];
+    const sql = `select public.update_session_block_with_areas($1,$2,$3,$4::jsonb,$5::jsonb)`;
+    const args = (areas: Area[]) => [S.studioId, ids.session, ids.blockId, JSON.stringify({ mode: "blend", primary_area: areas[0].area, side: "left" }), rows(areas)];
+    let later: Promise<unknown> = Promise.resolve();
+    await asUser(S.userId, async (q) => {
+      const pid = (await q(`select pg_backend_pid() pid`)).rows[0].pid as number;
+      await q(sql, args(first));
+      later = userQuery(S.userId, sql, args(second));
+      later.catch(() => {});
+      await expect.poll(async () => (await adminQuery(`select count(*)::int n from pg_stat_activity where $1 = any(pg_blocking_pids(pid))`, [pid])).rows[0].n, { timeout: 20_000 }).toBe(1);
+    });
+    await later;
+    const sets = (await events(ids.blockId)).filter((e) => e.changed_fields.includes("block_areas")).map((e) => [e.changes.block_areas.old.value, e.changes.block_areas.new.value]);
+    expect(sets).toHaveLength(2);
+    expect(sets).toContainEqual([BASE.areas, first]);
+    expect(sets).toContainEqual([first, second]);
   });
 
   it("the same areas in another order, or one side changed, is a correction", async () => {
