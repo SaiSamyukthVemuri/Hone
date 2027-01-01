@@ -148,19 +148,19 @@ for (const size of WIDTHS) {
       await expect(page.getByText(/visa ending in 4242/i)).toHaveCount(0);
 
       // Another client of the SAME studio signed in on this browser is refused as well.
-      const twin = await seedE2eDashboardClient(studioY, { label: "Same studio" });
+      const twin = await seedE2eDashboardClient(studioY, { label: "Tamsin" });
       await sql(`update public.clients set phone = $1 where id = $2`, [phone, twin.clientId]);
       const secondTab = await context.newPage();
       await signInFromEmail(secondTab, await portalLink(studioY, twin.clientId));
       await secondTab.close();
       await page.goto(destination.href);
       await expectSwitchScreen(page, confirmed[0].id);
-      await expect(page.getByText(twin.name)).toHaveCount(0);
+      await expect(page.getByText(twin.name.split(" ")[0])).toHaveCount(0);
       await page.goto(`/manage/${tokenNew}`);
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
       await expect(page.getByTestId("studio-portal")).toHaveCount(0);
-      await expect(page.getByText(twin.name)).toHaveCount(0);
+      await expect(page.getByText(twin.name.split(" ")[0])).toHaveCount(0);
       await shot(page, `identity-same-studio-switch-${size.width}`);
 
       // The twin's own session shows none of B's visits, forms, payments or profile in any view.
@@ -210,13 +210,13 @@ for (const size of WIDTHS) {
       const page = await context.newPage();
       const studio = await seedE2eStudio();
       await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [studio.studioId]);
-      const a = await seedE2eDashboardClient(studio, { label: "Signed in" });
+      const a = await seedE2eDashboardClient(studio, { label: "Jovita" });
       await signInFromEmail(page, await portalLink(studio, a.clientId));
 
       // Someone else opens the studio's booking page on this browser: no silent continue as A.
       await page.goto(`/book/${studio.slug}`);
       await expect(page.getByRole("heading", { name: "Someone is signed in on this device" })).toBeVisible();
-      await expect(page.getByText(a.name)).toHaveCount(0);
+      await expect(page.getByText(a.name.split(" ")[0])).toHaveCount(0);
       expect(new URL(page.url()).pathname).toBe(`/book/${studio.slug}`);
 
       // Signing out is explicit and lands on the new-client booking form.
@@ -243,7 +243,7 @@ for (const size of WIDTHS) {
       const page = await context.newPage();
       const studio = await seedE2eStudio(undefined, { booking: "legacy" });
       const b = await bookedClient(page, studio);
-      const a = await seedE2eDashboardClient(studio, { label: "Other tab" });
+      const a = await seedE2eDashboardClient(studio, { label: "Maribel" });
       const tokenB = await getCancellationToken(studio.studioId, b.appointmentId);
 
       // Signed out when B's page rendered; A signs in at the same studio in another tab before B clicks.
@@ -253,7 +253,7 @@ for (const size of WIDTHS) {
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
       await expect(page.getByTestId("studio-portal")).toHaveCount(0);
-      await expect(page.getByText(a.name)).toHaveCount(0);
+      await expect(page.getByText(a.name.split(" ")[0])).toHaveCount(0);
 
       // Signed in as B when the page rendered; A signs in at the same studio in another tab before B clicks.
       await signInFromEmail(page, await portalLink(studio, b.clientId));
@@ -262,7 +262,7 @@ for (const size of WIDTHS) {
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
       await expect(page.getByTestId("studio-portal")).toHaveCount(0);
-      await expect(page.getByText(a.name)).toHaveCount(0);
+      await expect(page.getByText(a.name.split(" ")[0])).toHaveCount(0);
 
       // B signs back in: the same link now opens B's own portal and visit.
       await signInFromEmail(page, await portalLink(studio, b.clientId));
@@ -281,7 +281,7 @@ for (const size of WIDTHS) {
       const page = await context.newPage();
       const studio = await seedE2eStudio(undefined, { booking: "legacy" });
       const b = await bookedClient(page, studio);
-      const a = await seedE2eDashboardClient(studio, { label: "Login tab" });
+      const a = await seedE2eDashboardClient(studio, { label: "Coralie" });
       const tokenB = await getCancellationToken(studio.studioId, b.appointmentId);
       await context.clearCookies();
 
@@ -296,7 +296,7 @@ for (const size of WIDTHS) {
       await signInFromEmail(other, await portalLink(studio, a.clientId));
       await page.reload();
       await expectSwitchScreen(page, b.appointmentId);
-      await expect(page.getByText(a.name)).toHaveCount(0);
+      await expect(page.getByText(a.name.split(" ")[0])).toHaveCount(0);
     } finally {
       await context.close();
     }
