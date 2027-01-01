@@ -26,10 +26,10 @@ const services = ["consultation", "treatment"].map((id) => ({id, name: id, modal
 let root: Root;
 let host: HTMLDivElement;
 const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
-async function mount(context: DashboardRebook = origin) {
+async function mount(context: DashboardRebook = origin, open = true) {
   await act(async () => root.render(createElement(DashboardRebookContext.Provider, {value: context},
     createElement(QuickBookDrawer, {
-      open: true, draft: {localDate: "2040-02-05", localTime: "10:00"}, clients: [], services,
+      open, draft: {localDate: "2040-02-05", localTime: "10:00"}, clients: [], services,
       studioTimezone: "America/Toronto", timeFormat: "24h", practitionerCapacityEnabled: true,
       isOwner: true, currentPractitionerId: "owner", currentPractitionerName: "Owner", onClose: calls.close,
     }))));
@@ -71,5 +71,33 @@ describe("booking another visit from the dashboard", () => {
     expect(host.querySelector<HTMLInputElement>("#override-duration")?.value).toBe("45");
     expect(button("Book appointment").disabled).toBe(true);
     expect(calls.book).not.toHaveBeenCalled();
+  });
+  it("cannot be closed while the booking is being sent, so its answer never lands on another booking", async () => {
+    let answer!: (v: unknown) => void;
+    calls.book.mockReturnValue(new Promise((r) => { answer = r; }));
+    await mount();
+    await act(async () => button("Book appointment").click());
+    const closers = [button("Cancel"), button("Esc"), host.querySelector<HTMLButtonElement>('[aria-label="Close drawer"]')!];
+    for (const b of closers) {
+      expect(b.disabled).toBe(true);
+      await act(async () => b.click());
+    }
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(calls.close).not.toHaveBeenCalled();
+    await act(async () => answer({ ok: false, error: "That time was just taken." }));
+    expect(host.textContent).toContain("That time was just taken.");
+    expect(button("Cancel").disabled).toBe(false);
+  });
+  it("a same-day warning is gone when the drawer is closed and opened again", async () => {
+    calls.book.mockResolvedValue({ ok: false, sameDay: {
+      localDate: "2040-02-05", timezone: "America/Toronto", proposed: { startsAt: slot.start, durationMinutes: 30 }, ack: "a",
+      existing: [{ startsAt: "2040-02-05T18:00:00Z", durationMinutes: 30, serviceName: "Consult" }],
+    } });
+    await mount();
+    await act(async () => button("Book appointment").click());
+    expect(document.body.textContent).toContain("Keep both");
+    await mount(origin, false);
+    await mount();
+    expect(document.body.textContent).not.toContain("Keep both");
   });
 });

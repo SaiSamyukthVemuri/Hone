@@ -88,6 +88,7 @@ describe("legal identity has exactly one writer and no receptionist reader (R4, 
       "app/(desk)/desk/booking-actions.ts:receptionist_find_openings_v2",
       "app/(desk)/desk/booking-actions.ts:receptionist_studio_timezone",
       "app/(desk)/desk/contact-actions.ts:receptionist_appointment_contact",
+      "lib/booking/same-day.ts:receptionist_calendar_v2",
       "lib/desk/read.ts:receptionist_calendar_v3",
     ]);
   });
