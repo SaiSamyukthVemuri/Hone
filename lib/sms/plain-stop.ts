@@ -82,13 +82,11 @@ const NOT_A_REQUEST = [
   `\\b${ASK}${TEXTS} (?:to|for) ${SOMEONE_ELSE}`,
 ].map((source) => new RegExp(source, "g"));
 
-const OTHER_CHANNEL = "(?:e ?mail|emailed|whatsapp|voice|phone)";
 const STILL_WANTS_TEXTS =
   /^(?:(?:but|and|so|ok|okay|just|only|the|my|your|other|regular|text|sms|appointment|booking|visit|calendar|confirmation) )*(?:texts|messages|reminders) are (?:still |all )?(?:fine|ok|okay|good)(?: (?:thanks|thank you|please|though|(?:with|by|for) me|by text|by sms))*$/;
 
-const KEEP_TEXTING = new RegExp(
-  `^(?:(?:but|and|please|just|you can|do) )*(?:keep|continue) (?:(?:texting|messaging)(?= (?:me|us)\\b|$)|(?:(?:sending|getting|receiving|with|me|the|my|your|appointment|booking|visit) )*(?:texts|messages|reminders))\\b(?! (?:me )?and (?:i|ill|we)\\b)(?! (?:to|for) ${SOMEONE_ELSE})(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
-);
+const KEEP_TEXTING =
+  /^(?:(?:but|and|please|just|you can|do) )*(?:keep|continue) (?:(?:texting|messaging)(?: me| us)?|(?:(?:sending|getting|receiving|with|me|the|my|your|appointment|booking|visit) )*(?:texts|messages|reminders))(?: (?:about|for) (?:my |the )?(?:appointments?|bookings?|visits?))?(?: (?:please|thanks|thank you|though|ok|okay|by text|by sms|to me|coming))*$/;
 
 const ASKED_PART = /[^.!?,;:\n]+(\??)/g;
 
