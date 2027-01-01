@@ -20,25 +20,38 @@ import { ReassignRow } from "./ReassignRow";
 export const dynamic = "force-dynamic";
 const PAGE = 500;
 const MAX_PAGES = 20;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export default async function CheckPractitionerPage() {
+const LEAVING_TREATMENT_TEXT =
+  "A treatment record already exists for these, so their practitioner is not changed here. Open the appointment to cancel it, or complete it once it has ended.";
+
+type Props = { searchParams: Promise<{ practitioner?: string | string[] }> };
+
+export default async function CheckPractitionerPage({ searchParams }: Props) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") notFound();
 
+  const requested = (await searchParams).practitioner;
+  if (requested !== undefined && (typeof requested !== "string" || !UUID.test(requested))) notFound();
+  const leavingId = requested?.toLowerCase() ?? null;
+  const now = new Date();
+
   const supabase = await createClient();
   const readPage = (page: number) =>
-    readWithPreferredName((withPreferred) =>
-      supabase
+    readWithPreferredName((withPreferred) => {
+      const confirmed = supabase
         .from("appointments")
         .select(
           `id, starts_at, practitioner_id, created_by_practitioner_id, client:clients(${preferredNameColumn(withPreferred)}name), service:services(name), sessions(performed_by_practitioner_id, started_at, deleted_at)`,
         )
         .eq("studio_id", studio.id)
-        .eq("status", "confirmed")
+        .eq("status", "confirmed");
+      const scoped = leavingId ? confirmed.eq("practitioner_id", leavingId).gt("starts_at", now.toISOString()) : confirmed;
+      return scoped
         .order("starts_at")
         .order("id")
-        .range(page * PAGE, page * PAGE + PAGE - 1),
-    );
+        .range(page * PAGE, page * PAGE + PAGE - 1);
+    });
   const pracPromise = Promise.resolve(
     supabase.from("practitioners").select("id, role, active, display_name, email").eq("studio_id", studio.id),
   );
@@ -70,11 +83,13 @@ export default async function CheckPractitionerPage() {
     displayName: (p.display_name as string) ?? "",
     email: (p.email as string | null) ?? null,
   }));
+  const leaving = leavingId ? practitioners.find((p) => p.id === leavingId && p.role !== "owner") : null;
+  if (leaving === undefined) notFound();
   const labelOf = new Map(practitioners.map((p) => [p.id, practitionerLabel(p)]));
   const nameCount = new Map<string, number>();
   for (const l of labelOf.values()) nameCount.set(l.name, (nameCount.get(l.name) ?? 0) + 1);
   const options = practitioners
-    .filter((p) => p.active)
+    .filter((p) => p.active && p.id !== leavingId)
     .map((p) => {
       const l = labelOf.get(p.id)!;
       return { id: p.id, displayName: (nameCount.get(l.name) ?? 0) > 1 && l.email ? `${l.name} (${l.email})` : l.name };
@@ -105,7 +120,7 @@ export default async function CheckPractitionerPage() {
       treatmentStartedAt: starts[0] ?? null,
     };
   });
-  const items = classifyForCheck(open, practitioners, new Date());
+  const items = classifyForCheck(open, practitioners, now, leavingId);
   const byId = new Map(rows.map((r) => [r.id, r]));
 
   const groups: Record<AssignmentPhase, CheckItem[]> = { upcoming: [], date_passed: [], treatment_recorded: [] };
@@ -117,18 +132,29 @@ export default async function CheckPractitionerPage() {
     return id ? (l ?? { name: "Unknown", email: null }) : null;
   };
 
+  const leavingName = leaving ? labelOf.get(leaving.id)!.name : null;
+
   return (
     <section className="mx-auto flex max-w-3xl flex-col gap-5" data-testid="check-practitioner">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">Review practitioner assignments</h1>
+        {leaving && (
+          <Link href="/settings/team#practitioners" className="inline-flex min-h-[44px] items-center text-sm underline underline-offset-2">
+            Back to the team
+          </Link>
+        )}
+        <h1 className="text-xl font-semibold">
+          {leaving ? `Upcoming appointments for ${leavingName}` : "Review practitioner assignments"}
+        </h1>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          {leaving ? "Reassign or cancel each one before removing this person from the team. Nothing is changed until you change it here." : <>
           Once the assigned-only completion rule is switched on, practitioners will be able to mark only their own
           appointments complete. These open appointments may have the wrong practitioner recorded. Nothing is changed until you change it here. A suggestion comes from who wrote the
-          chart and is never applied for you.
+          chart and is never applied for you.</>}
         </p>
         {items.length > 0 && (
           <p data-testid="check-practitioner-summary" className="text-sm font-medium">
-            {groups.upcoming.length} can be reassigned now · {groups.date_passed.length} past with no treatment recorded ·{" "}
+            {groups.upcoming.length} can be reassigned now ·{" "}
+            {!leaving && `${groups.date_passed.length} past with no treatment recorded · `}
             {groups.treatment_recorded.length} with treatment recorded
           </p>
         )}
@@ -140,7 +166,9 @@ export default async function CheckPractitionerPage() {
       )}
       {items.length === 0 ? (
         <p data-testid="check-practitioner-empty" className="text-sm">
-          {complete
+          {leaving && complete
+            ? `${leavingName} has no upcoming appointments.`
+            : complete
             ? "Nothing to check: every open appointment has a practitioner who does not look misassigned."
             : `Nothing to check among the ${rows.length} appointments read, but not all open appointments were read.`}
         </p>
@@ -151,7 +179,7 @@ export default async function CheckPractitionerPage() {
               <h2 className="text-base font-semibold">
                 {PHASE_TEXT[ph].heading} <span className="font-normal text-neutral-500">({groups[ph].length})</span>
               </h2>
-              <p className="text-xs text-neutral-600 dark:text-neutral-400">{PHASE_TEXT[ph].explain}</p>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">{leaving && ph === "treatment_recorded" ? LEAVING_TREATMENT_TEXT : PHASE_TEXT[ph].explain}</p>
             </div>
             <ul className="flex flex-col gap-3">
               {groups[ph].map((it) => {
@@ -215,8 +243,8 @@ export default async function CheckPractitionerPage() {
                       />
                     ) : (
                       <p data-testid="check-practitioner-historical" className="text-xs text-neutral-500">
-                        The practitioner is not changed here. Open the appointment to complete it
-                        {it.phase === "date_passed" ? " or mark it a no-show" : ""}.
+                        The practitioner is not changed here.
+                        {!leaving && ` Open the appointment to complete it${it.phase === "date_passed" ? " or mark it a no-show" : ""}.`}
                       </p>
                     )}
                     <div>

@@ -1,4 +1,4 @@
-export type CheckReason = "no_practitioner" | "owner_default" | "booker_session_differs";
+export type CheckReason = "leaving_team" | "no_practitioner" | "owner_default" | "booker_session_differs";
 
 export type OpenAppointment = {
   id: string;
@@ -37,6 +37,7 @@ export function classifyForCheck(
   rows: OpenAppointment[],
   practitioners: PractitionerLite[],
   now: Date,
+  leavingId: string | null = null,
 ): CheckItem[] {
   const active = practitioners.filter((p) => p.active);
   const activeOwnerIds = new Set(active.filter((p) => p.role === "owner").map((p) => p.id));
@@ -44,6 +45,7 @@ export function classifyForCheck(
   const items: CheckItem[] = [];
   for (const r of rows) {
     const reasons: CheckReason[] = [];
+    if (leavingId !== null && r.practitionerId === leavingId) reasons.push("leaving_team");
     if (r.practitionerId === null) reasons.push("no_practitioner");
     if (r.practitionerId !== null && multi && activeOwnerIds.has(r.practitionerId)) reasons.push("owner_default");
     const other = r.performedBy.find((id) => id !== r.practitionerId) ?? null;
@@ -71,6 +73,7 @@ export function classifyForCheck(
 }
 
 export const CHECK_REASON_TEXT: Record<CheckReason, string> = {
+  leaving_team: "Needs another practitioner, or needs to be cancelled, before this person is removed.",
   no_practitioner: "No practitioner is recorded.",
   owner_default: "Assigned to the owner; your studio has other practitioners.",
   booker_session_differs: "Assigned to whoever booked it, but the chart was written by someone else.",
