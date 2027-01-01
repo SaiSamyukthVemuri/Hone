@@ -119,6 +119,7 @@ describe.each(OUTCOMES)("undoing a $status visit with its $fee", (o) => {
   it.each([
     ["its Stripe payment is still open", { stripe_status: "requires_payment_method" }],
     ["the state of its Stripe payment is unknown", { stripe_status: null }],
+    ["no Stripe payment is stored and nothing says why", { stripe_status: null, stripe_payment_intent_id: null }],
     ["a charge is recorded on it", { stripe_status: "canceled", stripe_charge_id: "ch_synthetic" }],
     ["a charge time is recorded on it", { stripe_status: "canceled", charged_at: "2031-01-01T00:00:00Z" }],
   ])("is refused after the fee failed when %s", async (_name, facts) => {

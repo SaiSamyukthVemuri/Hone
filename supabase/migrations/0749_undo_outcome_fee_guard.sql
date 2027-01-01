@@ -85,7 +85,7 @@ begin
   end if;
 
   -- 0749. A cancellation or no-show fee that is charged or could still be charged. A failed attempt holds nothing only when no charge is recorded and its
-  -- Stripe payment is absent or canceled. A fee refunded in full is back with the client; a partial, pending or failed refund still blocks.
+  -- Stripe payment is canceled, or Stripe confirmed that none was created. A fee refunded in full is back with the client; a partial, pending or failed refund still blocks.
   if exists (
     select 1 from public.payment_charge_attempts c
      where c.appointment_id = p_appointment_id
@@ -93,7 +93,7 @@ begin
        and c.charge_reason in ('late_cancellation_fee', 'no_show_fee')
        and c.status <> 'cancelled'
        and not (c.status = 'failed' and c.charged_at is null and c.stripe_charge_id is null
-                and (c.stripe_payment_intent_id is null or c.stripe_status is not distinct from 'canceled'))
+                and (c.stripe_status is not distinct from case when c.stripe_payment_intent_id is null then 'no_intent_created' else 'canceled' end))
        and not (c.status = 'succeeded'
                 and c.refund_status is not distinct from 'succeeded'
                 and coalesce(c.refund_amount_cents, 0) >= c.amount_cents)
@@ -142,6 +142,6 @@ revoke execute on function public.appointment_has_blocking_dependents(uuid, uuid
 grant execute on function public.appointment_has_blocking_dependents(uuid, uuid) to service_role;
 
 comment on function public.appointment_has_blocking_dependents(uuid, uuid) is
-  'Returns the first blocking-dependent class preventing safe outcome reversal (rescheduled, linked_session, payment_state, manual_fee, postcare_sent, postcare_in_flight), or NULL. 0400 counts split-payment records (a live bill, a visit-ledger payment, a card attempt made for a bill) under payment_state. 0749 counts a cancellation or no-show fee in payment_charge_attempts under manual_fee unless it was cancelled, refunded in full, or failed with no charge recorded and its Stripe payment absent or canceled. Order is fixed so the code is deterministic when several apply. Service-role only.';
+  'Returns the first blocking-dependent class preventing safe outcome reversal (rescheduled, linked_session, payment_state, manual_fee, postcare_sent, postcare_in_flight), or NULL. 0400 counts split-payment records (a live bill, a visit-ledger payment, a card attempt made for a bill) under payment_state. 0749 counts a cancellation or no-show fee in payment_charge_attempts under manual_fee unless it was cancelled, refunded in full, or failed with no charge recorded and its Stripe payment canceled or confirmed never created. Order is fixed so the code is deterministic when several apply. Service-role only.';
 
 commit;

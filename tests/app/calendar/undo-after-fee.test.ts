@@ -59,6 +59,12 @@ describe("undoing an outcome whose fee is prepared, in progress or charged", () 
     }
   });
 
+  it("is offered when another open page closed the expired fee first", async () => {
+    m.rpc.mockReset().mockResolvedValueOnce({ data: "manual_fee", error: null }).mockResolvedValueOnce({ data: null, error: null });
+    m.expire.mockResolvedValue({ ok: true, expired: 0 });
+    expect(await loadAppointmentRepairStateAction(APPT)).toEqual({ repairable: true });
+  });
+
   it("a practitioner who is not the owner closes nothing", async () => {
     m.role = "practitioner";
     m.rpc.mockResolvedValue({ data: "manual_fee", error: null });

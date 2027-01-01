@@ -107,10 +107,10 @@ export async function loadAppointmentRepairStateAction(
   let { data: blocking, error: blockingErr } = await readBlocking();
   if (!blockingErr && blocking === "manual_fee" && me.role === "owner") {
     // Constraint: an expired prepared fee has no cancel button, so close it or it blocks the undo for good.
-    const closed = await Promise.all(
+    await Promise.all(
       MANUAL_FEE_CHARGE_REASONS.map((chargeReason) => expireStalePreparedCharges(admin, { studioId, appointmentId, chargeReason })),
     );
-    if (closed.some((c) => c.ok && c.expired > 0)) ({ data: blocking, error: blockingErr } = await readBlocking());
+    ({ data: blocking, error: blockingErr } = await readBlocking());
   }
   if (blockingErr) return { repairable: false, reason: GENERIC_FAILURE };
   if (typeof blocking === "string" && blocking.length > 0) {
