@@ -453,27 +453,27 @@ describe("what the application reads, signed in as the owner", () => {
   it("the payment leaves the visit state, the money rows and the receipts, and the history line names it", async () => {
     const { getAppointmentPaymentStates } = await import("@/lib/billing/appointment-payment-state");
     const { readMoneyForAppointments } = await import("@/lib/finance/statement-money-read");
-    const { loadOwnerRecordedPaymentReceipt } = await import("@/lib/billing/owner-recorded-payment-receipts");
+    const { loadOwnerReceiptDocuments } = await import("@/lib/billing/issued-receipt-documents");
     const { getUndonePayments } = await import("@/lib/billing/undone-payments");
     const s = await visit();
     await signIn(s);
     const id = await record(s, "paid_cash");
     const read = async () => {
       const money = await readMoneyForAppointments(signedIn.client as never, s.studioId, [s.appointmentId]);
-      const receipt = await loadOwnerRecordedPaymentReceipt({
-        viewer: { role: "owner" }, studioId: s.studioId, clientId: s.clientId, reference: { source: "settlement", id },
+      const receipt = await loadOwnerReceiptDocuments({
+        viewer: { role: "owner" }, studioId: s.studioId, clientId: s.clientId, references: [{ source: "settlement", id }],
       });
       return {
         state: (await getAppointmentPaymentStates(s.studioId, [s.appointmentId], "America/Toronto", true)).get(s.appointmentId),
         money: money.ok ? money.settlementRows.map((r) => r.amountCents) : "failed",
-        receipt: receipt.ok,
+        receipt: receipt.ok ? receipt.documents.map((d) => d.headline) : receipt.reason,
         undone: await getUndonePayments(s.studioId, s.appointmentId, true),
       };
     };
-    expect(await read()).toEqual({ state: "settled_cash", money: [PRICE], receipt: true, undone: { ok: true, records: [] } });
+    expect(await read()).toEqual({ state: "settled_cash", money: [PRICE], receipt: ["Studio-recorded payment receipt"], undone: { ok: true, records: [] } });
     expect((await undo(s, id)).result).toBe("undone");
     expect(await read()).toEqual({
-      state: "chargeable", money: [], receipt: false,
+      state: "chargeable", money: [], receipt: ["Studio-recorded payment receipt (no longer valid)"],
       undone: { ok: true, records: [expect.objectContaining({ id, method: "paid_cash", amountCents: PRICE, reason: REASON, undoneBy: expect.stringContaining("Harness") })] },
     });
   });
