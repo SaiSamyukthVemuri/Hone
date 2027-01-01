@@ -195,6 +195,7 @@ export function QuickBookDrawer({
       setOverrideEnabled(false);
       setOverrideConfirmed(false);
       setOverrideLocalTime("");
+      setOverrideOccurrence(null);
       setOverrideDurationMinutes("");
       autoOverrideRef.current = false;
     }
@@ -209,6 +210,7 @@ export function QuickBookDrawer({
   useEffect(() => {
     if (open && draft?.localTime) {
       setOverrideLocalTime(draft.localTime);
+      setOverrideOccurrence(null);
     }
   }, [open, draft?.localTime]);
 

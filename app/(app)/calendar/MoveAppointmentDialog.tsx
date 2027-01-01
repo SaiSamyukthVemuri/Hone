@@ -152,6 +152,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     setMoveError(null);
     setMode("available_slot");
     setCustomTimeInput("");
+    setCustomOccurrence(null);
     setTypeCustomTime(false);
     setAckOverride(false);
     setCanUseCustomTime(false);
@@ -232,6 +233,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     if (submitting || mode === "available_slot") return;
     setMode("available_slot");
     setCustomTimeInput("");
+    setCustomOccurrence(null);
     setTypeCustomTime(false);
     setAckOverride(false);
     setMoveError(null);

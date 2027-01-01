@@ -124,8 +124,8 @@ const move = ({ tz, day, offset }: Studio) => render(h(MoveAppointmentDialog, {
 const rebook: DashboardRebook = {
   appointmentId: APPT, dashboardHref: "/dashboard", clientId: "person", clientName: "Mo", serviceId: "treatment", practitionerId: "owner", durationMinutes: 45, next: null,
 };
-const quickBook = ({ tz, day }: Studio) => render(h(DashboardRebookContext.Provider, { value: rebook }, h(QuickBookDrawer, {
-  open: true, draft: { localDate: day, localTime: "11:00" }, clients: [], services, studioTimezone: tz, timeFormat: "12h",
+const quickBook = ({ tz, day }: Studio, localTime = "11:00", isOpen = true) => render(h(DashboardRebookContext.Provider, { value: rebook }, h(QuickBookDrawer, {
+  open: isOpen, draft: isOpen ? { localDate: day, localTime } : null, clients: [], services, studioTimezone: tz, timeFormat: "12h",
   practitionerCapacityEnabled: false, isOwner: true, currentPractitionerId: "owner", currentPractitionerName: "Owner", onClose: vi.fn(),
 })));
 const clientPage = ({ tz, day }: Studio) => render(h(BookAppointment, {
@@ -218,6 +218,20 @@ describe("a typed time inside a clock change is never saved as another time", ()
     await click(button("1:30 AM EST (second)"));
     await click(button(confirm));
     expect(saved()).toEqual(["2027-11-07T06:30:00.000Z"]);
+  });
+
+  it("the calendar drawer asks again for the next booking in the repeated hour", async () => {
+    const studio = toronto("2027-11-07");
+    await quickBookCustom(studio, "01:30");
+    await click(button("1:30 AM EST (second)"));
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await quickBook(studio, "01:45", false);
+    await quickBook(studio, "01:45");
+    if (!checkbox(0).checked) await click(checkbox(0));
+    await click(checkbox(-1));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("1:45 AM happens twice");
+    expect(button("Book appointment").disabled).toBe(true);
+    expect(saved()).toEqual([]);
   });
 
   it("the server refuses both when the page did not ask", async () => {
