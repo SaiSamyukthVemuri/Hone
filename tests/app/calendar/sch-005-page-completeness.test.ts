@@ -126,6 +126,7 @@ describe("calendar service menus", () => {
   });
 
   it.each(["week", "day", "month"])("%s offers a staff-only service to staff and marks it", async view => {
+    state.team = true;
     const staffOnly = { ...menu[2], id: "private", name: "Private visit", staff_booking: "enabled" };
     state.getActiveServices.mockResolvedValueOnce([menu[2], staffOnly] as Service[]);
     const tree = elements(await CalendarPage({
