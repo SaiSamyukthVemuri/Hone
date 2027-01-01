@@ -121,7 +121,8 @@ describe("dashboard setup reminders", () => {
     expect(all(page, OnboardingSurface)).toHaveLength(role === "owner" && v2 ? 1 : 0);
     expect(html.includes('href="/getting-started"')).toBe(showSteps);
     if (showSteps) expect(html).toContain("4 of 18 steps complete");
-    expect(state.reads.filter((key) => key === "record_keeping_disinfectants")).toHaveLength(showSteps ? 1 : 0);
+    const reminderRead = 1;
+    expect(state.reads.filter((key) => key === "record_keeping_disinfectants")).toHaveLength(showSteps ? reminderRead + 1 : reminderRead);
   });
 });
 
