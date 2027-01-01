@@ -408,6 +408,12 @@ describe("every word order of a request is read the same way", () => {
       "I'll stop texting you now",
       "I will stop bothering you",
       "Sorry I'll stop sending messages",
+      "I'm going to stop texting you now, see you at 3",
+      "I have to stop texting now, my appointment is starting",
+      "I've got to stop texting, driving",
+      "I am gonna stop messaging now, thanks",
+      "I should stop sending you messages so late",
+      "We have to stop texting now, see you soon",
       "Can I stop by to pick it up",
       "I had to stop the car",
       "The reminders stopped",
@@ -431,6 +437,19 @@ describe("every word order of a request is read the same way", () => {
       "When does the bus stop",
       "You can stop worrying",
     ], false)).toEqual([]);
+  });
+
+  it("still reads a first-person request to end the sender's own texts", () => {
+    expect(misread([
+      "I want to stop texts",
+      "I need to stop getting texts",
+      "I'd like to stop the text messages",
+      "I have to stop receiving these texts",
+      "I need you to stop texting me",
+      "You have to stop texting me",
+      "I have to stop texting now. Stop texting me",
+      "I'm going to have to ask you to stop texting me",
+    ], true)).toEqual([]);
   });
 
   it("a question or complaint that asks to stop opts out", () => {

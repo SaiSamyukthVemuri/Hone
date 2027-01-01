@@ -88,6 +88,7 @@ const NOT_A_REQUEST = [
   `\\b(?:(?:if|when|once|should) (?:i|we)|(?:my|his|her|our) [a-z]+ (?:wants?|needs?|asked|would like) to) (?:ever |just )?${STOP_WORD}\\b`,
   /\bdoes (?:the word )?(?:stop|unsubscribe|opt out)\b|^(?:what )?(?:would|will|is) (?:unsubscribe|unsubscribing|opting out)\b/,
   /\bi(?:ll| will) (?:just |now )?(?:stop|quit|cease)\b/,
+  /\b(?:i|im|ive|we|were|weve) (?:(?:am|are|have|had|got|just|really|probably|now|going|about|to|gonna|gotta|must|should|better|can) ){1,5}(?:stop|quit|cease) (?:texting|txting|textin|messaging|sending)\b(?! (?:me|us|from)\b)/,
   `\\b(?:stop|quit|cease|${DO_NOT}|never) (?:text|texting|message|messaging|msg|contact|contacting|call|calling) ${SOMEONE_ELSE}`,
   `\\b${ASK}${TEXTS} (?:to|for) ${SOMEONE_ELSE}`,
 ].map((source) => new RegExp(source, "g"));
