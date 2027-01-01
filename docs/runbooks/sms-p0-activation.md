@@ -155,14 +155,15 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 
 1. **Count first, read-only.** Run the four statements of `scripts/ops/sms-consent-before-apply-checks.sql` one at a time. They return counts only.
    - **Approved senders and STOPs to copy.** If `approved_toll_free` and `stops_to_copy` are both above 0, **do not start**: `0458` refuses (`55000`, `run attribute_legacy_sms_stops before approving a studio number`). `0409` to `0449` would stay applied and `0458` to `0731` would not.
-   - If `verified_campaign` and `stops_to_copy` are both above 0, the apply succeeds. From then on any change to that studio's number or campaign record is refused until the old STOPs have been given their number. Decide that first.
-   - **Set-up in progress.** If `mid_provisioning` is above 0, let it finish or accept that a new attempt is refused after `0650`.
+   - If `verified_campaign` and `stops_to_copy` are both above 0, the apply succeeds. From then on a write to that studio's number, campaign or toll-free record is refused (`55000`) when it would leave the number active and approved, for example a repeated campaign check that is still verified, or opening a suspended number again. Suspending or releasing the number, and recording that an approval was lost, still pass. This lasts until the old STOPs have been given their number. Decide that first.
+   - **Set-up in progress.** A number set-up must finish **before** `0650`. If `being_set_up` is above 0, **do not start**: a set-up that ends after `0650` leaves a number with no recorded owner, and the texting release then does not use it. If `waiting_for_another_try` is above 0, find out first whether that attempt already bought a number. After `0650` its next try is refused until the studio has its own Twilio account, and it would look for the number there, not in the account that bought it.
    - **Studio-recorded permission.** `texted_today` is how many waitlist clients get an email instead of a text invitation after `0410`.
 2. **Use an isolated bundle, never the repository tree.** The bundle's migrations folder holds exactly the versions production has (`docs/production/migration-state.json`) plus these eleven. Nine of the eleven sit below the hosted maximum, so the push needs `--include-all`. From the repository tree that flag would also push `0319`, `0375`, `0384`, `0443` and `0453`.
 3. **Dry run.** It must list exactly the eleven files, in number order. Anything more, less or different: **stop**.
 4. **Apply once, then read back.** Each file is its own transaction. If one fails, the files before it stay applied and the files after it do not run. Today's application keeps working at every one of those points.
    - **`0409` may be applied while clients book.** It no longer takes a full lock on `clients`. In 45 trials on a local copy, with about 20 bookings a second, no write was lost, nothing deadlocked and `0409` always applied. The longest write took 0.1 s. All eleven together ran four times under the same load with no lost write, and the longest write took 0.2 s.
    - **A transaction that stays open makes bookings wait.** If one has changed a client and is still open, `0409` waits up to 5 s for it and new client writes wait behind `0409`. With a transaction open for 12 s, `0409` stopped with `55P03`, the longest write took 5.0 s and none was lost.
+   - **One case still deadlocks.** A transaction that locks a client first and then changes the studio, while `0409` runs, was ended with `40P01` in 3 of 3 tries on a local copy, and `0409` applied. That transaction was built for the test. No path of the application takes the two locks in that order.
    - If the push stops with `40P01` (deadlock) or `55P03` (lock timeout), that file changed nothing. Do a new dry run, check that it lists exactly the files that are left, and run the same push again. Any other error: **stop and report it**.
    - After `0650` the database refuses a new number set-up for a studio without its own Twilio account. No screen of today's application starts one.
 
@@ -173,7 +174,12 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 **Required before the next texting release: repeat the STOP copy.** `0410` copies the STOPs that exist at that moment, once. Until the next release today's application writes a STOP on the client or waitlist row only. That row stays blocked, but the new records do not know the STOP. No later migration repeats the copy: `0737` and `0738` of #2421 both say `No backfill` (line 3 of each file). Right before that release, with its own approval:
 
 - Run section 4 of `0410` (the one `insert into public.sms_keyword_events … select`) again. It adds only the stamps it has not copied, and a second run adds nothing.
-- A phone that had no row, or whose row an earlier STOP had already stamped, leaves no new stamp, so the copy cannot see it. Compare with the provider's inbound log, as the release's own runbook describes.
+- The copy reads the phone that is on the row **now**. It misses, or gives to the wrong phone, a STOP in these cases:
+  - the phone had no client or waitlist row;
+  - an earlier STOP had already stamped the row, so there is no new stamp;
+  - the client's phone was changed after the STOP and before the copy. The copy then records the STOP for the new phone, and the phone that sent it has none;
+  - the client or waitlist entry was deleted before the copy.
+- The first copy, in `0410` itself, has the same gaps. Compare with the provider's inbound log, as the release's own runbook describes.
 
 ## 2. Configuration check (read-only; names, never values)
 
