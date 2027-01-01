@@ -77,7 +77,7 @@ const CONVERTED: readonly string[] = [
   "app/(app)/settings/booking/BookingLinkCard.tsx",
   "app/(app)/settings/consent/ConsentTemplatesEditor.tsx",
   "app/(app)/settings/forms/intake-preview/page.tsx",
-  "app/(app)/settings/services/page.tsx",
+  "app/(app)/settings/services/ServiceFields.tsx",
   "app/(app)/settings/tracking/TrackingProviderSelector.tsx",
   // Slice 3 — session charting, which completes that directory.
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
@@ -482,11 +482,6 @@ describe("UX-02: SectionLabel adoption at the converted Settings and session-cha
   });
 
   it("5. the detector's blind spot is REAL, and is stated here rather than hidden", () => {
-    // THE REGRESSION CONTROL FOR THE RETIRED CLAIM.
-    //
-    // This exact shape is in Settings today (services/page.tsx). It spells the
-    // primitive's typography by hand and the detector does not see it, which is
-    // precisely how the directory-wide "complete" assertion managed to pass.
     expect(
       hasPrimitiveTypography(LAYOUT_DECORATED_LABEL),
       "the control shape must really spell the primitive's typography, or it proves nothing",
