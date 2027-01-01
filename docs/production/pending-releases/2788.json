@@ -1,0 +1,8 @@
+{
+  "pr": 2788,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0743_recurring_break_extension_and_closures.sql"],
+  "release_receipt": "01-ops/2788-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The cron route calls extend_recurring_break_rule, which 0743 creates; it falls back to the strict command until then, which still stops at a clashing day."
+}
