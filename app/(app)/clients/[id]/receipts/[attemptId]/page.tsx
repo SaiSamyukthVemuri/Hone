@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
+import { loadOwnerReceiptDocuments } from "@/lib/billing/issued-receipt-documents";
 import { isReceiptRouteId, receiptDownloadHref } from "@/lib/billing/receipt-view-href";
 import { buttonClasses } from "@/components/ui/button";
 import { PendingLink } from "@/components/pending-link";
@@ -28,14 +28,14 @@ export default async function PaymentReceiptPage({
   }
   if (!isReceiptRouteId(id) || !isReceiptRouteId(attemptId)) notFound();
 
-  const result = await loadPaymentReceiptView({
+  const result = await loadOwnerReceiptDocuments({
     viewer: { role: practitioner.role },
     studioId: studio.id,
     clientId: id,
-    attemptId,
+    references: [{ source: "charge_attempt", id: attemptId }],
   });
   if (!result.ok) notFound();
-  const doc = result.document;
+  const doc = result.documents[0];
 
   const sessionId = typeof query.session === "string" && isReceiptRouteId(query.session) ? query.session : null;
   const backHref = sessionId ? `/clients/${id}/sessions/${sessionId}` : `/clients/${id}`;
@@ -69,8 +69,8 @@ export default async function PaymentReceiptPage({
         <p className="mt-2 text-sm text-neutral-600">{doc.lead}</p>
 
         <dl className="mt-6 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm" data-testid="payment-receipt-rows">
-          {doc.detailRows.map((row) => (
-            <div key={row.label} className="contents">
+          {doc.detailRows.map((row, index) => (
+            <div key={index} className="contents">
               <dt className="font-semibold">{row.label}:</dt>
               <dd className={row.monospace ? "break-all font-mono" : "break-words"}>{row.value}</dd>
             </div>

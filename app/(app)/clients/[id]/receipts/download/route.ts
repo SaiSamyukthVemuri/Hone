@@ -1,12 +1,10 @@
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { localDateString } from "@/lib/booking/tz";
-import { readRecordedPaymentReceiptIdentity } from "@/lib/billing/owner-recorded-payment-receipt-view";
-import { loadOwnerRecordedPaymentCollection, loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
-import { buildRecordedPaymentReceiptDocument, type RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
-import { type ReceiptDocument } from "@/lib/billing/receipt-document";
+import { isRecordedReceiptSource, type ReceiptReference } from "@/lib/billing/issued-receipt";
+import { loadOwnerReceiptDocuments } from "@/lib/billing/issued-receipt-documents";
+import { loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
 import { loadOwnerCardReceipts } from "@/lib/billing/owner-card-receipts";
 import { describeReceiptPeriodDownload, PERIOD_RECEIPT_PDF_MAX_BYTES, PERIOD_RECEIPT_PDF_MAX_RECEIPTS, resolveReceiptPeriod, type ReceiptPeriod } from "@/lib/billing/receipt-period";
-import { loadPaymentReceiptCollectionView, loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
 import { renderReceiptCollectionPdf } from "@/lib/billing/receipt-pdf";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -33,20 +31,11 @@ const SHORTER_PERIOD = "This period is too large for one PDF. Choose a shorter r
 
 type OwnerScope = { viewer: { role: string }; studioId: string; clientId: string };
 
-function parseRecordedReference(value: FormDataEntryValue): RecordedPaymentReference | null {
+function parseRecordedReference(value: FormDataEntryValue): ReceiptReference | null {
   if (typeof value !== "string") return null;
   const [source, id, extra] = value.split(":");
-  if (extra !== undefined || (source !== "settlement" && source !== "visit_external_payment") || !isReceiptRouteId(id)) return null;
+  if (extra !== undefined || !isRecordedReceiptSource(source) || !isReceiptRouteId(id)) return null;
   return { source, id: id.toLowerCase() };
-}
-
-async function recordedDocuments(scope: OwnerScope, references: readonly RecordedPaymentReference[]): Promise<ReceiptDocument[] | null> {
-  if (!references.length) return [];
-  const result = await loadOwnerRecordedPaymentCollection({ ...scope, references });
-  if (!result.ok || result.payments.length !== references.length) return null;
-  const identity = await readRecordedPaymentReceiptIdentity(scope.studioId, scope.clientId);
-  if (!identity.ok) return null;
-  return result.payments.map((payment) => buildRecordedPaymentReceiptDocument(payment, identity.identity));
 }
 
 async function downloadReceiptPeriod(form: FormData, scope: OwnerScope & { studioTimezone: string }): Promise<Response> {
@@ -95,16 +84,12 @@ async function downloadReceiptSet(
   if (!count) return refuse(404, "No payment receipts are available for this period.");
   if (count > PERIOD_RECEIPT_PDF_MAX_RECEIPTS) return refuse(413, SHORTER_PERIOD);
 
-  const [cardView, recordedView] = await Promise.all([
-    cards.rows.length
-      ? loadPaymentReceiptCollectionView({ ...scope, includeRefunds: true, attemptIds: cards.rows.map((row) => row.id) })
-      : Promise.resolve({ ok: true as const, documents: [] }),
-    recordedDocuments(scope, recorded.rows),
-  ]);
-  if (!cardView.ok || !recordedView || cardView.documents.length + recordedView.length !== count) {
-    return refuse(503, "The complete set of receipts could not be prepared. Try again.");
-  }
-  const documents = [...cardView.documents, ...recordedView].sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
+  const receipts = await loadOwnerReceiptDocuments({
+    ...scope,
+    references: [...cards.rows.map((row) => ({ source: "charge_attempt" as const, id: row.id })), ...recorded.rows],
+  });
+  if (!receipts.ok) return refuse(503, "The complete set of receipts could not be prepared. Try again.");
+  const documents = receipts.documents.sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
   if ("startLocal" in period && documents.some((doc) => {
     const day = localDateString(doc.issuedAt, scope.studioTimezone);
     return day < period.startLocal || day >= period.endLocalExclusive;
@@ -177,17 +162,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!selectedCount || selectedCount > 10 || !selection.every(isReceiptRouteId) || !references.every((reference) => reference !== null)) {
     return refuse(400, "Select one to ten receipts to download.");
   }
-  const attemptIds = [...new Set(selection.map((attempt) => attempt.toLowerCase()))];
-  const recorded = [...new Map(references.map((reference) => [`${reference.source}:${reference.id}`, reference])).values()];
   try {
-    const [cardReceipts, otherReceipts] = await Promise.all([
-      Promise.all(attemptIds.map((attemptId) => loadPaymentReceiptView({ ...scope, attemptId, includeRefunds: true }))),
-      recordedDocuments(scope, recorded),
-    ]);
-    if (!otherReceipts || !cardReceipts.every((receipt) => receipt.ok)) {
-      return refuse(404, "One or more selected receipts are unavailable.");
-    }
-    const pdf = await renderReceiptCollectionPdf([...cardReceipts.map((receipt) => receipt.document), ...otherReceipts]);
+    const receipts = await loadOwnerReceiptDocuments({
+      ...scope,
+      references: [...selection.map((id) => ({ source: "charge_attempt" as const, id })), ...references],
+    });
+    if (!receipts.ok && receipts.reason === "read_failed") return refuse(503, "The receipts could not be prepared. Try again.");
+    if (!receipts.ok) return refuse(404, "One or more selected receipts are unavailable.");
+    const pdf = await renderReceiptCollectionPdf(receipts.documents);
     return pdfResponse(pdf, "selected-payment-receipts.pdf");
   } catch {
     return refuse(503, "The receipts could not be prepared. Try again.");

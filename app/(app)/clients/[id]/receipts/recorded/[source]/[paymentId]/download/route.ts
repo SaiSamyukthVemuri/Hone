@@ -1,4 +1,5 @@
-import { loadOwnerRecordedPaymentReceiptView } from "@/lib/billing/owner-recorded-payment-receipt-view";
+import { isRecordedReceiptSource } from "@/lib/billing/issued-receipt";
+import { loadOwnerReceiptDocuments } from "@/lib/billing/issued-receipt-documents";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
@@ -29,24 +30,22 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (practitioner.role !== "owner") return refuse(403, "Only studio owners can download this receipt.");
 
   const { id, source, paymentId } = await params;
-  if (!isReceiptRouteId(id) || !isReceiptRouteId(paymentId) || (source !== "settlement" && source !== "visit_external_payment")) {
+  if (!isReceiptRouteId(id) || !isReceiptRouteId(paymentId) || !isRecordedReceiptSource(source)) {
     return refuse(404, "Receipt unavailable.");
   }
   try {
-    const result = await loadOwnerRecordedPaymentReceiptView({
+    const result = await loadOwnerReceiptDocuments({
       viewer: { role: practitioner.role },
       studioId: studio.id,
-      clientId: id.toLowerCase(),
-      reference: { source, id: paymentId.toLowerCase() },
+      clientId: id,
+      references: [{ source, id: paymentId }],
     });
     if (!result.ok) {
       if (result.reason === "not_authorized") return refuse(403, "Only studio owners can download this receipt.");
-      if (result.reason === "read_failed" || result.reason === "too_many") {
-        return refuse(503, "The receipt could not be prepared. Try again.");
-      }
+      if (result.reason === "read_failed") return refuse(503, "The receipt could not be prepared. Try again.");
       return refuse(404, "Receipt unavailable.");
     }
-    const pdf = await renderReceiptPdf(result.document);
+    const pdf = await renderReceiptPdf(result.documents[0]);
     return new Response(new Uint8Array(pdf), {
       headers: {
         ...PRIVATE_HEADERS,

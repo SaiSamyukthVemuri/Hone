@@ -111,6 +111,8 @@ describe("owner card receipt list", () => {
     expect(mocks.recorded).toHaveBeenCalledExactlyOnceWith(loadArgs);
     expect(markup.indexOf("E-transfer")).toBeLessThan(markup.indexOf("Session payment"));
     expect(markup).toContain("Studio-recorded");
+    mocks.recorded.mockResolvedValue({ ok: true, rows: [{ ...recordedRow, source: "settlement", method: "waived" }] });
+    expect(renderToStaticMarkup(await renderOwnerReceipts(renderArgs))).toContain("$50.00 CAD waived");
     expect(markup).toContain(`name="recorded" value="visit_external_payment:${attemptId}"`);
     expect(markup).toContain(`name="attempt" value="${attemptId}"`);
     expect(markup.match(new RegExp(`name="visit" value="${visitId}"`, "g"))).toHaveLength(1);

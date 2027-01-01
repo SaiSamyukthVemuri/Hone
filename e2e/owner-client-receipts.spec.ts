@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
@@ -12,6 +12,9 @@ import {
   sql,
   type E2eSeed,
 } from "./helpers/seed";
+
+// Security: the portal sign-in link must stay out of downloadable browser artifacts.
+test.use({ trace: "off", screenshot: "off", video: "off" });
 
 const DECEMBER = { amount: 4317, paidAt: "2025-01-01T04:59:00Z", visitAt: "2024-12-31T22:00:00Z" };
 const JANUARY = { amount: 7942, paidAt: "2025-01-01T05:01:00Z", visitAt: "2025-01-01T03:00:00Z" };
@@ -61,7 +64,7 @@ test.beforeAll(async () => {
      values ($1,'CA','cad','operator','synthetic receipt browser fixture')`,
     [studio.studioId],
   );
-  client = await seedE2eDashboardClient(studio, { label: "Receipt Client", withEmail: false });
+  client = await seedE2eDashboardClient(studio, { label: "Receipt Client" });
   otherClient = await seedE2eDashboardClient(studio, { label: "Other Receipt Client", withEmail: false });
   const ownerId = await getOwnerPractitionerId(studio.studioId);
   december = await seedCard(studio.studioId, ownerId, client.clientId, DECEMBER);
@@ -123,10 +126,10 @@ test("owner downloads individual and split-visit receipts from Billing and Clien
   await page.goto(statement());
   await expect(panel.getByRole("link", { name: /^Download PDF for/ })).toHaveCount(4);
   await download(page, panel.getByRole("link", { name: /Download PDF for .*\$38\.35 CAD/ }),
-    "recorded-payment-receipt.pdf", 1, ["Studio-recorded payment receipt", "$38.35 CAD"]);
+    "recorded-payment-receipt.pdf", 1, ["Payment receipt", "$38.35 CAD"]);
   await panel.getByRole("checkbox", { name: /Select .*\$79\.42 CAD/ }).check();
   await panel.getByRole("checkbox", { name: /Select .*\$38\.35 CAD/ }).check();
-  const split = [january.paymentIntent, "$79.42 CAD", "Studio-recorded payment receipt", "$38.35 CAD"];
+  const split = [january.paymentIntent, "$79.42 CAD", "Payment receipt", "$38.35 CAD"];
   await download(page, panel.getByRole("button", { name: "Download selected receipts" }), "selected-payment-receipts.pdf", 2, split);
 
   await panel.getByText("Download by visit", { exact: true }).click();
@@ -201,4 +204,31 @@ test("non-owners and owners of another client or studio cannot download these re
   } finally {
     await outsiderPage.close();
   }
+});
+
+test("a client downloads their own numbered card receipt, and cannot open a recorded one while the switch is off", async ({ page }) => {
+  const raw = randomBytes(32).toString("base64url");
+  await sql(
+    `insert into public.client_portal_magic_links (studio_id, client_id, email_normalized, token_hash, expires_at)
+     select studio_id, id, normalized_email, $3, now() + interval '1 hour' from public.clients where studio_id = $1 and id = $2`,
+    [studio.studioId, client.clientId, createHash("sha256").update(raw).digest("hex")],
+  );
+  await page.goto(`/portal/verify/${raw}`);
+  await page.getByRole("button", { name: /continue to portal/i }).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/portal");
+
+  const number = async () => (await sql<{ receipt_number: number }>(
+    `select receipt_number from public.payment_receipts where studio_id = $1 and payment_id = $2`, [studio.studioId, january.attemptId]))[0]?.receipt_number;
+  const open = (query = "", id = january.attemptId) => page.request.get(`/portal/documents/receipt/${id}${query}`);
+  const first = await open();
+  expect(first.status()).toBe(200);
+  const shown = `Receipt number: ${String(await number()).padStart(6, "0")}`;
+  await expectPdf(await first.body(), 1, [shown, "$79.42 CAD", "$117.77 CAD"]);
+  await expectPdf(await (await open()).body(), 1, [shown]);
+  expect((await open("?source=visit_external_payment", cashId)).status()).toBe(404);
+  expect((await open("", cashId)).status()).toBe(404);
+
+  const links = page.locator('a[href^="/portal/documents/receipt/"]');
+  await expect(links).toHaveCount(3);
+  await expect(page.locator('a[href*="source="]')).toHaveCount(0);
 });

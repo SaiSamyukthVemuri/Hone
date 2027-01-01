@@ -140,11 +140,13 @@ type PdfFontkit = Parameters<PDFDocument["registerFontkit"]>[0];
 
 const COLLECTION_LABELS = new Map<string, readonly string[]>([
   ["DejaVuSans-Bold", [
-    "Payment Receipt", "Studio-recorded payment receipt",
+    "Payment Receipt", "Payment receipt", "Fee waiver confirmation",
+    "Receipt number:", "Business:", "Service:", "Appointment date:",
     "Studio:", "Client:", "Amount:", "Reason:", "Date:", "Payment method:",
     "Original card payment:", "Confirmed refunds:", "Net payment:", "Refund status:",
-    "Amount recorded:", "Recorded:", "Confirmed:", "Refunds recorded:", "Amount retained:",
-    "Subtotal:", "Tax:", "Tax detail:", "Tax registration:", "Tax returned:",
+    "Visit total:", "Amount paid:", "Refunded:", "Tax refunded:", "Paid after refund:",
+    "Original fee:", "Amount waived:", "Remaining balance:",
+    "Subtotal:", "Tax:", "Tax registration:",
     "Original visit total:", "Visit subtotal:", "Visit tax:",
   ]],
   ["DejaVuSans", ["Powered by Hone", LIVE_PLATFORM_NOTE]],
