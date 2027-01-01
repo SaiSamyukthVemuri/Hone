@@ -1,0 +1,8 @@
+{
+  "pr": 2795,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0744_undo_recorded_payment.sql"],
+  "release_receipt": "01-ops/2795-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The undo button calls undo_recorded_payment, which 0744 creates; until then it answers that undoing is not available yet and nothing changes."
+}
