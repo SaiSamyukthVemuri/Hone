@@ -49,8 +49,10 @@ function conflictMessageFromRow(
   tz: string,
   format: TimeFormat,
   fallback: string,
+  isOwner = true,
 ): string {
   if (!row) return fallback;
+  const fix = (owner: string) => (isOwner ? owner : "Choose another time, or ask the studio owner.");
   const dateFmt = formatDateInTz(row.starts_at, tz);
   const startFmt = formatTimeInTz(row.starts_at, tz, format);
   const endFmt = formatTimeInTz(row.ends_at, tz, format);
@@ -58,11 +60,11 @@ function conflictMessageFromRow(
     case "appointment":
       return `This overlaps an appointment on ${dateFmt} from ${startFmt} to ${endFmt}. Choose a time that does not overlap that appointment, or reschedule or cancel it first.`;
     case "timed_block":
-      return `This overlaps an existing blocked period on ${dateFmt} from ${startFmt} to ${endFmt}. Edit or remove the existing block first.`;
+      return `This overlaps an existing blocked period on ${dateFmt} from ${startFmt} to ${endFmt}. ${fix("Edit or remove the existing block first.")}`;
     case "recurring_break_occurrence":
-      return `This overlaps a repeating break on ${dateFmt} from ${startFmt} to ${endFmt}. Edit or remove that break first.`;
+      return `This overlaps a repeating break on ${dateFmt} from ${startFmt} to ${endFmt}. ${fix("Edit or remove that break first.")}`;
     case "full_day_blockout":
-      return `This overlaps an existing full-day blockout on ${dateFmt}. Edit or remove the existing blockout first.`;
+      return `This overlaps an existing full-day blockout on ${dateFmt}. ${fix("Edit or remove the existing blockout first.")}`;
     default:
       return fallback;
   }
@@ -78,6 +80,7 @@ async function describeTimedConflict(
     startsAt: string;
     endsAt: string;
     exclude?: { kind: string; id: string };
+    isOwner?: boolean;
   },
 ): Promise<string> {
   const { data } = await admin.rpc("find_scoped_calendar_conflict", {
@@ -89,7 +92,7 @@ async function describeTimedConflict(
     p_exclude_id: args.exclude?.id ?? null,
   });
   const row = (data as ConflictRow[] | null)?.[0];
-  return conflictMessageFromRow(row, args.tz, args.format, FALLBACK_CONFLICT_MESSAGE);
+  return conflictMessageFromRow(row, args.tz, args.format, FALLBACK_CONFLICT_MESSAGE, args.isOwner);
 }
 
 async function describeRecurringConflict(
@@ -741,6 +744,7 @@ export async function createTimedBlockAction(
         practitionerId: scope,
         startsAt,
         endsAt,
+        isOwner: ownOnly === null,
       });
       return { ok: false, error: message };
     }
@@ -864,6 +868,7 @@ export async function updateTimedBlockAction(
         practitionerId: scope,
         startsAt,
         endsAt,
+        isOwner: ownOnly === null,
         exclude: { kind: "timed_block", id },
       });
       return { ok: false, error: message };

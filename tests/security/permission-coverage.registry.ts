@@ -1554,6 +1554,7 @@ export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; f
       "the check against Google happens at call time (a later change of Google access is not re-checked, harmless because the row is the caller's own), " +
       "and the update uses the service-role client, so the action itself is the guard, not row security. The studio-wide availability actions " +
       "stay owner-only. Where per-practitioner schedules are on, the scoped hours, date and blocked-time actions accept a non-owner only for the signed-in practitioner's own id; " +
-      "the database refuses any other scope too (0753 for hours and dates, row security from 0253 for blocked time).",
+      "the database refuses any other scope too (0753 for hours and dates, row security from 0253 for blocked time). Customizing a full week at once is the exception: " +
+      "save_weekly_availability takes no actor, so the action's own check is its only guard.",
   },
 ];

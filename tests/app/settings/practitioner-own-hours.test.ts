@@ -31,6 +31,7 @@ vi.mock("@/lib/booking/scoped-unavailability", async (orig) => ({
   getScopedUpcomingTimedBlocksSafe: async () => [block("b1", "me", "my dentist"), block("b2", null, "whole studio")],
 }));
 import AvailabilitySettingsPage from "@/app/(app)/settings/availability/page";
+import { matchNavEntries } from "@/lib/search/navigation-registry";
 import { resolveSettingsNavWithReachable } from "@/lib/settings/nav";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 import { TimedBlockEditDrawer } from "@/app/(app)/calendar/TimedBlockEditDrawer";
@@ -60,6 +61,16 @@ describe("Availability for a practitioner", () => {
     const studio = { id: "s1", practitioner_capacity_enabled: capacity } as never;
     const { items, reachable } = await resolveSettingsNavWithReachable(entries, { role, studio });
     expect([items.length, reachable.length]).toEqual([shown ? 1 : 0, 0]);
+  });
+});
+
+describe("searching for your own hours", () => {
+  const find = (query: string, isOwner: boolean, separateSchedules: boolean) =>
+    matchNavEntries(query, { isOwner, separateSchedules, googleCalendarEnabled: false }).map((m) => m.entry.title);
+  it.each(["my hours", "day off", "time off", "block time"])("%s finds the page for a practitioner only where separate schedules are on", (query) => {
+    expect(find(query, false, true)).toContain("Your hours and time off");
+    expect(find(query, false, false)).toEqual([]);
+    expect(find(query, true, true)).not.toContain("Your hours and time off");
   });
 });
 

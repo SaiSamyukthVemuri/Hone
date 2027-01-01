@@ -85,6 +85,7 @@ export default async function SettingsIndexPage() {
   const sections = buildSettingsOverview(items, {
     isOwner: role === "owner",
     googleCalendarEnabled: studio.google_calendar_connection_enabled === true,
+    separateSchedules: studio.practitioner_capacity_enabled === true,
   });
   const directoryLinkProps = sections.length > 1 ? { prefetch: false } : {};
 
