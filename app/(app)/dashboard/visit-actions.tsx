@@ -12,7 +12,7 @@ export const VISIT_BODY_WIDTH = "grow basis-[clamp(18rem,calc((34rem-100%)*999),
 export const VISIT_TEXT_WIDTH = "min-w-0 grow basis-[clamp(0rem,calc((13rem-100%)*999),100%)]";
 export const UNDER_VISIT_TEXT = "pl-[clamp(0rem,calc((100%-13rem)*999),5.75rem)]";
 const VISIT_ACTIONS_PLACE = "max-w-full pl-[clamp(0rem,min(calc((34rem-100%)*999),calc((100%-20rem)*999)),5.75rem)] sm:ml-auto page:not-has-[a,div]:-my-2";
-// Constraint: from 46rem up (every iPad, both ways) a row always has 35rem for its buttons, so they stay on one line; below that they may wrap.
+// Constraint: every iPad is at least 46rem wide, and from there a row always has room for its buttons.
 const ONE_LINE = "min-[46rem]:flex-nowrap min-[46rem]:[&_:is(a,button)]:whitespace-nowrap";
 const LINKS_FIT = "min-[46rem]:max-xl:gap-1 min-[46rem]:max-xl:[&>a]:px-2 lg:max-xl:-ml-[5.75rem]";
 
