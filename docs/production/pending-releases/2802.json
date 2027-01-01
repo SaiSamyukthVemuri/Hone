@@ -1,0 +1,10 @@
+{
+  "pr": 2802,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0749_undo_outcome_fee_guard.sql"
+  ],
+  "release_receipt": "01-ops/2802-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0749 is what refuses the undo; its new reason text and the no-show charge check should not ship before the database enforces the rule."
+}

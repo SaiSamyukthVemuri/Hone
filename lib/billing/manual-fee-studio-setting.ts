@@ -58,6 +58,9 @@ export const MANUAL_FEE_PRICE_CHANGED_MESSAGE =
 export const MANUAL_FEE_SETTINGS_CHANGED_MESSAGE =
   "The fee settings changed after this fee was prepared, so it was not run. Cancel this prepared fee and prepare it again.";
 
+export const NO_SHOW_FEE_VISIT_CHANGED_MESSAGE =
+  "This visit is no longer marked as a no-show, so the fee was not charged.";
+
 export async function loadManualFeeExecuteHold(
   admin: unknown,
   attempt: { id: string; studio_id: string; charge_reason: string; amount_cents: number },
@@ -92,6 +95,9 @@ export async function loadManualFeeExecuteHold(
       .eq("id", attempt.id)
       .maybeSingle();
     if (frozen.error || !frozen.data) return MANUAL_FEE_SETTING_UNREADABLE_MESSAGE;
+    const visit = await (admin as SupabaseClient).from("appointments").select("status").eq("id", String(frozen.data.appointment_id ?? "")).eq("studio_id", attempt.studio_id).maybeSingle();
+    if (visit.error || !visit.data) return MANUAL_FEE_SETTING_UNREADABLE_MESSAGE;
+    if (visit.data.status !== "no_show") return NO_SHOW_FEE_VISIT_CHANGED_MESSAGE;
     const mode = late ? studio.data.late_cancel_fee_mode : studio.data.no_show_fee_mode;
     if (frozen.data.calc_mode === "percent") {
       const bp = late ? studio.data.late_cancel_fee_percent_bp : studio.data.no_show_fee_percent_bp;

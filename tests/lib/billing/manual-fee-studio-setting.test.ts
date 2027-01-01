@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { tierStudio, tierRules, tierFrozen, TIER_TIMING } from "./helpers/cancellation-tier-fixture";
+import { tierStudio, tierRules, tierFrozen, TIER_TIMING, feeVisit } from "./helpers/cancellation-tier-fixture";
 const h = vi.hoisted(() => ({
   livemode: false,
   studioRow: null as unknown,
@@ -41,7 +41,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         }
         if (table === "payment_charge_attempts") return sibling ? { data: [], error: null } : { data: tierFrozen(h.attempt), error: null };
         if (table === "studio_cancellation_fee_rules") return { data: tierRules(h.studioRow), error: null };
-        if (table === "appointments") return { data: TIER_TIMING, error: null };
+        if (table === "appointments") return { data: feeVisit(h.attempt.charge_reason), error: null };
         return { data: ROWS[table] ?? null, error: null };
       };
       for (const m of ["select", "eq", "is", "in", "order", "limit"]) q[m] = () => q;
@@ -69,7 +69,7 @@ const {
   MANUAL_FEE_STATE_COPY,
   NO_SHOW_FEE_DISABLED_MESSAGE,
   loadManualFeeExecuteHold,
-  MANUAL_FEE_SETTINGS_CHANGED_MESSAGE,
+  MANUAL_FEE_SETTINGS_CHANGED_MESSAGE, NO_SHOW_FEE_VISIT_CHANGED_MESSAGE,
   MANUAL_FEE_PRICE_CHANGED_MESSAGE,
   manualFeeEffectiveState,
   manualFeeSettingBlockMessage,
@@ -374,12 +374,12 @@ vi.mock("@/lib/billing/authoritative-appointment-price", () => ({ loadAppointmen
 describe("execute hold: the owner's settings now versus what was frozen at prepare", () => {
   beforeEach(() => { priceMock.load.mockReset(); priceMock.load.mockResolvedValue({ ok: true, result: { kind: "resolved", amountCents: 12000, source: "service_price", serviceName: "S", durationMinutes: null, customPricingNote: null } }); });
   const FIXED = { id: ATTEMPT, studio_id: STUDIO, charge_reason: LATE, amount_cents: 5000 };
-  const mk = (studio: unknown, frozen: unknown, studioErr = false, frozenErr = false) => ({
+  const mk = (studio: unknown, frozen: unknown, studioErr = false, frozenErr = false, visit: unknown = TIER_TIMING, visitErr = false) => ({
     from: (t: string) => {
       const q = { select: () => q, eq: () => q, maybeSingle: async () => {
         if (t === "studios") return { data: tierStudio(studio), error: studioErr ? { code: "x" } : null };
         if (t === "studio_cancellation_fee_rules") return { data: tierRules(studio), error: null };
-        if (t === "appointments") return { data: TIER_TIMING, error: null };
+        if (t === "appointments") return { data: visit, error: visitErr ? { code: "x" } : null };
         return { data: tierFrozen(frozen), error: frozenErr ? { code: "x" } : null };
       } }; return q;
     },
@@ -424,6 +424,14 @@ describe("execute hold: the owner's settings now versus what was frozen at prepa
     expect(await loadManualFeeExecuteHold(mk(BOTH_ON, null, false, true), FIXED)).toBe(MANUAL_FEE_SETTING_UNREADABLE_MESSAGE);
     const throwing = { from: () => { throw new Error("x"); } };
     expect(await loadManualFeeExecuteHold(throwing, FIXED)).toBe(MANUAL_FEE_SETTING_UNREADABLE_MESSAGE);
+  });
+  it("a no-show fee is charged only while the visit is still marked as a no-show", async () => {
+    const noShow = { ...FIXED, charge_reason: NOSHOW };
+    const hold = (visit: unknown, visitErr = false) => loadManualFeeExecuteHold(mk(BOTH_ON, FROZEN_FIXED, false, false, visit, visitErr), noShow);
+    expect(await hold({ status: "no_show" })).toBeNull();
+    expect(await hold({ status: "confirmed" })).toBe(NO_SHOW_FEE_VISIT_CHANGED_MESSAGE);
+    expect(await hold(null)).toBe(MANUAL_FEE_SETTING_UNREADABLE_MESSAGE);
+    expect(await hold({ status: "no_show" }, true)).toBe(MANUAL_FEE_SETTING_UNREADABLE_MESSAGE);
   });
   it("session payments and unknown reasons are not governed by it", async () => {
     expect(await loadManualFeeExecuteHold(mk(null, null, true), { ...FIXED, charge_reason: "session_payment" })).toBeNull();
