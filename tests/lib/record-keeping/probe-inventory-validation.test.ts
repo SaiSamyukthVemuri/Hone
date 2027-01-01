@@ -8,6 +8,7 @@ import { resolveProbeInventorySelection } from "@/lib/record-keeping/probe-inven
 // single configured row for the eq(id)/eq(studio_id)/maybeSingle chain.
 
 const STUDIO = "11111111-1111-1111-1111-111111111111";
+const STUDIO_CLOCK = { id: STUDIO, timezone: "UTC" };
 const ITEM = "22222222-2222-2222-2222-222222222222";
 const F3 = "sterex-gold-two-piece-f3-short";
 const TOMORROW = new Date(Date.now() + 3 * 24 * 3600 * 1000)
@@ -51,7 +52,7 @@ const base = {
 
 describe("manual path (#11)", () => {
   it("no inventory id → manual: id null, trimmed text snapshot, not linked", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO_CLOCK, {
       probeInventoryItemId: null,
       probeKey: F3,
       manualLotNumber: "  ABC-123  ",
@@ -65,7 +66,7 @@ describe("manual path (#11)", () => {
     });
   });
   it("blank manual → null snapshot", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO_CLOCK, {
       probeInventoryItemId: "   ",
       probeKey: F3,
       manualLotNumber: "   ",
@@ -86,7 +87,7 @@ describe("linked path — validation", () => {
         probe_key: F3,
         expiry_date: TOMORROW,
       }),
-      STUDIO,
+      STUDIO_CLOCK,
       { ...base, manualLotNumber: "CLIENT-LIED" },
     );
     // Snapshot is DB-derived, NOT the client's text.
@@ -99,7 +100,7 @@ describe("linked path — validation", () => {
   });
 
   it("(#8) a malformed (non-UUID) id is rejected", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO_CLOCK, {
       ...base,
       probeInventoryItemId: "not-a-uuid",
     });
@@ -120,7 +121,7 @@ describe("linked path — validation", () => {
         probe_key: F3,
         expiry_date: TOMORROW,
       }),
-      STUDIO,
+      STUDIO_CLOCK,
       { ...base, manualLotNumber: "SHOULD-NOT-BE-USED" },
     );
     expect(r.ok).toBe(false);
@@ -128,7 +129,7 @@ describe("linked path — validation", () => {
   });
 
   it("(#8) a nonexistent id (no row at all) is rejected", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, base);
+    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO_CLOCK, base);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/isn't in your studio/i);
   });
@@ -142,7 +143,7 @@ describe("linked path — validation", () => {
         probe_key: "sterex-stainless-steel-two-piece-f2-short",
         expiry_date: TOMORROW,
       }),
-      STUDIO,
+      STUDIO_CLOCK,
       base,
     );
     expect(r.ok).toBe(false);
@@ -152,7 +153,7 @@ describe("linked path — validation", () => {
   it("an item with a blank lot number is rejected", async () => {
     const r = await resolveProbeInventorySelection(
       fakeSupabase({ id: ITEM, studio_id: STUDIO, lot_number: "  ", probe_key: F3, expiry_date: TOMORROW }),
-      STUDIO,
+      STUDIO_CLOCK,
       base,
     );
     expect(r.ok).toBe(false);
@@ -160,7 +161,7 @@ describe("linked path — validation", () => {
   });
 
   it("a DB error is a safe failure (not a silent fallback)", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(null, true), STUDIO, base);
+    const r = await resolveProbeInventorySelection(fakeSupabase(null, true), STUDIO_CLOCK, base);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/could not verify/i);
   });
@@ -180,7 +181,7 @@ describe("unchanged link preserves the FROZEN snapshot (#4/#7 historical immutab
   const F2 = "sterex-stainless-steel-two-piece-f2-short";
 
   it("unchanged id + unchanged stored probe → preserve the frozen snapshot with NO live query at all", async () => {
-    const r = await resolveProbeInventorySelection(throwingSupabase(), STUDIO, {
+    const r = await resolveProbeInventorySelection(throwingSupabase(), STUDIO_CLOCK, {
       ...base,
       probeKey: F3,
       probeLotConfirmed: false,
@@ -199,7 +200,7 @@ describe("unchanged link preserves the FROZEN snapshot (#4/#7 historical immutab
   it("inventory RECLASSIFICATION (probe_key changed to another probe) does NOT block an unrelated edit when block probe + link are unchanged", async () => {
     // The live inventory row is now classified F2 AND its lot/expiry changed;
     // the resolver must not even look — the stored F3 link is preserved as-is.
-    const r = await resolveProbeInventorySelection(throwingSupabase(), STUDIO, {
+    const r = await resolveProbeInventorySelection(throwingSupabase(), STUDIO_CLOCK, {
       ...base,
       probeKey: F3,
       existingProbeKey: F3,
@@ -225,7 +226,7 @@ describe("unchanged link preserves the FROZEN snapshot (#4/#7 historical immutab
         probe_key: F3,
         expiry_date: TOMORROW,
       }),
-      STUDIO,
+      STUDIO_CLOCK,
       {
         ...base,
         probeKey: F2, // NEW selected probe
@@ -248,7 +249,7 @@ describe("unchanged link preserves the FROZEN snapshot (#4/#7 historical immutab
         probe_key: F3,
         expiry_date: TOMORROW,
       }),
-      STUDIO,
+      STUDIO_CLOCK,
       {
         ...base,
         probeInventoryItemId: NEW,
@@ -268,7 +269,7 @@ describe("unchanged link preserves the FROZEN snapshot (#4/#7 historical immutab
 
   it("a CHANGED link to a CROSS-STUDIO / vanished item is rejected (no row), never blindly preserved", async () => {
     const NEW = "33333333-3333-3333-3333-333333333333";
-    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO_CLOCK, {
       ...base,
       probeInventoryItemId: NEW,
       existingProbeKey: F3,
@@ -281,7 +282,7 @@ describe("unchanged link preserves the FROZEN snapshot (#4/#7 historical immutab
 
   it("a forged id that does NOT match the stored link is rejected (unchanged cannot be forged from the client)", async () => {
     const FORGED = "44444444-4444-4444-4444-444444444444";
-    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO_CLOCK, {
       ...base,
       probeInventoryItemId: FORGED,
       existingProbeKey: F3,
@@ -302,7 +303,7 @@ describe("expired-lot policy (#15)", () => {
     expiry_date: YESTERDAY,
   };
   it("an EXPIRED lot is REJECTED when not explicitly confirmed", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(expiredRow), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(expiredRow), STUDIO_CLOCK, {
       ...base,
       probeLotConfirmed: false,
     });
@@ -310,7 +311,7 @@ describe("expired-lot policy (#15)", () => {
     if (!r.ok) expect(r.error).toMatch(/expired/i);
   });
   it("an EXPIRED lot is ALLOWED (retrospective) only with explicit confirmation", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(expiredRow), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(expiredRow), STUDIO_CLOCK, {
       ...base,
       probeLotConfirmed: true,
     });
@@ -338,7 +339,7 @@ describe("discarded-lot policy (0182)", () => {
   it("a DISCARDED lot is REJECTED when not explicitly confirmed", async () => {
     const r = await resolveProbeInventorySelection(
       fakeSupabase(discardedRow),
-      STUDIO,
+      STUDIO_CLOCK,
       { ...base, probeLotConfirmed: false },
     );
     expect(r.ok).toBe(false);
@@ -354,7 +355,7 @@ describe("discarded-lot policy (0182)", () => {
     // honest discard log.
     const r = await resolveProbeInventorySelection(
       fakeSupabase(discardedRow),
-      STUDIO,
+      STUDIO_CLOCK,
       { ...base, probeLotConfirmed: true },
     );
     expect(r.ok).toBe(true);
@@ -371,7 +372,7 @@ describe("discarded-lot policy (0182)", () => {
     // date_discarded.
     const r = await resolveProbeInventorySelection(
       fakeSupabase({ ...discardedRow, date_discarded: null }),
-      STUDIO,
+      STUDIO_CLOCK,
       { ...base, probeLotConfirmed: false },
     );
     expect(r.ok).toBe(true);
@@ -383,7 +384,7 @@ describe("discarded-lot policy (0182)", () => {
     // entirely, as it is for every pre-0182 row, and nothing changes.
     const { date_discarded, ...legacy } = discardedRow;
     void date_discarded;
-    const r = await resolveProbeInventorySelection(fakeSupabase(legacy), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(legacy), STUDIO_CLOCK, {
       ...base,
       probeLotConfirmed: false,
     });
@@ -395,7 +396,7 @@ describe("discarded-lot policy (0182)", () => {
     // probe has not changed, re-saves without ANY live re-validation — so a
     // later discard can never block an unrelated edit to a historical record.
     // The fake returns NO row at all, proving the resolver never even queried.
-    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+    const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO_CLOCK, {
       ...base,
       probeLotConfirmed: false,
       existingProbeKey: F3,
@@ -422,19 +423,19 @@ describe("used-up lot policy (0518, HON-307)", () => {
   };
 
   it("a USED-UP lot is refused without explicit confirmation", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(usedUpRow), STUDIO, { ...base, probeLotConfirmed: false });
+    const r = await resolveProbeInventorySelection(fakeSupabase(usedUpRow), STUDIO_CLOCK, { ...base, probeLotConfirmed: false });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/used up/i);
   });
 
   it("a USED-UP lot links for a past treatment with explicit confirmation", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase(usedUpRow), STUDIO, { ...base, probeLotConfirmed: true });
+    const r = await resolveProbeInventorySelection(fakeSupabase(usedUpRow), STUDIO_CLOCK, { ...base, probeLotConfirmed: true });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.probeInventoryItemId).toBe(ITEM);
   });
 
   it("POSITIVE CONTROL: the same row with no used-up date links with no confirmation", async () => {
-    const r = await resolveProbeInventorySelection(fakeSupabase({ ...usedUpRow, used_up_on: null }), STUDIO, { ...base, probeLotConfirmed: false });
+    const r = await resolveProbeInventorySelection(fakeSupabase({ ...usedUpRow, used_up_on: null }), STUDIO_CLOCK, { ...base, probeLotConfirmed: false });
     expect(r.ok).toBe(true);
   });
 });
