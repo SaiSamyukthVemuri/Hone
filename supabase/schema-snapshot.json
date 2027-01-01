@@ -3,7 +3,7 @@
   "migrations": {
     "count": 386,
     "last": "0749_undo_outcome_fee_guard.sql",
-    "sha256": "6c8c81bf4458a279203353439e91a6354f5e9f46b9d16833f2fdfd361453d560"
+    "sha256": "2024d07597cc57556df0074b761366f5d85153d55b93aee7b4ba577c0a92c7c3"
   },
   "public": {
     "tables": [

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { MANUAL_FEE_CHARGE_REASONS } from "@/lib/billing/manual-fee-types";
 import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { visitHasSplitMoney } from "@/lib/billing/visit-payments";
 import {
@@ -41,7 +42,7 @@ const REVERT_MESSAGES: Record<string, string> = {
   blocked_payment_state:
     "A payment, or a payment bill, already exists for this appointment, so its outcome cannot be changed here. Use Manage payments.",
   blocked_manual_fee:
-    "A cancellation or no-show fee is prepared, in progress or charged for this visit, so its outcome cannot be changed. Cancel a prepared fee, or refund a charged fee in full, then try again.",
+    "This visit has a cancellation or no-show fee, so its outcome cannot be changed. If this page lets you cancel, close or fully refund the fee, do that first. If it is still being processed, wait. If this message stays, contact support.",
   blocked_postcare_sent:
     "Aftercare has already been emailed to this client for this appointment.",
   blocked_postcare_in_flight:
@@ -104,14 +105,12 @@ export async function loadAppointmentRepairStateAction(
   const readBlocking = () =>
     admin.rpc("appointment_has_blocking_dependents", { p_appointment_id: appointmentId, p_studio_id: studioId });
   let { data: blocking, error: blockingErr } = await readBlocking();
-  if (!blockingErr && blocking === "manual_fee" && me.role === "owner" && status !== "completed") {
+  if (!blockingErr && blocking === "manual_fee" && me.role === "owner") {
     // Constraint: an expired prepared fee has no cancel button, so close it or it blocks the undo for good.
-    const expired = await expireStalePreparedCharges(admin, {
-      studioId,
-      appointmentId,
-      chargeReason: status === "no_show" ? "no_show_fee" : "late_cancellation_fee",
-    });
-    if (expired.ok && expired.expired > 0) ({ data: blocking, error: blockingErr } = await readBlocking());
+    const closed = await Promise.all(
+      MANUAL_FEE_CHARGE_REASONS.map((chargeReason) => expireStalePreparedCharges(admin, { studioId, appointmentId, chargeReason })),
+    );
+    if (closed.some((c) => c.ok && c.expired > 0)) ({ data: blocking, error: blockingErr } = await readBlocking());
   }
   if (blockingErr) return { repairable: false, reason: GENERIC_FAILURE };
   if (typeof blocking === "string" && blocking.length > 0) {

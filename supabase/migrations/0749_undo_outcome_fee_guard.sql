@@ -1,12 +1,13 @@
 -- ORDER: apply this BEFORE the application change ships
--- 0749 (HON-92). A cancellation or a no-show cannot be undone while its fee is prepared, being charged or charged.
+-- 0749 (HON-92). A cancellation or a no-show cannot be undone while its fee is charged or could still be charged.
 --
 -- THE GAP. revert_appointment_outcome asks appointment_has_blocking_dependents whether undoing is safe. That function looks at the retired
 -- manual_fee_charge_attempts table and, in payment_charge_attempts, only at card payments made for a visit bill. Cancellation and no-show fees are
 -- rows in payment_charge_attempts without a bill, so the undo went through and left a confirmed visit with a charged fee for cancelling it.
 --
 -- THE FIX. One more check in that function, returning the existing class 'manual_fee'. Callers: revert_appointment_outcome, and the application's
--- read for the appointment page. 0745 (edit_appointment), if present, already refuses every one of these fees itself under the same class.
+-- read for the appointment page. 0745 (edit_appointment), if present, calls it too and refuses most of these fees itself under the same
+-- class. It refuses a declined fee that is still open at Stripe only through this check.
 --
 -- RACES. The undo holds the studio row, then the appointment row, FOR UPDATE. Preparing a fee takes key-share locks on the same two rows in the same
 -- order through its foreign keys, so one waits for the other. A prepared fee already blocks the undo, so the claim before a charge needs no new lock.
@@ -83,14 +84,16 @@ begin
     return 'payment_state';
   end if;
 
-  -- 0749. A cancellation or no-show fee that is prepared, being charged or charged. A cancelled or failed attempt holds nothing (the 0171 rule), and a
-  -- fee refunded in full is back with the client (the 0187 test, measured in cents). A partial, pending or failed refund still blocks.
+  -- 0749. A cancellation or no-show fee that is charged or could still be charged. A failed attempt holds nothing only when no charge is recorded and its
+  -- Stripe payment is absent or canceled. A fee refunded in full is back with the client; a partial, pending or failed refund still blocks.
   if exists (
     select 1 from public.payment_charge_attempts c
      where c.appointment_id = p_appointment_id
        and c.studio_id = p_studio_id
        and c.charge_reason in ('late_cancellation_fee', 'no_show_fee')
-       and c.status not in ('cancelled', 'failed')
+       and c.status <> 'cancelled'
+       and not (c.status = 'failed' and c.charged_at is null and c.stripe_charge_id is null
+                and (c.stripe_payment_intent_id is null or c.stripe_status is not distinct from 'canceled'))
        and not (c.status = 'succeeded'
                 and c.refund_status is not distinct from 'succeeded'
                 and coalesce(c.refund_amount_cents, 0) >= c.amount_cents)
@@ -139,6 +142,6 @@ revoke execute on function public.appointment_has_blocking_dependents(uuid, uuid
 grant execute on function public.appointment_has_blocking_dependents(uuid, uuid) to service_role;
 
 comment on function public.appointment_has_blocking_dependents(uuid, uuid) is
-  'Returns the first blocking-dependent class preventing safe outcome reversal (rescheduled, linked_session, payment_state, manual_fee, postcare_sent, postcare_in_flight), or NULL. 0400 counts split-payment records (a live bill, a visit-ledger payment, a card attempt made for a bill) under payment_state. 0749 counts a cancellation or no-show fee in payment_charge_attempts under manual_fee unless it was cancelled, failed or refunded in full. Order is fixed so the code is deterministic when several apply. Service-role only.';
+  'Returns the first blocking-dependent class preventing safe outcome reversal (rescheduled, linked_session, payment_state, manual_fee, postcare_sent, postcare_in_flight), or NULL. 0400 counts split-payment records (a live bill, a visit-ledger payment, a card attempt made for a bill) under payment_state. 0749 counts a cancellation or no-show fee in payment_charge_attempts under manual_fee unless it was cancelled, refunded in full, or failed with no charge recorded and its Stripe payment absent or canceled. Order is fixed so the code is deterministic when several apply. Service-role only.';
 
 commit;

@@ -5,7 +5,7 @@ set local lock_timeout = '5s';
 
 do $$
 begin
-  if (select md5(p.prosrc) from pg_proc p where p.oid = 'public.appointment_has_blocking_dependents(uuid,uuid)'::regprocedure) <> '4922b4bcc38dcb258d9e2bd2337b758f' then
+  if (select md5(p.prosrc) from pg_proc p where p.oid = 'public.appointment_has_blocking_dependents(uuid,uuid)'::regprocedure) <> '67aaa3613d0273ff8f656fc6fa572ae6' then
     raise exception '0749 down: the live function is not the 0749 body; refusing' using errcode = 'check_violation';
   end if;
 end;
