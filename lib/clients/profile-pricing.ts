@@ -39,6 +39,7 @@ export const SERVICE_COLUMNS_WITHOUT_PRICE = [
   "active",
   "modality",
   "sort_order",
+  "staff_booking",
   "pre_care_instructions",
   "calendar_color",
   "created_at",

@@ -240,6 +240,7 @@ export type StudioCalendarReservation = {
 };
 
 export type Service = {
+  staff_booking?: "enabled" | "archived" | null;
   id: string;
   studio_id: string;
   name: string;

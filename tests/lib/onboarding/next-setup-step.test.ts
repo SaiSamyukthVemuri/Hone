@@ -289,6 +289,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
     const { readFileSync } = await import("node:fs");
     const q = readFileSync("lib/booking/queries.ts", "utf8");
     // If this ever starts returning [] on error it MUST join the guard above.
-    expect(q).toMatch(/getActiveServices[\s\S]{0,400}if \(error\) throw/);
+    expect(q).toMatch(/getActiveServices[\s\S]{0,500}if \(error\) throw/);
   });
 });

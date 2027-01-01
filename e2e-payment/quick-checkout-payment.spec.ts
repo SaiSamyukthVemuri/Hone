@@ -1,4 +1,5 @@
 import { test, expect, type Request, type Locator } from "@playwright/test";
+import { openCardCheckout, prepareInModal } from "./helpers/checkout-flow";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
   seedEligiblePaymentWithLogin,
@@ -299,6 +300,43 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
   expect(finalizedCheck.finalized_at).toBeNull();
 });
 
+
+test("staff-only checkout charges the saved card once through fake Stripe", async ({ page }) => {
+  const visit = await seedEligiblePaymentWithLogin({
+    label: "staff-only-checkout",
+    bookedService: { name: "Individual treatment", priceCents: 8500, staffOnly: true },
+  });
+  try {
+    const scope = async () => (await adminQuery(
+      `select active, staff_booking from public.services where id = $1 and studio_id = $2`,
+      [visit.scenario.serviceId, visit.studioId],
+    )).rows;
+    const privateService = [{ active: false, staff_booking: "enabled" }];
+    expect(await scope()).toEqual(privateService);
+    const before = await readClinicalIntegritySnapshot(visit.sessionId);
+    await loginAsOwner(page, visit);
+    const modal = await openCardCheckout(page, page.locator(`#appointment-${visit.appointmentId}`).getByTestId("checkout-button"));
+    await expect(modal.getByTestId("final-charge-input")).toHaveValue("85.00");
+    await prepareInModal(modal);
+    expect(countInvocationsForAccount(visit.connectedAccountId)).toBe(0);
+    const [ready] = await getSessionPaymentAttemptRows(visit.sessionId);
+    expect(ready.status).toBe("ready");
+    configureFakeStripeOutcome(idempotencySelectorForAttempt(ready.id), "success");
+    await modal.getByRole("button", { name: /^run charge$/i }).click();
+    await modal.getByTestId("ready-confirm-charge").click();
+    await expect(modal.getByTestId("payment-summary-paid")).toContainText(/Paid · \$85\.00/);
+    const attempts = await getSessionPaymentAttemptRows(visit.sessionId);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0].status).toBe("succeeded");
+    expect(countEffectsForAccount(visit.connectedAccountId)).toBe(1);
+    expect(callsForAccount(visit.connectedAccountId).filter(c => c.method === "pi_create"))
+      .toMatchObject([{ amountCents: 8500, currency: "cad", replay: false }]);
+    expect(await readClinicalIntegritySnapshot(visit.sessionId)).toEqual(before);
+    expect(await scope()).toEqual(privateService);
+  } finally {
+    await cleanupPaymentScenario(visit.studioId);
+  }
+});
 
 // CLN-006: native summary controls must remain reachable inside the shared
 // modal trap. Existing synthetic fixture/real context loader only; no charge,

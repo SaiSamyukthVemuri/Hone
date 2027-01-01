@@ -1,3 +1,4 @@
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import { createClient } from "@/lib/supabase/server";
 import { serviceSelect, type ProfileReadOptions } from "@/lib/clients/profile-pricing";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -17,7 +18,7 @@ import type {
 import { dbErrorCode, dbFailureCode } from "@/lib/logging/error-class";
 
 const activeServiceFields = {
-  calendar: ["id", "name", "modality", "sort_order", "default_duration_minutes", "price_cents"],
+  calendar: ["id", "name", "modality", "sort_order", "default_duration_minutes", "price_cents", "staff_booking"],
   readiness: ["active", "name", "modality", "default_duration_minutes"],
 } as const satisfies Record<string, readonly (keyof Service)[]>;
 
@@ -39,11 +40,11 @@ export function getActiveServices<K extends ServiceProjection>(
 export function getActiveServices(studioId: string, options?: ProfileReadOptions): Promise<Service[]>;
 export async function getActiveServices(studioId: string, read: ServiceRead = {}) {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const menu = supabase
     .from("services")
     .select<string, Service | ProjectedService<ServiceProjection>>(activeServiceSelect(read))
-    .eq("studio_id", studioId)
-    .eq("active", true)
+    .eq("studio_id", studioId);
+  const { data, error } = await (read === "calendar" ? menu.or(STAFF_BOOKABLE) : menu.eq("active", true))
     .order("sort_order", { ascending: true })
     .order("name");
   if (error) throw new Error(`Failed to load services: ${dbErrorCode(error)}`);

@@ -7,7 +7,6 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isServiceColorKey } from "@/lib/calendar/service-colors";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 import { isServiceMove, type ServiceMove } from "@/lib/booking/service-order";
-import { dbErrorCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 
@@ -81,12 +80,20 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
   const owner = await assertOwner();
   if (!owner.ok) return owner;
   const { studioId } = owner;
-  const name = nullable(formData.get("name"));
+  // Constraint: New create forms omit "name" so a rolled-back handler cannot publish them.
+  const name = nullable(formData.get("new_service_name"));
   if (!name) return actionFailed(NAME_REQUIRED);
   const duration = parseDuration(formData.get("default_duration_minutes"));
   if (duration == null) return actionFailed(DURATION_INVALID);
 
   const modality = parseModality(formData.get("modality"));
+  const calendar_color = parseCalendarColor(formData.get("calendar_color"));
+  if (calendar_color === null) return actionFailed(COLOR_INVALID);
+  const visibility = formData.getAll("visibility");
+  if (visibility.length !== 1 || (visibility[0] !== "public" && visibility[0] !== "staff_only")) {
+    return actionFailed("Choose Public or Staff only before adding this service.");
+  }
+
   const next = await nextStudioSortOrder(studioId);
   if (!next.ok) return actionFailed(next.error);
   const sort_order = next.value;
@@ -100,17 +107,17 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
     price_cents: parsePriceCents(formData.get("price_dollars")),
     modality,
     sort_order,
-    active: true,
+    active: visibility[0] === "public",
+    staff_booking: visibility[0] === "staff_only" ? "enabled" : null,
     pre_care_instructions: nullable(formData.get("pre_care_instructions")),
   };
-  const calendar_color = parseCalendarColor(formData.get("calendar_color"));
-  if (calendar_color === null) return actionFailed(COLOR_INVALID);
   let { error } = await supabase.from("services").insert({ ...base, calendar_color });
   if (error && isMissingColumnError(error, "calendar_color")) {
     ({ error } = await supabase.from("services").insert(base));
   }
   if (error) return actionFailed(userFacingDbFailure("add the service", error, "add_service_failed"));
   revalidatePath("/settings/services");
+  revalidatePath("/calendar");
   return ACTION_OK;
 }
 
@@ -213,23 +220,38 @@ export async function toggleServiceActiveAction(
   if (!owner.ok) return owner;
   const { studioId } = owner;
   const id = trimmed(formData.get("id"));
-  const active = trimmed(formData.get("active")) === "true";
-  if (!id) return actionFailed("Reload the page and try again.");
-
+  const changes = formData.getAll("active");
+  if (!id || changes.length !== 1) return actionFailed("Reload the page and try again.");
+  const change = changes[0];
   const supabase = await createClient();
-  if (active) {
+  if (change === "archive" || change === "restore") {
+    const archive = change === "archive";
+    const { data, error } = await supabase
+      .from("services")
+      .update({ staff_booking: archive ? "archived" : "enabled", updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("studio_id", studioId)
+      .eq("active", false)
+      .eq("staff_booking", archive ? "enabled" : "archived")
+      .select("id")
+      .maybeSingle();
+    if (error) return actionFailed(userFacingDbFailure("change staff booking", error, "staff_booking_failed"));
+    if (!data) return actionFailed("This service has changed. Reload the page and try again.");
+  } else if (change === "true") {
     const { error } = await supabase.rpc("show_studio_service", {
       p_studio_id: studioId,
       p_service_id: id,
     });
     if (error) return actionFailed(userFacingDbFailure("show the service", error, "show_service_failed"));
-  } else {
+  } else if (change === "false") {
     const { error } = await supabase
       .from("services")
-      .update({ active, updated_at: new Date().toISOString() })
+      .update({ active: false, updated_at: new Date().toISOString() })
       .eq("id", id)
       .eq("studio_id", studioId);
     if (error) return actionFailed(userFacingDbFailure("hide the service", error, "hide_service_failed"));
+  } else {
+    return actionFailed("Reload the page and try again.");
   }
   revalidatePath("/settings/services");
   revalidatePath("/calendar");

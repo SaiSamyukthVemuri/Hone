@@ -1,3 +1,4 @@
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import { studioPublishableKeyOk } from "@/lib/stripe/studio-publishable-key";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -146,7 +147,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
     .from("services")
     .select("id", { count: "exact", head: true })
     .eq("studio_id", studio.id)
-    .eq("active", true)
+    .or(STAFF_BOOKABLE)
     .gt("price_cents", 0);
   const paidServiceCount = paidServiceCountRaw ?? 0;
 

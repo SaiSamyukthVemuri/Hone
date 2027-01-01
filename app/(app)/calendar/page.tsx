@@ -100,13 +100,16 @@ type Search = Promise<CalendarEntryParams & {
 }>;
 
 function findTimeServices(services: ServiceMenuItem[]) {
-  return services.map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes }));
+  return services.map(({ id, name, default_duration_minutes, staff_booking }) => ({
+    id, name: staff_booking === "enabled" ? `${name} · Staff only` : name, default_duration_minutes,
+  }));
 }
 
 function quickBookService(service: ServiceMenuItem): ServiceMenuItem {
   return {
     id: service.id,
     name: service.name,
+    ...(service.staff_booking === "enabled" ? { staff_booking: service.staff_booking } : {}),
     modality: service.modality,
     sort_order: service.sort_order,
     default_duration_minutes: service.default_duration_minutes,

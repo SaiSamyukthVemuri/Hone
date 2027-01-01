@@ -106,9 +106,12 @@ const CASES: Array<{ name: string; run: () => Promise<unknown> }> = [
   { name: "startStripeConnectOnboardingAction", run: () => startStripeConnectOnboardingAction() },
   { name: "refreshStripeStatusAction", run: () => refreshStripeStatusAction() },
   { name: "openStripeDashboardAction", run: () => openStripeDashboardAction() },
-  { name: "createServiceAction", run: () => createServiceAction(form({ name: "Synthetic", default_duration_minutes: "30", price_dollars: "10" })) },
+  { name: "createServiceAction", run: () => createServiceAction(form({ new_service_name: "Synthetic", visibility: "public", default_duration_minutes: "30", price_dollars: "10" })) },
   { name: "updateServiceAction", run: () => updateServiceAction(form({ id: ID_B, name: "Synthetic", default_duration_minutes: "30", price_dollars: "10" })) },
   { name: "moveServiceAction", run: () => moveServiceAction({ id: ID_B, move: "up" as never, expectedPosition: 1 }) },
+  { name: "createServiceAction (staff only)", run: () => createServiceAction(form({ new_service_name: "Synthetic", visibility: "staff_only", default_duration_minutes: "30" })) },
+  { name: "archive a staff-only service", run: () => toggleServiceActiveAction(form({ id: ID_B, active: "archive" })) },
+  { name: "restore a staff-only service", run: () => toggleServiceActiveAction(form({ id: ID_B, active: "restore" })) },
   { name: "toggleServiceActiveAction", run: () => toggleServiceActiveAction(form({ id: ID_B, active: "false" })) },
 ];
 describe("a non-owner is refused at the gate, with zero database or Stripe access", () => {
@@ -123,7 +126,7 @@ describe("a non-owner is refused at the gate, with zero database or Stripe acces
   it("a forged owner claim in the form changes nothing: the role is never read from the request", async () => {
     state.role = "practitioner";
     const outcome = await settled(() =>
-      createServiceAction(form({ name: "Synthetic", default_duration_minutes: "30", price_dollars: "10", role: "owner", is_owner: "true" })),
+      createServiceAction(form({ new_service_name: "Synthetic", visibility: "public", default_duration_minutes: "30", price_dollars: "10", role: "owner", is_owner: "true" })),
     );
     expect(refusedAtGate(outcome)).toBe(true);
     expect(state.touched).toEqual([]);

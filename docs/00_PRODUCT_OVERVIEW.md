@@ -1,5 +1,9 @@
 # 00 Product overview
 
+## Staff-only services
+
+An owner can choose **Staff only** when adding a service. Staff can book it for a client. It never joins the public or portal booking menu. The client who receives the service may see the appointment details. [Booking and archiving](04_BOOKING_AND_PORTAL_FLOWS.md#staff-only-services)
+
 ## What problem Hone solves
 
 Independent electrologists and small permanent-hair-removal studios run their practice on some mix of: a paper agenda, a generic booking calendar (Acuity / Square Appointments), a separate consent form (paper or PDF), a separate intake form, a separate notes file, and a separate text-message thread. None of these tools know about each other. When the practitioner sits down for a session, they have to rebuild context every time: what areas were treated last visit, what settings worked, what the client tolerated, what to avoid this round, what postcare was given last time.

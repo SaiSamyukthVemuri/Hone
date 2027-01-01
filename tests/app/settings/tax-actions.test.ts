@@ -206,7 +206,7 @@ describe("withdrawStudioTaxAction", () => {
     });
     expect(h.reads).toEqual([
       { table: "studio_tax_services", columns: "service_id", filters: [["eq", "studio_id", "s1"], ["eq", "studio_tax_id", "t1"]] },
-      { table: "services", columns: "name, active", filters: [["eq", "studio_id", "s1"], ["in", "id", ["svc-2"]]] },
+      { table: "services", columns: "name, active, staff_booking", filters: [["eq", "studio_id", "s1"], ["in", "id", ["svc-2"]]] },
     ]);
   });
 

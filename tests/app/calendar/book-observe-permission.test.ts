@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/supabase/server", () => {
   const q: Record<string, unknown> = {};
   q.select = () => q;
-  q.eq = () => q;
+  q.or = q.eq = () => q;
   q.maybeSingle = async () => ({ data: null, error: null });
   return { createClient: async () => ({ from: () => q, rpc }) };
 });

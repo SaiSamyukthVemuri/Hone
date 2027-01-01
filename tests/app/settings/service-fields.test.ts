@@ -85,12 +85,14 @@ it("creates with the original defaults and no existing ID or aftercare override"
   vi.mocked(getAllServices).mockResolvedValue([]);
   vi.mocked(servicesHaveCalendarColor).mockResolvedValue(true);
   const form = await renderEditor();
-  const name = form.querySelector<HTMLInputElement>('[name="name"]')!;
+  const name = form.querySelector<HTMLInputElement>('[name="new_service_name"]')!;
   expect(name.value).toBe("");
   name.value = "New visit";
+  expect(form.checkValidity()).toBe(false);
+  await act(async () => form.querySelector<HTMLInputElement>('input[value="public"]')!.click());
   await act(async () => form.requestSubmit());
   expect(Object.fromEntries(vi.mocked(createServiceAction).mock.calls[0][0])).toEqual({
-    calendar_color: "sky", name: "New visit", default_duration_minutes: "60", price_dollars: "",
+    calendar_color: "sky", new_service_name: "New visit", visibility: "public", default_duration_minutes: "60", price_dollars: "",
     modality: "", description: "", pre_care_instructions: "",
   });
 });

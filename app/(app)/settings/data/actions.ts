@@ -241,7 +241,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("services")
         .select(
-          "id, name, description, default_duration_minutes, price_cents, active, modality, sort_order, pre_care_instructions, calendar_color, created_at, updated_at",
+          "id, name, description, default_duration_minutes, price_cents, active, modality, sort_order, pre_care_instructions, calendar_color, created_at, updated_at, staff_booking",
         )
         .eq("studio_id", studio.id)
         .order("id", { ascending: true })

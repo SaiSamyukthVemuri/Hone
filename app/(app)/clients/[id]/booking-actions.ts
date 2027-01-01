@@ -1,5 +1,6 @@
 "use server";
 
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import {
@@ -35,6 +36,7 @@ export async function fetchSlotsForClientBookingAction(params: {
     .select("default_duration_minutes")
     .eq("id", params.serviceId)
     .eq("studio_id", studio.id)
+    .or(STAFF_BOOKABLE)
     .maybeSingle();
   if (serviceErr) {
     logBookingSlotError("service_lookup", dbErrorCode(serviceErr));

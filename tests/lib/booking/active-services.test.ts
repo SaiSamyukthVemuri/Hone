@@ -13,28 +13,30 @@ vi.mock("@/lib/supabase/server", () => ({
 
 beforeEach(() => { request.mockReset(); });
 
-function expectMenuRead(columns: string) {
+function expectMenuRead(columns: string, availability: Record<string, string> = { active: "eq.true" }) {
   expect(request).toHaveBeenCalledOnce();
   const url = new URL(String(request.mock.calls[0][0]));
   expect(url.pathname).toBe("/rest/v1/services");
   expect(Object.fromEntries(url.searchParams)).toEqual({
     select: columns,
     studio_id: "eq.studio",
-    active: "eq.true",
+    ...availability,
     order: "sort_order.asc,name.asc",
   });
 }
 
 describe("active services", () => {
-  it("reads just the Calendar menu and preserves tied order, null and free prices", async () => {
+  it("reads just the Calendar menu with staff-only services and preserves tied order, null and free prices", async () => {
     const rows = [
-      { id: "2", name: "Consultation", modality: null, sort_order: 1, default_duration_minutes: 30, price_cents: null },
-      { id: "1", name: "Follow-up", modality: "laser", sort_order: 1, default_duration_minutes: 15, price_cents: 0 },
+      { id: "2", name: "Consultation", modality: null, sort_order: 1, default_duration_minutes: 30, price_cents: null, staff_booking: null },
+      { id: "1", name: "Follow-up", modality: "laser", sort_order: 1, default_duration_minutes: 15, price_cents: 0, staff_booking: "enabled" },
     ];
     request.mockResolvedValueOnce(Response.json(rows));
     const services = await getActiveServices("studio", "calendar");
     expectTypeOf(services).toEqualTypeOf<ServiceMenuItem[]>();
-    expectMenuRead("id,name,modality,sort_order,default_duration_minutes,price_cents");
+    expectMenuRead("id,name,modality,sort_order,default_duration_minutes,price_cents,staff_booking", {
+      or: "(active.eq.true,staff_booking.eq.enabled)",
+    });
     expect(services).toStrictEqual(rows);
   });
 
