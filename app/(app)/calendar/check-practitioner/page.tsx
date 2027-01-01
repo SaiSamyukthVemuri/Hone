@@ -146,7 +146,7 @@ export default async function CheckPractitionerPage({ searchParams }: Props) {
           {leaving ? `Upcoming appointments for ${leavingName}` : "Review practitioner assignments"}
         </h1>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          {leaving ? "Reassign or cancel each one before removing this person from the team. Nothing is changed until you change it here." : <>
+          {leaving ? "These stay booked with this person, also after they are removed from the team, until you reassign or cancel them. Nothing is changed until you change it here." : <>
           Once the assigned-only completion rule is switched on, practitioners will be able to mark only their own
           appointments complete. These open appointments may have the wrong practitioner recorded. Nothing is changed until you change it here. A suggestion comes from who wrote the
           chart and is never applied for you.</>}

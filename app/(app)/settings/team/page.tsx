@@ -278,18 +278,20 @@ function CurrentPractitioners({
                   >
                     Review upcoming appointments
                   </Link>
-                  <p className="text-xs text-neutral-500">Reassign or cancel each one before removing {p.display_name}.</p>
+                  <p className="text-xs text-neutral-500">If you remove {p.display_name} first, these stay booked with them until you reassign or cancel them.</p>
                 </div>
               )}
-              {removable && upcomingCount === 0 && (
+              {removable && upcomingCount !== null && (
                 <ConfirmActionForm
                   action={removePractitionerAction}
-                  fields={{ id: p.id }}
+                  fields={{ id: p.id, confirmed_upcoming: String(upcomingCount) }}
                   triggerLabel="Remove"
                   triggerAriaLabel={`Remove ${p.display_name}`}
                   title={`Remove ${p.display_name} from the team?`}
-                  description={`${p.display_name} will be deactivated and lose access to this studio. Their existing appointments and records are kept.`}
-                  confirmLabel="Remove"
+                  description={upcomingCount > 0
+                    ? `${p.display_name} still has ${upcomingAppointmentsLabel(upcomingCount)}. They stay booked with ${p.display_name} until you reassign or cancel them, and clients are not told. ${p.display_name} will lose access to this studio. Their records are kept.`
+                    : `${p.display_name} will be deactivated and lose access to this studio. Their existing appointments and records are kept.`}
+                  confirmLabel={upcomingCount > 0 ? "Remove anyway" : "Remove"}
                   busyLabel="Removing…"
                   afterSuccess={{ focusId: "practitioners", announceId: "team-live", message: `${p.display_name} was removed from the team.` }}
                 />

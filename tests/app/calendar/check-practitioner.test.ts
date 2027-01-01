@@ -40,6 +40,15 @@ describe("classifyForCheck", () => {
       team, NOW);
     expect(out).toEqual([]);
   });
+  it("a removed practitioner's future visit is listed so it can be reassigned; their past visit is not", () => {
+    const removed = team.map((p) => (p.id === ANN ? { ...p, active: false } : p));
+    const out = classifyForCheck(
+      [appt({ id: "a1", practitionerId: ANN, startsAt: "2031-02-01T10:00:00Z" }), appt({ id: "a2", practitionerId: ANN, startsAt: "2030-12-01T10:00:00Z" })],
+      removed, NOW,
+    );
+    expect(out.map((i) => [i.id, i.phase, i.reasons])).toEqual([["a1", "upcoming", ["left_team"]]]);
+  });
+
   it("an inactive performer is never suggested", () => {
     const out = classifyForCheck(
       [appt({ id: "c4", practitionerId: OWNER, createdByPractitionerId: OWNER, performedBy: [BEA] })], team, NOW);

@@ -288,9 +288,11 @@ export async function removePractitionerAction(formData: FormData): Promise<void
   if (upcoming === null) {
     return actionFailed("We couldn't check for upcoming appointments, so nobody was removed. Please try again.");
   }
-  if (upcoming > 0) {
+  // Constraint: remove only with the number the owner confirmed; a missing number counts as zero.
+  const confirmed = Number(formData.get("confirmed_upcoming") ?? 0);
+  if (!(upcoming <= confirmed)) {
     return actionFailed(
-      `This person still has ${upcomingAppointmentsLabel(upcoming)}, so they were not removed. Reload this page to see the list, then reassign or cancel each one first.`,
+      `This person now has ${upcomingAppointmentsLabel(upcoming)}, so they were not removed. Reload this page, review them, then remove again.`,
     );
   }
 

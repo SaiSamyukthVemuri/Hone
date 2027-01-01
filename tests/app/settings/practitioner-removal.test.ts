@@ -63,9 +63,10 @@ const unrelated = [
   visit({ practitioner_id: OWNER }),
   visit({ studio_id: "another-studio" }),
 ];
-const remove = () => {
+const remove = (confirmed?: string) => {
   const fd = new FormData();
   fd.set("id", ANN);
+  if (confirmed !== undefined) fd.set("confirmed_upcoming", confirmed);
   return removePractitionerAction(fd);
 };
 const page = async () => renderToStaticMarkup(await TeamPage());
@@ -85,15 +86,21 @@ describe("removePractitionerAction", () => {
     });
   });
 
-  it("refuses while upcoming visits remain, says how many, and removes nobody", async () => {
+  it.each(["2", "3"])("removes someone with upcoming visits once the owner confirmed at least that many (%s)", async (confirmed) => {
     state.visits = [...unrelated, visit(), visit()];
-    expect(await remove()).toEqual({ ok: false, error: expect.stringContaining("still has 2 upcoming appointments") });
+    await remove(confirmed);
+    expect(state.rpc).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, "0", "1", "many"])("removes nobody when more visits exist than the owner confirmed (%s)", async (confirmed) => {
+    state.visits = [...unrelated, visit(), visit()];
+    expect(await remove(confirmed)).toEqual({ ok: false, error: expect.stringContaining("now has 2 upcoming appointments") });
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it.each(["error", "no-count"] as const)("refuses when the visits cannot be counted (%s)", async (read) => {
     state.read = read;
-    expect(await remove()).toEqual({ ok: false, error: expect.stringContaining("couldn't check for upcoming appointments") });
+    expect(await remove("5")).toEqual({ ok: false, error: expect.stringContaining("couldn't check for upcoming appointments") });
     expect(state.rpc).not.toHaveBeenCalled();
   });
 });
@@ -105,12 +112,13 @@ describe("Team page", () => {
     expect(html).not.toContain("team-upcoming-count");
   });
 
-  it("shows the count and a link to the list instead of Remove", async () => {
+  it("shows the count, a link to the list and what stays booked, and still offers Remove", async () => {
     state.visits = [...unrelated, visit()];
     const html = await page();
     expect(html).toContain("1 upcoming appointment<");
     expect(html).toContain(`href="/calendar/check-practitioner?practitioner=${ANN}"`);
-    expect(html).not.toContain(REMOVE);
+    expect(html).toContain("these stay booked with them until you reassign or cancel them");
+    expect(html).toContain(REMOVE);
   });
 
   it("says the count is unknown instead of offering Remove", async () => {
