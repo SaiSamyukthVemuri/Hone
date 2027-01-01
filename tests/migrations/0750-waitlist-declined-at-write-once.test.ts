@@ -70,9 +70,14 @@ describe("0750 waitlist decline time is write-once", () => {
   });
 
   it("the functions that write declined_at are the three decline commands the DB test runs", () => {
+    const setsDeclineTime = (body: string) =>
+      body.split(";").some((statement) => {
+        const [, change] = statement.split(/\bupdate\s+public\.new_client_waitlist_invitations\b/i);
+        const assignments = change?.split(/\bset\b/i)[1]?.split(/\bwhere\b/i)[0].split(",") ?? [];
+        return assignments.some((a) => /^declined_at\s*=(?!\s*null\b)/i.test(a.trim()));
+      });
     const writers = [...LATEST.functions.values()]
-      .filter((d) => /update\s+public\.new_client_waitlist_invitations\b[^;]*?\bset\b[^;]*?\bdeclined_at\s*=\s*(?!null\b)[^;]*?\bwhere\b/i.test(d.body))
-      .filter((d) => /\bset\s+(?:\w+\s*=\s*[^,;]+,\s*)*declined_at\s*=/i.test(d.body))
+      .filter((d) => setsDeclineTime(d.body))
       .map((d) => d.name)
       .sort();
     expect(writers).toEqual([
