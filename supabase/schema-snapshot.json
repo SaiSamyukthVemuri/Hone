@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 405,
-    "last": "0750_waitlist_declined_at_write_once.sql",
-    "sha256": "fb843fd707d7599a4ab88df857ed5a46e8654c0046e280a0e443c691ad84e8d9"
+    "count": 406,
+    "last": "0753_practitioner_own_hours.sql",
+    "sha256": "e4f81845c7d4444fd762e3660fe748ac962d7d703d3a747ea898a9a0011e8480"
   },
   "public": {
     "tables": [
@@ -638,6 +638,7 @@
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
       "lock_studio_and_assert_owner",
+      "lock_studio_and_assert_schedule_editor",
       "log_refused_platform_rollout_attempt",
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
