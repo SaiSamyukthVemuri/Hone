@@ -134,7 +134,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
-import { editAppointmentAction, loadEditAppointmentAction } from "@/app/(app)/calendar/edit-appointment-actions";
+import { editAppointmentAction, loadEditAppointmentAction, loadEditSlotsAction } from "@/app/(app)/calendar/edit-appointment-actions";
 
 const input = {
   appointmentId: APPT,
@@ -506,6 +506,14 @@ describe("editAppointmentAction dates and clock changes", () => {
   it("refuses a date that does not exist", async () => {
     expect(await editAppointmentAction(notOnCalendar)).toMatchObject({ ok: false, code: "invalid" });
     expect(editCalls()).toHaveLength(0);
+  });
+  it("lists open times for a real date and reads nothing for one that does not exist", async () => {
+    const ask = { appointmentId: APPT, durationMinutes: 15, practitionerId: ME };
+    const r = await loadEditSlotsAction({ ...ask, localDate: "2099-01-02" });
+    expect(r.ok && r.slots.length).toBeGreaterThan(0);
+    tableReads.length = 0;
+    expect(await loadEditSlotsAction({ ...ask, localDate: "2099-02-30" })).toMatchObject({ ok: false });
+    expect(tableReads).toEqual([]);
   });
   it("refuses a start the clocks skip", async () => {
     const r = await editAppointmentAction(on("2027-03-14", "02:30"));
