@@ -69,6 +69,9 @@ export async function endStudioTaxAction(formData: FormData): Promise<TaxActionR
 
   try {
     const supabase = await createClient();
+    const use = await servicesUsingTax(supabase, studio.id, taxId);
+    if (use.inUse === null) return { ok: false, error: TRY_AGAIN };
+    if (use.inUse) return { ok: false, error: use.message };
     const { data, error } = await supabase.rpc("end_studio_tax", {
       p_studio_id: studio.id,
       p_studio_tax_id: taxId,
@@ -86,20 +89,23 @@ export async function endStudioTaxAction(formData: FormData): Promise<TaxActionR
 
 const IN_USE = "A service still uses this tax. Change that service first.";
 
-async function servicesUsingTax(supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, taxId: string): Promise<string | null> {
+async function servicesUsingTax(supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, taxId: string): Promise<{ inUse: boolean | null; message: string }> {
+  let inUse: boolean | null = null;
   try {
     const uses = await supabase.from("studio_tax_services").select("service_id").eq("studio_id", studioId).eq("studio_tax_id", taxId);
-    const ids = (uses.data ?? []).map((row: { service_id: string }) => row.service_id);
-    if (uses.error || ids.length === 0) return null;
+    if (uses.error || !uses.data) return { inUse, message: IN_USE };
+    const ids = uses.data.map((row: { service_id: string }) => row.service_id);
+    inUse = ids.length > 0;
+    if (!inUse) return { inUse, message: IN_USE };
     const services = await supabase.from("services").select("name, active").eq("studio_id", studioId).in("id", ids);
     const rows = (services.data ?? []) as Array<{ name: string; active: boolean }>;
-    if (services.error || rows.length === 0) return null;
+    if (services.error || rows.length === 0) return { inUse, message: IN_USE };
     const names = rows.map((s) => (s.active ? s.name : `${s.name} (hidden from booking)`)).join(", ");
     const change = rows.length === 1 ? "Change that service's tax first." : "Change those services' tax first.";
     const inactive = rows.some((s) => !s.active) ? " To change a hidden service, choose Show in booking in Settings → Services first." : "";
-    return `Still used by ${names}. ${change}${inactive}`;
+    return { inUse, message: `Still used by ${names}. ${change}${inactive}` };
   } catch {
-    return null;
+    return { inUse, message: IN_USE };
   }
 }
 
@@ -115,7 +121,7 @@ export async function withdrawStudioTaxAction(formData: FormData): Promise<TaxAc
     const { data, error } = await supabase.rpc("withdraw_studio_tax", { p_studio_id: studio.id, p_studio_tax_id: taxId });
     const result = error ? null : firstRow(data)?.result;
     if (result === "started") return { ok: false, error: "This tax has already started. End it instead." };
-    if (result === "in_use") return { ok: false, error: (await servicesUsingTax(supabase, studio.id, taxId)) ?? IN_USE };
+    if (result === "in_use") return { ok: false, error: (await servicesUsingTax(supabase, studio.id, taxId)).message };
     if (result !== "withdrawn") return { ok: false, error: TRY_AGAIN };
   } catch {
     return { ok: false, error: TRY_AGAIN };

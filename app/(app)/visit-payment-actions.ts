@@ -4,6 +4,7 @@ import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
@@ -60,6 +61,12 @@ export async function startSplitBillAction(formData: FormData): Promise<SplitAct
   if (finalRaw !== "") {
     finalCents = finalRaw === "0" || finalRaw === "0.00" ? 0 : parseDollarsToCents(finalRaw);
     if (finalCents === null) return refuse("invalid_input");
+  }
+  const tax = await getAppointmentSaleTax(who.studioId, appointmentId);
+  if (tax.kind === "refused") {
+    const load = await loadVisitLedger(who.studioId, appointmentId);
+    // Constraint: an open bill already holds its tax, so only opening a new one is refused.
+    if (!load.ok || !load.ledger.bill) return { ok: false, code: "tax_unavailable", note: { tone: "blocked", message: tax.message }, state: null };
   }
   const row = await callCommand("ensure_visit_bill", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_final_cents: finalCents,
