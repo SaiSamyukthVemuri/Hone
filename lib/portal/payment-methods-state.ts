@@ -1,4 +1,4 @@
-export type SavedCard = { brand: string; last4: string; expMonth: number; expYear: number };
+export type SavedCard = { id: string; brand: string; last4: string; expMonth: number; expYear: number };
 
 export type CardChangeBlock =
   | "forms_unavailable"

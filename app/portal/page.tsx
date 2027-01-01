@@ -912,6 +912,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
             <PortalCardOnFileCard
               key={pageOwner}
               pageOwner={pageOwner}
+              cardId={paymentState.card.id}
               publishableKey={publishableKeyResolution.key}
               livemode={stripeLivemode}
               studioName={studio.name}
