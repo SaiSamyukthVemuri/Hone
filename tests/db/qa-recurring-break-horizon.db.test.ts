@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, adminTx, closePool } from "./helpers/harness";
+import { Pool } from "pg";
+import { adminQuery, adminTx, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioA, type SynthStudio } from "./helpers/synth-fleet";
 
 
@@ -447,6 +448,40 @@ describe("QA-P5-01: per-owner break copies on a day the extension reaches a book
     expect(await copyFor(ruleId, day, S.studioId)).toBe("12:30-13:00");
     await extend(ruleId, await plusDays(day, 2));
     expect(await copyFor(ruleId, day, S.studioId)).toBe("12:00-13:00");
+  });
+
+  it("keeps the remaining break protected when a booking in the open side blocks the regrow", async () => {
+    const day = await farTuesday();
+    const inside = await bookAt(day, "12:15", 20);
+    const ruleId = await lunch();
+    await extend(ruleId, await plusDays(day, 1));
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:35-13:00");
+    const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 2 });
+    const booking = await pool.connect();
+    const cancelling = await pool.connect();
+    try {
+      await booking.query("begin");
+      await booking.query(
+        `insert into public.appointments (studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, status, booked_outside_availability)
+         values ($1,$2,$3,($4::date + time '12:00') at time zone $5,($4::date + time '12:15') at time zone $5,15,'confirmed',true)`,
+        [S.studioId, S.clientId, S.practitionerId, day, TZ],
+      );
+      const pid = (await cancelling.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const cancelled = cancelling.query(`update public.appointments set status = 'cancelled' where id = $1`, [inside]);
+      await expect
+        .poll(async () => (await adminQuery("select cardinality(pg_blocking_pids($1)) as n", [pid])).rows[0].n, { timeout: 10_000 })
+        .toBeGreaterThan(0);
+      await booking.query("commit");
+      await cancelled;
+    } finally {
+      await booking.query("rollback").catch(() => undefined);
+      booking.release();
+      cancelling.release();
+      await pool.end();
+    }
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:35-13:00");
+    await extend(ruleId, await plusDays(day, 1));
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:15-13:00");
   });
 
   it("refuses a closure today once today's break has begun (begun breaks are history)", async () => {
