@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 385,
-    "last": "0710_notification_text_is_fixed.sql",
-    "sha256": "5053782c147d5983bca4ddd3139ba0e00451c812e9e6bda247b2f57a1c506a97"
+    "count": 386,
+    "last": "0747_clinical_correction_history.sql",
+    "sha256": "795526d46d258165cb58b10ef3aea79e5e030667b59a8b109c25ffc5f41de464"
   },
   "public": {
     "tables": [
@@ -283,6 +283,7 @@
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
       "bind_hone_checkout",
+      "block_area_set",
       "block_holds_legacy_readings",
       "booking_card_eligible",
       "booking_card_enforce_scope",
@@ -757,6 +758,7 @@
       "reconcile_setup_intent_succeeded",
       "record_adjusted_appointment_settlement",
       "record_appointment_settlement",
+      "record_block_area_set_change",
       "record_block_machine_identity",
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",
