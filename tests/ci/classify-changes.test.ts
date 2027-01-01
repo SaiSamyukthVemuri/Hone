@@ -1,3 +1,4 @@
+import { appointmentSurfaces } from "./appointment-surfaces";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -982,5 +983,15 @@ describe("classifier - the public booking surface selects every spec that books 
 
   it("the patterns are the action and the booking helpers, and nothing broader", () => {
     expect((PUBLIC_BOOKING_PATTERNS as RegExp[]).map(String)).toEqual([String(/^app\/book\//), String(/^lib\/booking\//)]);
+  });
+});
+
+describe("appointment UI lane selection before any full-matrix policy", () => {
+  it.each(appointmentSurfaces)("exercises appointment completion and checkout for %s", (file) => {
+    expect(classify([file])).toMatchObject({
+      mobile: true,
+      payment: true,
+      full_matrix_required: false,
+    });
   });
 });

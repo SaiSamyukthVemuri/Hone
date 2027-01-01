@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 const ROOT = process.cwd();
@@ -29,4 +29,13 @@ describe("UI-01H-A: intent and semantics preserved", () => {
     const labels = Object.values(ROWS).map((r) => r.label);
     expect(new Set(labels).size).toBe(labels.length);
   });
+});
+
+it("keeps the directory's loading boundary out of client profiles and charts", () => {
+  const directory = join(ROOT, "app/(app)/clients");
+  const children = readdirSync(directory);
+  expect(children).toContain("[id]");
+  expect(children.filter((name) => /^loading\.[jt]sx?$/.test(name)),
+    "Next wraps all descendant routes in a segment's loading boundary. Keep directory loading feedback inside its page or a directory-only route group.",
+  ).toEqual([]);
 });

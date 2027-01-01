@@ -39,6 +39,18 @@ async function pickAndConfirm() {
   await act(async () => { confirm.click(); });
 }
 
+it("puts the disabled button's explanation before the appointment reminder", () => {
+  const button = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  expect(button.disabled).toBe(true);
+  const hint = document.getElementById(button.getAttribute("aria-describedby")!);
+  expect(hint?.textContent).toBe("Pick a time first.");
+  const afterActions = document.createRange();
+  afterActions.setStartAfter(link("Cancel")!);
+  afterActions.setEndBefore(hint!);
+  expect(afterActions.collapsed).toBe(false);
+  expect(afterActions.toString().trim()).toBe("");
+});
+
 it("offers Cancel back to the appointment details before anything is submitted", () => {
   expect(link("Cancel")?.getAttribute("href")).toBe("/manage/tok");
   expect(fake.reschedule).not.toHaveBeenCalled();

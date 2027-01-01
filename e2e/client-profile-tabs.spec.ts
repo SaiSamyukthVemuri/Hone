@@ -200,6 +200,11 @@ test("HON-303: Send portal link from the profile header, on any tab, at desktop,
     const send = header.getByTestId("profile-send-portal-link");
     await expect(send).toBeVisible({ timeout: PT });
     await expect(send).toHaveText("Send portal link");
+    const idleHeight = await header.getByTestId("profile-portal-link").evaluate((group) => {
+      const button = group.querySelector("button")!;
+      return group.getBoundingClientRect().height - button.getBoundingClientRect().height;
+    });
+    expect(Math.abs(idleHeight), "an empty live region must not move the idle button off the action row").toBeLessThan(1);
     await noSideScroll(page);
     await page.screenshot({ path: testInfo.outputPath(`hon303-header-${w}.png`), fullPage: false });
   }

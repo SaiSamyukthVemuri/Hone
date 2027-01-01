@@ -7,7 +7,7 @@ import { buildSchemaSnapshot, serialise, SNAPSHOT_PATH } from "../../../scripts/
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 type Snapshot = { migrations: { count: number; last: string | null; sha256: string }; public: { tables: string[]; functions: string[] } };
 type Source = { rel: string; code: string };
-const SNAPSHOT = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8")) as Snapshot;
+const SNAPSHOT = buildSchemaSnapshot() as Snapshot;
 const APP_ROOTS = ["app", "lib", "components"] as const;
 const NOT_A_REFERENCE = new Set(["lib/export/resource-registry.ts", "lib/types/database.ts"]);
 function walkTs(dir: string): string[] {
@@ -100,6 +100,10 @@ function appReferenceFaults(
 }
 describe("the export registry's application claims hold against application source", () => {
   const sources = appSources();
+  it("accounts for every public table, including tables the app never reads", () => {
+    const registered = Object.keys(EXPORT_RESOURCE_REGISTRY).filter((name) => !name.startsWith(STORAGE_RESOURCE_PREFIX));
+    expect(registered.sort()).toEqual([...SNAPSHOT.public.tables].sort());
+  });
   it("every claim holds", () => {
     expect(appReferenceFaults(EXPORT_RESOURCE_REGISTRY, SNAPSHOT, sources, existsSync)).toEqual([]);
   });
@@ -213,7 +217,7 @@ describe("the export registry's application claims hold against application sour
 });
 describe("the schema snapshot is fresh against supabase/migrations", () => {
   it(`${SNAPSHOT_PATH} is exactly what the generator derives (regenerate: npm run schema:snapshot -- --write)`, () => {
-    expect(readFileSync(SNAPSHOT_PATH, "utf8")).toBe(serialise(buildSchemaSnapshot()));
+    expect(readFileSync(SNAPSHOT_PATH, "utf8")).toBe(serialise(SNAPSHOT));
   });
   it("RED on a new migration that was not followed by --write", () => {
     const dir = makeTmpDir("hone-schema-snapshot-");

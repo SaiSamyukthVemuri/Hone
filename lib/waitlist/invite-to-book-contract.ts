@@ -142,6 +142,11 @@ export function invitationRefusalCopy(code: DefiniteInviteToBookRefusal): string
     case "previously_declined":
       return PREVIOUSLY_DECLINED_COPY;
     default:
+      void (code satisfies
+        | "not_waiting" | "not_claimed" | "not_releasable" | "not_requeueable"
+        | "already_active" | "not_invited" | "not_expired" | "already_removed"
+        | "release_required" | "not_removable" | "invalid_input" | "invalid_ttl"
+        | "unknown_studio" | "not_admissible" | "scope_not_supported");
       return "No invitation was created. Please try again, or contact support if this continues.";
   }
 }

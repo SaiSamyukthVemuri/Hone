@@ -205,6 +205,28 @@ const NATIVE_DIALOG_ERASED_SHADOWS = NATIVE_DIALOG_NAMES.flatMap((name) => {
   ];
 });
 
+const pageProps = {
+  selector: "ExportDefaultDeclaration > :matches(FunctionDeclaration,ArrowFunctionExpression) > AssignmentPattern.params",
+  message: "Next supplies the page props object. Default individual fields instead of making the whole argument optional.",
+};
+
+const phoneMargins = {
+  selector: String.raw`:matches(Literal[value=/(^|\s)max-(sm|md):-m[xrlse]-/], TemplateElement[value.raw=/(^|\s)max-(sm|md):-m[xrlse]-/])`,
+  message: "Keep dashboard controls inside their card on narrow screens. Reduce horizontal padding instead of using a negative mobile margin.",
+};
+
+const linkFocus = {
+  selector: String.raw`JSXOpeningElement[name.name=/^(a|Link)$/] > JSXAttribute[name.name="className"] > Literal[value=/(^|\s)underline(\s|$)/]:not([value=/focus-visible:(outline|ring)-/])`,
+  message: "Give inline marketing links a visible keyboard focus style.",
+};
+
+const appSyntax = (...rules) => ["error", ...NATIVE_DIALOG_ERASED_SHADOWS, ...rules];
+
+const routeSyntax = [
+  { files: ["app/(app)/dashboard/**/*.tsx"], rules: [phoneMargins] },
+  { files: ["app/page.tsx", "app/{_components/marketing,pricing,resources,features,demo,electrolysis-software}/**/*.tsx"], rules: [linkFocus] },
+];
+
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
@@ -365,7 +387,48 @@ const eslintConfig = [
     rules: {
       "no-restricted-globals": ["error", ...NATIVE_DIALOG_GLOBALS],
       "hone-dialog/no-native-dialog-receiver": "error",
-      "no-restricted-syntax": ["error", ...NATIVE_DIALOG_ERASED_SHADOWS],
+      "no-restricted-syntax": appSyntax(),
+    },
+  },
+  {
+    files: ["app/**/page.tsx"],
+    rules: { "no-restricted-syntax": appSyntax(pageProps) },
+  },
+  ...routeSyntax.flatMap(({ files, rules }) => [
+    {
+      files,
+      rules: { "no-restricted-syntax": appSyntax(...rules) },
+    },
+    {
+      files: files.map((pattern) => [pattern, "**/page.tsx"]),
+      rules: { "no-restricted-syntax": appSyntax(pageProps, ...rules) },
+    },
+  ]),
+  {
+    files: ["app/(app)/{clients,calendar}/**/*.{ts,tsx}", "lib/{booking,calendar,sessions}/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        ...["getHours", "getMinutes", "setHours", "setMinutes"].map((property) => ({
+          property,
+          message: "Use the studio time zone via lib/booking/tz. Device-local hours can change the visit time.",
+        })),
+      ],
+    },
+  },
+  {
+    files: ["lib/{email,sms}/templates.{ts,tsx}", "lib/{email,sms}/templates/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [{
+            regex: "(^|/)booking/tz(\\.[cm]?[jt]sx?)?$",
+            importNames: ["localTimeString"],
+            message: "Use localTimeString12h for appointment messages so clients can distinguish AM from PM.",
+          }],
+        },
+      ],
     },
   },
   {

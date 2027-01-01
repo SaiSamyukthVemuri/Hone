@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CalendarFeedCard } from "@/app/(app)/settings/profile/CalendarFeedCard";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -48,6 +51,10 @@ function makeAdminMock() {
   };
   return { from: (table: string) => tableBuilder(results[table]) };
 }
+vi.mock("@/app/(app)/settings/profile/actions", () => ({
+  rotateCalendarFeedTokenAction: vi.fn(),
+  clearCalendarFeedTokenAction: vi.fn(),
+}));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => makeAdminMock()),
 }));
@@ -66,6 +73,10 @@ async function renderFeed(): Promise<{ body: string; res: Response }> {
   return { body, res };
 }
 describe("calendar feed default ICS: no PII leaks", () => {
+  it("tells the practitioner that the feed omits names and treatment details", () => {
+    const settings = renderToStaticMarkup(createElement(CalendarFeedCard, { appOrigin: APP_ORIGIN, initialActive: false }));
+    expect(settings).toMatch(/no client name[^.]*type of treatment/i);
+  });
   it("renders a valid importable ICS with the generic summary + description", async () => {
     const { body, res } = await renderFeed();
     expect(res.status).toBe(200);

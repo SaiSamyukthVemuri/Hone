@@ -16,6 +16,8 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", async (orig) =>
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ChartingViewContext } from "@/components/charting-view-context";
+import { ChartRailProvider } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-rail";
+import { PROBE_OPTIONS } from "@/lib/probes";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import * as blockActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
@@ -57,7 +59,7 @@ async function open(blocks: unknown[], more: object = {}) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root.render(h(ChartingViewContext.Provider, { value: { view: "new", setView: vi.fn(), notice: null } },
-    h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks, orphanEntries: [], nativeUnitNames: { "unit-1": "xCell Pur room 1" }, nativeReadings, draftScope: SCOPE, ...more } as never))));
+    h(ChartRailProvider, null, h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks, orphanEntries: [], nativeUnitNames: { "unit-1": "xCell Pur room 1" }, nativeReadings, draftScope: SCOPE, ...more } as never)))));
 }
 async function close() {
   await act(async () => root.unmount());
@@ -262,4 +264,33 @@ describe("a reuse on its own", () => {
     await reload([chin], { chartFinished: true });
     expect(forms()).toHaveLength(0);
   });
+});
+
+it("keeps dirty notes on reselect but never offers undone notes after tab storage recovers", async () => {
+  const area = { ...chin, probe_key: PROBE_OPTIONS[0].key, probe_lot_number: "LOT-1", probe_lot_confirmed: true };
+  await open([area]);
+  await press(q("edit-area-chin"));
+  const original = notes().value;
+  await type(notes(), TEXT);
+  await press(q("probe-reselect"));
+  expect(q("probe-reselect-hint")?.textContent).toContain("Save or cancel");
+  expect(notes().value).toBe(TEXT);
+  expect(stored().chin).toBeDefined();
+  const blocked = vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+    throw new DOMException("Storage blocked", "SecurityError");
+  });
+  try {
+    await type(notes(), original);
+  } finally {
+    blocked.mockRestore();
+  }
+  expect(stored().chin.fields.comments).toBe(TEXT);
+  await press(q("probe-reselect"));
+  expect(forms()).toHaveLength(1);
+  expect(q("probe-reselect-notice")).not.toBeNull();
+  expect(stored().chin).toBeUndefined();
+  await reload([area], { autoEditBlockId: "chin" });
+  expect(q("kept-block-draft")).toBeNull();
+  expect(notes().value).toBe(original);
+  nothingSaved();
 });
