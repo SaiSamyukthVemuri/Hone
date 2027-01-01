@@ -1,4 +1,4 @@
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
 import { CHARGE_CONSENT_LABEL, CHARGE_CONSENT_VERSION, chargeConsentDetails, chargeConsentValue } from "@/lib/subscriptions/charge-consent";
@@ -10,7 +10,7 @@ import {
   STUDIO_PRICE,
   ENV_ON,
 } from "./helpers/fake-billing-client";
-import { savedPolicy } from "./helpers/saved-policy";
+import { namingPolicy, savedPolicy } from "./helpers/saved-policy";
 
 const hooks = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -50,7 +50,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: namingPolicy((fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args))) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: hooks.origin }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
@@ -81,7 +81,7 @@ function submit(plan = "solo") {
   form.set("studio", "Sandbox studio");
   form.set("owner", "Test owner");
   form.set("charge_consent", chargeConsentValue(plan as "solo" | "studio"));
-  form.set("consent", POLICY_PUBLISHED_ON);
+  form.set("consent", POLICY_ACCEPTED);
   form.set("country", "US");
   return beginStudioCheckout(form);
 }
@@ -164,7 +164,7 @@ it.each([
   hooks.billing.mockReturnValue(stripe);
   const form = new FormData();
   form.set("plan", "solo");
-  form.set("consent", POLICY_PUBLISHED_ON);
+  form.set("consent", POLICY_ACCEPTED);
   form.set("country", "US");
   if (value !== null) form.set("charge_consent", value);
   await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-charge&plan=solo&country=US$/);
@@ -211,7 +211,7 @@ it("no policy version of the browser's own is passed on", async () => {
   const form = new FormData();
   form.set("plan", "solo");
   form.set("charge_consent", chargeConsentValue("solo"));
-  form.set("consent", POLICY_PUBLISHED_ON);
+  form.set("consent", POLICY_ACCEPTED);
   form.set("country", "US");
   form.set("terms_version", "1999-01-01");
   await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
@@ -713,7 +713,7 @@ describe("names come from the account until onboarding", () => {
     const form = new FormData();
     form.set("plan", plan);
     form.set("charge_consent", chargeConsentValue(plan as "solo" | "studio"));
-    form.set("consent", POLICY_PUBLISHED_ON);
+    form.set("consent", POLICY_ACCEPTED);
     form.set("country", "US");
     return beginStudioCheckout(form);
   };

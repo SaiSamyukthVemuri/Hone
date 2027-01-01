@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 import { defaultPortalPresentation } from "@/lib/portal/presentation";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type UserQuery, type SeededStudio } from "./helpers/harness";
 import { refused, shapeOf, vacuityPlan } from "./receptionist-callable-surface.classify";
 import { callableSurface, type CallableSurface } from "./receptionist-callable-surface.history";
 import { GLOBAL_REFERENCE } from "./receptionist-callable-surface.map";
@@ -44,6 +45,7 @@ let apptId = "";
 let serviceId = "";
 let permissionKey = "";
 let imageId = "";
+const renewalClientId = randomUUID();
 const ids = {} as Record<"recA" | "recB" | "inactive" | "pracB" | "stranger", string>;
 const rnd = randomUUID();
 
@@ -151,6 +153,9 @@ function callSql(f: FnRow): string | null {
   return `select to_jsonb(t) as j from ${fn} as t`;
 }
 function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
+  if (f.key === "owner_delivery_history/4") return [studio.studioId, false, null, null];
+  if (f.name === "owner_sms_renewals") return [studio.studioId, null, 5];
+  if (f.name === "owner_appointment_change_sms") return [studio.studioId, true, true];
   if (f.name === "edit_studio_portal_presentation") return [studio.studioId, 1, "publish", null];
   if (f.name === "receptionist_find_openings_v2") {
     const date = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -174,6 +179,8 @@ function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
 const MACHINES_ON_FOR_ALL = "update public.platform_rollouts set mode = 'all' where key = 'machine_switches'";
 const PRELUDE: Record<string, string> = {
   "client_id_photo_wording_current/1": "select public.approve_client_id_photo_wording(version) from public.client_id_photo_wording_versions where approved_at is null",
+  "owner_delivery_history/4": `insert into public.sms_outbound_messages(studio_id,purpose,appointment_id,status,skip_reason)
+     values ($1,'appointment_reminder_2h',$2,'skipped','no_consent')`,
   "get_studio_machine_choices/0": MACHINES_ON_FOR_ALL,
   "set_studio_machine_default/2": MACHINES_ON_FOR_ALL,
   "set_studio_machine_model/3": MACHINES_ON_FOR_ALL,
@@ -193,7 +200,7 @@ async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outc
     if (PRELUDE[f.key] && actor.uid !== "anon") {
       // as the database owner, then back to the caller's role; the JWT claims are a transaction-local setting and survive the role change
       await q("reset role");
-      await q(PRELUDE[f.key]);
+      await q(PRELUDE[f.key], f.key === "owner_delivery_history/4" ? [studio.studioId, apptId] : undefined);
       await q("set local role authenticated");
     }
     let outcome: Outcome;
@@ -241,9 +248,22 @@ let UNPROVEN: CallableSurface["unproven"];
 let NO_ROW: CallableSurface["noRow"];
 let INSERT_UNPROVEN: CallableSurface["insertUnproven"];
 
+let machineSwitches: string | undefined;
+
 beforeAll(async () => {
+  // The pins are for the machine switches off, as on a fresh stack; a stack built like Kappa has them on.
+  machineSwitches = (await adminQuery("select mode from public.platform_rollouts where key = 'machine_switches'")).rows[0]?.mode as string | undefined;
+  await adminQuery("update public.platform_rollouts set mode = 'off' where key = 'machine_switches'");
   A = await seedStudio("surf-a");
   B = await seedStudio("surf-b");
+  // Security: a prior agreement and a contact change give both the owner RPC and private revision table a real row.
+  await adminQuery(
+    `insert into public.clients (id, studio_id, name, phone, sms_consent_at, sms_consent_source)
+     values ($1,$2,'Renewal fixture',$3,now(),'public_booking')`,
+    [renewalClientId, A.studioId, randomNanpTestNumber("555")],
+  );
+  await adminQuery("update public.clients set email = $3 where id = $1 and studio_id = $2",
+    [renewalClientId, A.studioId, renewalClientId + "@harness.local"]);
   // Security: owner writes also seed the expense events and category audit for nonempty cross-role probes.
   await asUser(A.userId, async (q) => {
     const receipt = randomUUID();
@@ -363,7 +383,10 @@ beforeAll(async () => {
   FN = await catalog();
   before = await countsSnapshot();
 });
-afterAll(closePool);
+afterAll(async () => {
+  if (machineSwitches) await adminQuery("update public.platform_rollouts set mode = $1 where key = 'machine_switches'", [machineSwitches]);
+  await closePool();
+});
 
 const own = (f: FnRow) => !f.ext && f.prokind !== "a" && f.prokind !== "w";
 const commands = () => FN.filter((f) => own(f) && f.ret !== "trigger" && f.ret !== "event_trigger");
@@ -395,6 +418,33 @@ describe("C1: every executable function is classified", () => {
 });
 
 describe("C2 + C4: the actor matrix with real ids", () => {
+  it("keeps appointment renewal context and confirmation private even from the owner who can read the status", async () => {
+    const subject = [A.studioId, renewalClientId];
+    const stored = await adminQuery("select 1 from public.sms_renewal_revisions where client_id = $1", [renewalClientId]);
+    expect(stored.rowCount).toBe(1);
+    const privateRow = (q: UserQuery) => q("select 1 from public.sms_renewal_revisions where client_id = $1", [renewalClientId]);
+    await expect(asUser(A.userId, privateRow)).rejects.toMatchObject({ code: "42501" });
+    await expect(asRole("service_role", privateRow)).rejects.toMatchObject({ code: "42501" });
+    const list = (q: UserQuery) => q("select * from public.owner_sms_renewals($1,null,5)", [A.studioId]);
+    const result = await asUser(A.userId, list);
+    expect(result.rows.length).toBe(1);
+    expect(result.rows[0].client_id === renewalClientId).toBe(true);
+    expect(Object.keys(result.rows[0]).sort()).toEqual(["client_id", "has_email", "status"]);
+    expect(result.rows[0].status).toBe("needed");
+    expect(result.rows[0].has_email).toBe(true);
+    await expect(asRole("anon", list)).rejects.toMatchObject({ code: "42501" });
+    await expect(asUser(B.userId, list)).rejects.toMatchObject({ code: "42501" });
+    for (const sql of [
+      "select public.sms_renewal_context($1,$2,null,null,null,null)",
+      "select public.renew_appointment_sms_consent($1,$2,null,null,null,null,null,null,null,null,null)",
+    ]) {
+      const call = (q: UserQuery) => q(sql, subject);
+      await expect(asRole("anon", call)).rejects.toMatchObject({ code: "42501" });
+      await expect(asUser(A.userId, call)).rejects.toMatchObject({ code: "42501" });
+      await expect(asUser(ids.recA, call)).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
   it("every non-owner actor is refused, or gets nothing, from every gated command, with no write; the receptionist's refusal kind is pinned exactly", async () => {
     const wrong: string[] = [];
     const dump: Record<string, string> = {};
@@ -404,6 +454,7 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       if (!c || c.cls === "pure" || c.cls === "platform") continue;
       for (const k of ["recA", "recB", "inactive", "pracB", "stranger"] as const) {
         const o = await probe(actors[k], f, A);
+        if (f.key === "owner_delivery_history/4") expect(sig(o), k).toBe("error:42501|not allowed");
         if (c.cls === "desk" && k === "recA") continue; // the desk's own surface: see the desk block
         if (!refused(o) || (o.writes ?? 0) !== 0) wrong.push(`${f.key} as ${k}: ${o.kind}${o.writes ? ` writes=${o.writes}` : ""}`);
         if (k === "recA") {
@@ -452,6 +503,10 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       if (!c || c.cls === "pure" || c.cls === "platform" || c.cls === "invite") continue;
       const o = await probe(owner, f, A);
       const r = await probe(actors.recA, f, A);
+      if (f.name === "owner_sms_renewals" || f.key === "owner_delivery_history/4") {
+        expect(o).toEqual({ kind: "data", rows: 1, writes: 0 });
+        expect(sig(r)).toBe("error:42501|not allowed");
+      }
       if (f.name === "edit_studio_portal_presentation") {
         expect(o, "the owner publishes the seeded draft inside the rolled-back probe").toMatchObject({ kind: "data", writes: 1 });
       }

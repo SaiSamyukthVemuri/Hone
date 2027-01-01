@@ -8,6 +8,8 @@ import {
   type FailResult,
   type FinalizeResult,
   type ProvisioningStore,
+  type ParkResult,
+  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import {
   CLAIM_RESULTS,
@@ -241,6 +243,16 @@ class CensusStore implements ProvisioningStore {
     return this.words.fail ?? "failed";
   }
 
+  async parkForVerification(): Promise<ParkResult> {
+
+    return "not_toll_free";
+
+  }
+
+  async releaseUnpurchased(): Promise<ReleaseResult> {
+    return "not_releasable";
+  }
+  async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
   async renewLease(): Promise<boolean> {
     return true;
   }
@@ -251,6 +263,7 @@ function run(store: ProvisioningStore) {
     store,
     provider,
     studioId: STUDIO,
+    studioCreatedAt: "2026-12-23T00:00:00Z",
     actorUserId: OWNER,
     country: "CA",
     areaCode: "416",
@@ -260,6 +273,7 @@ function run(store: ProvisioningStore) {
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
   });
 }
 
@@ -456,6 +470,13 @@ describe("the selected number is canonicalized once", () => {
     async fail(): Promise<FailResult> {
       return "failed";
     }
+    async parkForVerification(): Promise<ParkResult> {
+      return "not_toll_free";
+    }
+    async releaseUnpurchased(): Promise<ReleaseResult> {
+      return "not_releasable";
+    }
+    async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
     async renewLease(input: { phoneNumber: string }): Promise<boolean> {
       this.seen.renew.push(input.phoneNumber);
       // THE DATABASE'S RULE, MODELLED: the row stores btrim(...), so the fence
@@ -472,6 +493,7 @@ describe("the selected number is canonicalized once", () => {
       store,
       provider,
       studioId: STUDIO,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER,
       country: "CA",
       areaCode: "416",
@@ -481,6 +503,7 @@ describe("the selected number is canonicalized once", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(outcome).toMatchObject({ ok: true, result: "activated" });
@@ -499,6 +522,7 @@ describe("the selected number is canonicalized once", () => {
       store,
       provider,
       studioId: STUDIO,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER,
       country: "CA",
       areaCode: "416",
@@ -508,6 +532,7 @@ describe("the selected number is canonicalized once", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(outcome).toMatchObject({ ok: false, result: "refused", reason: "invalid_input" });
@@ -550,6 +575,13 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
     async fail(): Promise<FailResult> {
       return "failed";
     }
+    async parkForVerification(): Promise<ParkResult> {
+      return "not_toll_free";
+    }
+    async releaseUnpurchased(): Promise<ReleaseResult> {
+      return "not_releasable";
+    }
+    async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
     async renewLease(): Promise<boolean> {
       return true;
     }
@@ -618,6 +650,13 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
       this.failCalls += 1;
       return this.failVerdict;
     }
+    async parkForVerification(): Promise<ParkResult> {
+      return "not_toll_free";
+    }
+    async releaseUnpurchased(): Promise<ReleaseResult> {
+      return "not_releasable";
+    }
+    async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
     async renewLease(): Promise<boolean> {
       return true;
     }

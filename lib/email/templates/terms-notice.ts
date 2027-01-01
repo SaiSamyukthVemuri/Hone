@@ -1,4 +1,4 @@
-import { POLICY_CORRECTED_ON, PREVIOUS_POLICY, PREVIOUS_POLICY_PATHS } from "@/lib/legal/policy-dates";
+import { EARLIER_PRIVACY_PATH, POLICY_CORRECTED_ON, PREVIOUS_POLICY, PREVIOUS_POLICY_PATHS } from "@/lib/legal/policy-dates";
 import { CANONICAL_HOST } from "@/lib/marketing/content";
 import { letter } from "./frame";
 
@@ -16,7 +16,8 @@ const PRIVACY = `**What changes in the Privacy Policy**
 
 We already corrected facts in the policy on ${POLICY_CORRECTED_ON}. Since then it names services that were missing before, such as PostHog, Sentry and Upstash, and analytics stays off until you accept it.`;
 
-const links = `Read the new versions: ${CANONICAL_HOST}/terms and ${CANONICAL_HOST}/privacy
+// Constraint: /privacy and /sms-terms show the later texting versions, which this letter does not describe.
+const links = `Read the versions this email is about: ${CANONICAL_HOST}/terms and ${CANONICAL_HOST}${EARLIER_PRIVACY_PATH}
 
 Read the versions of ${PREVIOUS_POLICY}: ${CANONICAL_HOST}${PREVIOUS_POLICY_PATHS.terms} and ${CANONICAL_HOST}${PREVIOUS_POLICY_PATHS.privacy}
 
@@ -44,7 +45,7 @@ We’re updating Hone’s Terms of Service and Privacy Policy. The new versions 
 - Complimentary access. If your studio has no written agreement and no agreed fees, the Terms now call this complimentary access. We can end it only by writing to you at least 90 days before. After that, new bookings and new charts stop. You can still complete and chart visits that were booked before, and view, edit and export your records.
 - A platform fee of 0.5% on eligible card payments that a studio takes from clients through Hone. It never starts before the studio’s owner accepts it in Hone. If you already take card payments through Hone, we also email you separately at least 30 days before, and we have to switch it on. If we have agreed in writing that this fee is waived or different for your studio, that agreement applies.
 - Appointment texts. They are offered where they are available for a studio. Some studios in Canada text from a number that Hone operates and several studios may share. Where a studio gets a toll-free number of its own, Twilio and the phone carriers must approve it first. If your texts were set up earlier, your studio keeps its number.
-- Texting rules. The studio is the sender of its texts. It texts only clients who agreed, never for marketing, and follows the SMS Terms: ${CANONICAL_HOST}/sms-terms
+- Texting rules. The studio is the sender of its texts. It texts only clients who agreed, never for marketing, and follows the SMS Terms: ${CANONICAL_HOST}${PREVIOUS_POLICY_PATHS.smsTerms}
 - Health information in the United States. We do not sign HIPAA business associate agreements. A studio must not use Hone for protected health information where HIPAA requires one with us.
 - Confidentiality. Section 7.2 no longer says that our personnel are bound by confidentiality obligations. It now says that we treat Client Data as confidential and give access only to people who need it to operate, secure or support Hone.
 - Limit of liability. The most that you or we can owe each other is now the greater of US$1,000 and the Hone fees paid in the last 12 months, with a few exceptions. Before, the lower limit was CA$100, and it protected only Hone. The exclusion of indirect damages now protects you too.

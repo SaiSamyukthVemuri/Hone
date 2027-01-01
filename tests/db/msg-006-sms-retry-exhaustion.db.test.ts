@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +7,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { adminQuery, closePool, seedStudio } from "@/tests/db/helpers/harness";
+import { ACCEPTED_PLAN_SQL } from "@/tests/fixtures/shared-texting-sql";
+import { CA_SUB_TOKEN, HONE_ENV } from "@/tests/fixtures/twilio-accounts";
+
+vi.unmock("@/lib/sms/sender-account-read");
+vi.unmock("@/lib/sms/texting-limits");
+
+type Route = "dedicated" | "shared" | "unowned";
+const accounts = new Map<string, string>();
+const listed = new Set<string>();
+const shared = "+16045550164";
+
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -27,7 +39,8 @@ const fakeRecords = (): Array<Record<string, unknown>> =>
   (existsSync(logFile) ? readFileSync(logFile, "utf8") : "")
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l) as Record<string, unknown>);
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .filter((r) => r.kind !== "stop_read"); // the question for an earlier STOP is not a text
 beforeAll(async () => {
   for (const name of ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST", "TWILIO_MESSAGING_SERVICE_SID"]) {
     vi.stubEnv(name, "");
@@ -37,7 +50,18 @@ beforeAll(async () => {
   vi.stubEnv("HONE_E2E_TWILIO_EGRESS_LOG", logFile);
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC00000000000000000000000000000000");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "dummy-twilio-token");
-  vi.stubEnv("TWILIO_FROM_NUMBER", "+15555550100");
+  vi.stubEnv("TWILIO_FROM_NUMBER", shared);
+  vi.stubEnv("HONE_SMS_SHARED_SENDER_COUNTRIES", "CA");
+  vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", "");
+  // Use stored sender ownership and the real budget and STOP checks. Only the provider is simulated.
+  for (const [k,v] of Object.entries(HONE_ENV)) vi.stubEnv(k,v);
+  vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+  const { subaccountKey } = await import("@/lib/sms/subaccount-key");
+  vi.mocked(subaccountKey).mockImplementation(async account => {
+    const studioId = accounts.get(account);
+    if (!studioId) return { ok: false, reason: "unknown" } as const;
+    return { ok: true, justRead: true, state: "active", studioId, authToken: CA_SUB_TOKEN } as const;
+  });
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", E2E_SUPABASE_URL);
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", E2E_SERVICE_ROLE_KEY);
   vi.stubEnv("OPS_ALERT_EMAILS", "");
@@ -52,17 +76,80 @@ afterAll(async () => {
   if (logDir) rmSync(logDir, { recursive: true, force: true });
   await closePool();
 });
-type Fixture = { studioId: string; appointmentId: string; phone: string; window: { startIso: string; endIso: string } };
-async function fixture(label: string, phone: string): Promise<Fixture> {
+type Fixture = { studioId: string; clientId: string; appointmentId: string; phone: string; window: { startIso: string; endIso: string } };
+async function seedUnownedSender(studioId: string, practitionerId: string) {
+  const hex = () => randomBytes(16).toString("hex");
+  const number = `+1647555${String(randomInt(0, 10_000)).padStart(4, "0")}`;
+  const serviceSid = `MG${hex()}`;
+  const sender = await adminQuery(
+    `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+        messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+     values ($1,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6,1,now(),now())
+     returning id`,
+    [studioId, number, `PN${hex()}`, serviceSid, `hone-sms-${hex()}`, practitionerId],
+  );
+  await adminQuery(
+    `insert into public.studio_sms_sender_campaign_bindings
+       (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+     values ($1,$2,$3,$4,$5,'verified','evidence',now(),now())`,
+    [studioId, sender.rows[0].id, number, serviceSid, `QE${hex()}`],
+  );
+}
+async function seedDedicatedSender(studioId: string, userId: string) {
+  const sid = (prefix: string) => prefix + randomBytes(16).toString("hex");
+  const account = sid("AC");
+  const service = sid("MG");
+  const number = `+141655501${String(60 + accounts.size)}`;
+  accounts.set(account, studioId);
+  await adminQuery("insert into public.studio_twilio_accounts(studio_id,account_sid,state) values ($1,$2,'active')", [studioId, account]);
+  const claim = (await adminQuery("select * from public.claim_studio_sms_provisioning($1,$2,'CA','416',$3)",
+    [studioId, userId, number])).rows[0]!;
+  expect(claim.result).toBe("claimed");
+  expect((await adminQuery("select public.finalize_studio_sms_provisioning($1,$2,$3,$4,$5,$6,true) as result",
+    [studioId,claim.claim_key,claim.lease_generation,number,sid("PN"),service])).rows).toEqual([{ result: "activated" }]);
+  await adminQuery(`insert into public.studio_sms_sender_campaign_bindings
+    (studio_id,sender_id,phone_number,messaging_service_sid,campaign_sid,campaign_status,context,checked_at,verified_at)
+    values ($1,$2,$3,$4,$5,'verified','evidence',now(),now())`,[studioId,claim.sender_id,number,service,sid("QE")]);
+  // Constraint: a dedicated Canadian sender needs both verified ownership and a current plan.
+  const resolved = async () => (await adminQuery("select * from public.resolve_approved_studio_sms_sender($1)", [studioId])).rows;
+  expect(await resolved()).toEqual([]);
+  await adminQuery(ACCEPTED_PLAN_SQL, [studioId]);
+  expect(await resolved()).toEqual([{ phone_number: number, messaging_service_sid: service }]);
+  return { ok: true, source: "studio", account: { owner: "hone", accountSid: account }, senderE164: number };
+}
+
+async function fixture(label: string, phone: string, route: Route): Promise<Fixture> {
   const s = await seedStudio(`msg006-${label}`);
   await adminQuery(
-    `update public.studios set name = $2, send_24h_sms_reminders = true where id = $1`,
+    `update public.studios set name = $2, timezone='UTC', send_24h_sms_reminders = true where id = $1`,
     [s.studioId, STUDIO_NAME],
   );
   await adminQuery(
     `update public.clients set name = $2, phone = $3, sms_consent_at = now() where id = $1`,
     [s.clientId, CLIENT_NAME, phone],
   );
+  await adminQuery(
+    `select public.record_sms_consent($1, $2, public.sms_normalized_phone($3), '{appointment_confirmations,appointment_reminders}', 'Text me appointment confirmations and reminders.', 'appointment_sms_consent_v3', 'public_booking')`,
+    [s.studioId, s.clientId, phone],
+  );
+  const { resolveStudioSmsSender } = await import("@/lib/sms/studio-sender");
+  if (route === "dedicated") {
+    const expected = await seedDedicatedSender(s.studioId, s.userId);
+    expect(await resolveStudioSmsSender(admin(), s.studioId)).toMatchObject(expected);
+  } else {
+    listed.add(s.studioId);
+    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", [...listed].join(","));
+    if (route === "unowned") {
+      await seedUnownedSender(s.studioId, s.practitionerId);
+      expect(await resolveStudioSmsSender(admin(), s.studioId)).toMatchObject({ ok: false });
+    } else {
+      expect(await resolveStudioSmsSender(admin(), s.studioId)).toMatchObject({
+        ok: true, source: "shared", account: { owner: "legacy" }, senderE164: shared,
+      });
+    }
+  }
   const starts = new Date(Date.now() + 24 * 3_600_000);
   const ends = new Date(starts.getTime() + 3_600_000);
   const appt = await adminQuery(
@@ -75,6 +162,7 @@ async function fixture(label: string, phone: string): Promise<Fixture> {
   return {
     studioId: s.studioId,
     appointmentId: appt.rows[0].id as string,
+    clientId: s.clientId,
     phone,
     window: {
       startIso: new Date(starts.getTime() - 3_600_000).toISOString(),
@@ -86,6 +174,7 @@ function sendOnce(f: Fixture) {
   return send24h({
     admin: admin(),
     appointmentId: f.appointmentId,
+    clientId: f.clientId,
     window: f.window,
     timezone: "UTC",
     studio: {
@@ -124,9 +213,20 @@ const ledgerStatuses = async (appointmentId: string) =>
     `select status from public.sms_outbound_messages where appointment_id = $1 and purpose = 'appointment_reminder_24h' order by created_at`,
     [appointmentId],
   )).rows.map((r) => r.status as string);
-describe("MSG-006: exhausted SMS retries (pre-connection refusal, the default fake mode)", () => {
+it("denies a sender with no stored owner even when this studio is listed for shared texting", async () => {
+  const before = fakeRecords().length;
+  const f = await fixture("unowned", REFUSED_PHONE, "unowned");
+  expect(await sendOnce(f)).toMatchObject({ ok: false });
+  expect(fakeRecords()).toHaveLength(before);
+  expect((await appointmentRow(f.appointmentId)).sent_at).toBeNull();
+  expect(await ledgerStatuses(f.appointmentId)).toEqual([]);
+  expect(hits()).toEqual([]);
+});
+
+const routes = ["dedicated", "shared"] as const;
+describe.each(routes)("MSG-006: exhausted SMS retries (%s, pre-connection refusal, the default fake mode)", route => {
   it("retries twice silently, alerts once at the cap with the failure CLASS and no PII, and records a terminal state", async () => {
-    const f = await fixture("exhaust", REFUSED_PHONE);
+    const f = await fixture("exhaust", REFUSED_PHONE, route);
     const before = fakeRecords().length;
     for (const n of [1, 2]) {
       const r = await sendOnce(f);
@@ -193,8 +293,8 @@ describe("MSG-006: exhausted SMS retries (pre-connection refusal, the default fa
     expect(hits()).toEqual([]);
   }, 90_000);
   it("a different studio's alerts are untouched (the alert is scoped to the studio that exhausted)", async () => {
-    const a = await fixture("scope-a", REFUSED_PHONE);
-    const b = await fixture("scope-b", REFUSED_PHONE);
+    const a = await fixture("scope-a", REFUSED_PHONE, route);
+    const b = await fixture("scope-b", REFUSED_PHONE, route);
     for (let i = 0; i < 3; i += 1) await sendOnce(a);
     await waitForAlerts(a.studioId, 1);
     await settle();
@@ -202,9 +302,9 @@ describe("MSG-006: exhausted SMS retries (pre-connection refusal, the default fa
     expect(await alertsFor(b.studioId)).toEqual([]);
   }, 90_000);
 });
-describe("MSG-006 control: an ambiguous 503 is recorded as sent and never retried", () => {
+describe.each(routes)("MSG-006 control: an ambiguous 503 is recorded as sent and never retried (%s)", route => {
   it("is ledgered `unknown`, marked sent, alerts on the FIRST attempt, and a second try never reaches the provider", async () => {
-    const f = await fixture("ambiguous", AMBIGUOUS_PHONE);
+    const f = await fixture("ambiguous", AMBIGUOUS_PHONE, route);
     const before = fakeRecords().length;
     const first = await sendOnce(f);
     expect(first).toMatchObject({ ok: false, possiblySent: true, retryable: false });

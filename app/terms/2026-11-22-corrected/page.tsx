@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-html-link-for-pages -- the page is kept exactly as it was published */
 import type { Metadata } from "next";
 import {
   H2,

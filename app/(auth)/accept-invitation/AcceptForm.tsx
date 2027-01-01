@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { acceptChosenInvitationAction, acceptInvitationAction } from "./actions";
 
 export function AcceptForm({
@@ -28,6 +29,7 @@ export function AcceptForm({
         <input
           type="checkbox"
           name="consent"
+          value={POLICY_ACCEPTED}
           checked={agreed}
           onChange={(e) => setAgreed(e.target.checked)}
           className="mt-0.5 h-4 w-4 accent-neutral-900 dark:accent-white"

@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { botCheckProtects } from "@/lib/auth/bot-check";
 import { platformFeeOn } from "@/lib/billing/platform-fee";
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { PRIVACY_VERSION_HEADER } from "@/lib/legal/policy-acceptance";
+import { POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { BILLING_STRIPE_API_VERSION } from "@/lib/subscriptions/billing-client";
 import { SAAS_BUSINESS_TAX_CODE } from "@/lib/subscriptions/checkout-session";
 import { PLANS, billingRuntimeEnabled, isSelfServeCheckoutEnabled, signupPageOpen } from "@/lib/subscriptions/plans";
@@ -10,13 +11,13 @@ import { PLANS, billingRuntimeEnabled, isSelfServeCheckoutEnabled, signupPageOpe
 import * as readiness from "../../scripts/launch-readiness.mjs";
 
 type Result = { name: string; verdict: string; why: string };
-const { APPLIED_BY, CHECKS, EVENTS, PRICES, STRIPE_VERSION, TARGETS, TAX_CODE, main, policyVersion, report } = readiness;
+const { APPLIED_BY, CHECKS, EVENTS, PRICES, STRIPE_VERSION, TARGETS, TAX_CODE, main, policyVersion, PRIVACY_HEADER, privacyVersion, report } = readiness;
 const check: (...args: unknown[]) => Promise<Result[]> = readiness.check;
 const switches: (env: unknown) => [string, string][] = readiness.switches;
 const applied: [string, string][] = Object.entries(APPLIED_BY);
 
 const SITE = "https://hone.care";
-const DAY = "2027-01-15";
+const DAY = "2027-01-15", LATER = "2027-01-20";
 const hex = "ab".repeat(16);
 const KEYS = {
   NEXT_PUBLIC_APP_ORIGIN: SITE,
@@ -24,6 +25,7 @@ const KEYS = {
   HONE_STRIPE_PRICE_SOLO: "price_solo", HONE_STRIPE_PRICE_STUDIO: "price_studio",
   NEXT_PUBLIC_SUPABASE_URL: "https://db.example", NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-made-up", SUPABASE_SERVICE_ROLE_KEY: "service-made-up",
   TWILIO_ACCOUNT_SID: "AC" + hex, TWILIO_AUTH_TOKEN: hex, TWILIO_FROM_NUMBER: "+15005550006",
+  TWILIO_HONE_ACCOUNT_SID: "AC" + "cd".repeat(16), TWILIO_HONE_AUTH_TOKEN: "ef".repeat(16), TWILIO_HONE_PRIMARY_PROFILE_SID: "BU" + hex, TWILIO_HONE_NOTIFICATION_EMAIL: "ops@example.test",
   HONE_TURNSTILE_SITE_KEY: "0x4AAAAAAAmade_up_key_12", UPSTASH_REDIS_REST_URL: "https://redis.example", UPSTASH_REDIS_REST_TOKEN: "made-up",
 };
 type Env = Record<string, string | undefined>;
@@ -48,50 +50,50 @@ const GOOD: Record<string, Answer> = {
   "/v1/prices/price_solo": { body: price(4900) }, "/v1/prices/price_studio": { body: price(9900) },
   "/v1/tax/settings": { body: tax }, "/v1/tax/registrations": { body: { data: [] } }, "/v1/webhook_endpoints": { body: { data: [hook] } },
   "/v1/billing_portal/configurations/bpc_1": { body: portal },
-  "/rest/v1/": { body: { paths: commands } }, "/rest/v1/rpc/current_terms_version": { body: DAY }, "/rest/v1/rpc/current_privacy_version": { body: DAY },
+  "/rest/v1/": { body: { paths: commands } }, "/rest/v1/rpc/current_terms_version": { body: DAY }, "/rest/v1/rpc/current_privacy_version": { body: DAY }, ["/rest/v1/rpc/current_privacy_version#" + LATER]: { body: LATER },
   "/auth/v1/settings": { body: signIn }, "/terms": { body: "Terms" }, "/privacy": { body: "Privacy" },
 };
 
 const without = (file: string) => ({ "/rest/v1/": { body: { paths: { ...commands, ["/rpc/" + APPLIED_BY[file]]: undefined } } } });
 
-async function go(over: { env?: Env; answers?: Record<string, Answer>; version?: string } = {}) {
+async function go(over: { env?: Env; answers?: Record<string, Answer>; version?: string; privacy?: string } = {}) {
   const env = { ...KEYS, ...over.env };
   const answers = { ...GOOD, ...over.answers };
-  const fetchImpl = vi.fn(async (url: string, init: { method: string }) => {
+  const fetchImpl = vi.fn(async (url: string, init: { method: string; headers?: Record<string, string> }) => {
     expect(init.method).toBe("GET");
-    const path = new URL(url).pathname;
+    const path = new URL(url).pathname + (init.headers?.[PRIVACY_HEADER] ? "#" + init.headers[PRIVACY_HEADER] : "");
     const { status = 200, body } = answers[path] ?? { body: path.startsWith("/2010-04-01/") ? { status: "active" } : { data: [] } };
     return new Response(typeof body === "string" && !path.includes("/rpc/") ? body : JSON.stringify(body), { status });
   });
-  const results = await check(env, { fetchImpl: fetchImpl as never, version: over.version ?? DAY, database: true });
+  const results = await check(env, { fetchImpl: fetchImpl as never, version: over.version ?? DAY, privacy: over.privacy ?? LATER, database: true });
   return { of: (name: string) => results.find((r) => r.name === name)!, results, text: report(env, results), fetchImpl };
 }
 
 describe("the readiness command", () => {
   it("knows the same prices, tax code, Stripe version, events and Terms version as the application", () => {
     expect(PRICES).toEqual(Object.fromEntries(Object.values(PLANS).map((plan) => [plan.priceEnvName, plan.unitAmount])));
-    expect([TAX_CODE, STRIPE_VERSION, policyVersion()]).toEqual([SAAS_BUSINESS_TAX_CODE, BILLING_STRIPE_API_VERSION, POLICY_PUBLISHED_ON]);
+    expect([TAX_CODE, STRIPE_VERSION, policyVersion(), privacyVersion(), PRIVACY_HEADER]).toEqual([SAAS_BUSINESS_TAX_CODE, BILLING_STRIPE_API_VERSION, POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON, PRIVACY_VERSION_HEADER]);
     const written = readFileSync("docs/billing/ACTIVATION-RUNBOOK.md", "utf8").split("<!-- webhook-events -->")[1];
     expect([...written.matchAll(/`([a-z_.]+)`/g)].map(([, event]) => event).sort()).toEqual([...EVENTS].sort());
   });
 
   it("names the file of each command it looks for", () => {
-    expect(Object.keys(APPLIED_BY)).toEqual(expect.arrayContaining(["0597", "0602", "0652", "0666"]));
+    expect(Object.keys(APPLIED_BY)).toEqual(expect.arrayContaining(["0597", "0602", "0650", "0652", "0660", "0666"]));
     for (const [file, command] of applied) {
       const name = readdirSync("supabase/migrations").find((f) => f.startsWith(file + "_"))!;
       expect(readFileSync("supabase/migrations/" + name, "utf8"), command).toMatch(new RegExp(`create (or replace )?function public\\.${command}\\b`));
     }
   });
 
-  it("passes all thirteen when everything is right, and only reads", async () => {
+  it("passes all fourteen when everything is right, and only reads", async () => {
     const { results } = await go();
     expect(results.map((r) => [r.name, r.verdict])).toEqual(CHECKS.map(([name]: [string]) => [name, "PASS"]));
-    expect(results).toHaveLength(13);
+    expect(results).toHaveLength(14);
   });
 
   it("says NOT CONFIGURED for all of them when nothing is set, and asks nobody", async () => {
     const fetchImpl = vi.fn();
-    const results = await check({}, { fetchImpl, version: DAY });
+    const results = await check({}, { fetchImpl, version: DAY, privacy: LATER });
     expect(new Set(results.map((r) => r.verdict))).toEqual(new Set(["NOT CONFIGURED"]));
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -120,15 +122,20 @@ describe("the readiness command", () => {
     ["Customer portal", "FAIL", "cancelling in Stripe is on", { answers: { "/v1/billing_portal/configurations/bpc_1": { body: { ...portal, features: { ...portal.features, subscription_cancel: { enabled: true } } } } } }],
     ["Published agreement", "NOT CONFIGURED", "draft", { version: "draft-2026-12-25" }],
     ["Published agreement", "FAIL", "0596", { answers: { "/rest/v1/rpc/current_terms_version": { body: "2026-05-22" } } }],
+    ["Published agreement", "NOT CONFIGURED", "draft", { privacy: "draft-2026-12-26" }],
+    ["Published agreement", "FAIL", "0596", { answers: { "/rest/v1/rpc/current_privacy_version": { body: LATER } } }],
+    ["Published agreement", "FAIL", "0664", { answers: { ["/rest/v1/rpc/current_privacy_version#" + LATER]: { body: DAY } } }],
     ["Published agreement", "FAIL", "not the version", { answers: { "/terms": { body: "Draft, not published." } } }],
     ["Database", "FAIL", "not applied: 0652", { answers: { "/rest/v1/": { body: { paths: { ...commands, ["/rpc/" + APPLIED_BY["0652"]]: undefined } } } } }],
     ["Webhook", "FAIL", "events missing: refund.failed", { answers: { "/v1/webhook_endpoints": { body: { data: [{ ...hook, enabled_events: EVENTS.filter((e: string) => e !== "refund.failed") }] } } } }],
     ["Webhook", "FAIL", "more than these 14", { answers: { "/v1/webhook_endpoints": { body: { data: [{ ...hook, enabled_events: [...EVENTS, "charge.refunded"] }] } } } }],
-    ...["0666"].map((file): [string, string, string, Parameters<typeof go>[0]] => ["Database", "FAIL", "not applied: " + file, { answers: without(file) }]),
+    ...["0650", "0660", "0661", "0662", "0663", "0666"].map((file): [string, string, string, Parameters<typeof go>[0]] => ["Database", "FAIL", "not applied: " + file, { answers: without(file) }]),
     ["Prices", "FAIL", "HONE_STRIPE_EARLIER_PRICES has 1 wrong", { env: { HONE_STRIPE_EARLIER_PRICES: "price_a:solo:4900,price_b:solo" } }],
     ["Application fees", "FAIL", "0666 is not applied", { env: { HONE_PLATFORM_FEE: "on" }, answers: without("0666") }],
     ["Sign-in", "FAIL", "no new accounts", { answers: { "/auth/v1/settings": { body: { ...signIn, disable_signup: true } } } }],
-    ["Texting", "FAIL", "refuses", { answers: { ["/2010-04-01/Accounts/" + KEYS.TWILIO_ACCOUNT_SID + ".json"]: { status: 401, body: {} } } }],
+    ["Texting, older account", "FAIL", "refuses", { answers: { ["/2010-04-01/Accounts/" + KEYS.TWILIO_ACCOUNT_SID + ".json"]: { status: 401, body: {} } } }],
+    ["Texting, new studios", "FAIL", "older account", { env: { TWILIO_HONE_ACCOUNT_SID: KEYS.TWILIO_ACCOUNT_SID } }],
+    ["Texting, new studios", "FAIL", "remove them: TWILIO_US_ACCOUNT_SID", { env: { TWILIO_US_ACCOUNT_SID: KEYS.TWILIO_ACCOUNT_SID } }],
     ["Application fees", "FAIL", "neither on nor off", { env: { HONE_PLATFORM_FEE: "true" } }],
     ["Public sign-up protection", "FAIL", "test key", { env: { HONE_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" } }],
   ])("%s: %s when %s", async (name, verdict, why, over) => {
@@ -148,7 +155,7 @@ describe("nobody is asked before the site is named", () => {
   const start = async (argv: string[], env: Env = KEYS) => {
     const fetchImpl = vi.fn(async (url: string) => new Response(JSON.stringify({ url }), { status: 500 }));
     const said: string[] = [];
-    const code = await main(argv, env, { say: (line: string) => said.push(line), fetchImpl, version: DAY, askFor: async (given: Env) => given });
+    const code = await main(argv, env, { say: (line: string) => said.push(line), fetchImpl, version: DAY, privacy: LATER, askFor: async (given: Env) => given });
     return { code, said: said.join("\n"), asked: [...new Set(fetchImpl.mock.calls.map(([url]) => new URL(url).host))] };
   };
   const kappa = { ...KEYS, NEXT_PUBLIC_APP_ORIGIN: TARGETS.kappa.origin, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_made_up" };
@@ -186,17 +193,17 @@ describe("nobody is asked before the site is named", () => {
 describe("entering every key opens nothing", () => {
   const live = { ...KEYS, VERCEL: "1", VERCEL_ENV: "production" };
 
-  it("no sale, no billing, no fee", () => {
+  it("no sale, no billing, no texting purchase, no fee", () => {
     expect(botCheckProtects(live)).toBe(true);
     expect([signupPageOpen(live), isSelfServeCheckoutEnabled(live), billingRuntimeEnabled(live)]).toEqual([false, false, false]);
-    expect(switches(live).map(([, state]) => state)).toEqual(Array(4).fill("off"));
+    expect(switches(live).map(([, state]) => state)).toEqual(Array(6).fill("off"));
     vi.stubEnv("HONE_PLATFORM_FEE", "");
     expect(platformFeeOn()).toBe(false);
     vi.unstubAllEnvs();
   });
 
   it("each switch turns on only itself", () => {
-    const on = { HONE_BILLING_RUNTIME_ENABLED: "true", HONE_BILLING_ACCEPTANCE_EMAILS: "a@example.test", HONE_SELF_SERVE_CHECKOUT_ENABLED: "true", HONE_PLATFORM_FEE: "on" };
+    const on = { HONE_BILLING_RUNTIME_ENABLED: "true", HONE_BILLING_ACCEPTANCE_EMAILS: "a@example.test", HONE_SELF_SERVE_CHECKOUT_ENABLED: "true", TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: "true", HONE_PLATFORM_FEE: "on" };
     for (const [name, value] of Object.entries(on)) {
       expect(switches({ ...live, [name]: value }).filter(([, state]) => state.startsWith("ON")).map(([n]) => n)).toEqual([name]);
     }

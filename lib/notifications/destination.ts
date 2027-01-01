@@ -35,6 +35,12 @@ const waitlistReply = (field: "invitationId" | "followUpId", prefix: string) => 
   };
 };
 
+function storedPage(n: StoredNotification): NotificationTarget {
+  const href = safeInAppHref(n.href);
+  if (!href) return DETAILS;
+  return HAS_ID.test(href) ? GONE : { kind: "page", href };
+}
+
 const TARGETS: Record<PractitionerNotificationEventType, (n: StoredNotification) => NotificationTarget> = {
   new_booking: appointment(false),
   appointment_cancelled: appointment(false),
@@ -45,14 +51,15 @@ const TARGETS: Record<PractitionerNotificationEventType, (n: StoredNotification)
   card_replaced: billing,
   waitlist_offer_declined: waitlistReply("invitationId", "waitlist-decline"),
   waitlist_withdrawal_requested: waitlistReply("followUpId", "waitlist-withdrawal"),
+  texting_ready: storedPage,
+  texting_needs_changes: storedPage,
+  texting_update: storedPage,
 };
 
 function unknownType(n: StoredNotification): NotificationTarget {
   if (n.appointment_id) return { kind: "appointment", appointmentId: n.appointment_id, followMoves: false };
   if (n.client_id) return { kind: "client", clientId: n.client_id };
-  const href = safeInAppHref(n.href);
-  if (!href) return DETAILS;
-  return HAS_ID.test(href) ? GONE : { kind: "page", href };
+  return storedPage(n);
 }
 
 export function notificationTarget(n: StoredNotification): NotificationTarget {

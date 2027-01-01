@@ -885,17 +885,26 @@ describe("0172 — no trigger or function drift", () => {
       "appointments_sync_version_bump_trg",
       "appointments_zzz_outbound_enqueue_delete_trg",
       "appointments_zzz_outbound_enqueue_trg",
+      // 0507: ties each reminder claim to the start it was made for, in its own delivery table. Writes no audit row.
+      "guard_email_reminder_24h",
+      "guard_email_reminder_2h",
+      "guard_sms_reminder_24h",
+      "guard_sms_reminder_2h",
+      // 0734: stops a second confirmation text for a moved appointment. Writes no audit row.
+      "guard_successor_sms_confirmation",
       // 0387 (paid studio signup): refuses a NEW appointment while the studio's Hone subscription is canceled or seven days unpaid. Insert only;
       // existing appointments stay readable and editable. Writes no audit row.
       "subscription_allows_new_booking",
+      // 0734: closes a queued change text that a later change replaced. Writes no audit row.
+      "supersede_appointment_change_sms",
     ]);
-    expect(byTable.appointments, "appointments non-internal triggers").toBe(12);
+    expect(byTable.appointments, "appointments non-internal triggers").toBe(18);
     // B5/0174 added EXACTLY TWO triggers to appointment_audit, and they are
     // named here rather than counted loosely so a third one cannot arrive
     // unnoticed. Neither writes an audit EVENT — one derives trusted FIELDS at
     // INSERT, the other refuses mutation. `appointments` is deliberately
     // unchanged at 7: 0174 adds no trigger to it at all.
-    expect(byTable.appointment_audit ?? 0, "appointment_audit non-internal triggers").toBe(2);
+    expect(byTable.appointment_audit ?? 0, "appointment_audit non-internal triggers").toBe(3);
 
     const named = await adminQuery(
       `select g.tgname from pg_trigger g
@@ -905,6 +914,7 @@ describe("0172 — no trigger or function drift", () => {
     expect(named.rows.map((x) => x.tgname)).toEqual([
       "appointment_audit_append_only",
       "appointment_audit_derive_trusted_fields_trg",
+      "enqueue_appointment_change_sms", // 0734: reads the new row and queues an opt-in text in its own table.
     ]);
   });
 

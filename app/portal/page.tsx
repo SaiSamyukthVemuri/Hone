@@ -944,7 +944,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       <PortalOpenHoldNotice studioId={session.studioId} clientId={session.clientId} />
     </Suspense>
   );
-  const notifications = <Suspense fallback={<p>Loading your reminders…</p>}><PortalNotifications studioId={session.studioId} clientId={session.clientId} /></Suspense>;
+  const notifications = <Suspense fallback={<p>Loading your reminders…</p>}><PortalNotifications session={session} /></Suspense>;
   const documents = (kind: "forms" | "receipts") => (
     <Suspense fallback={<p>Loading {kind}…</p>}>
       <PortalDocuments kind={kind} studioId={session.studioId} clientId={session.clientId} />

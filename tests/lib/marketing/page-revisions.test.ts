@@ -31,7 +31,8 @@ describe("item 15: the shown revision date is a real, pinned constant", () => {
     for (const [route, f] of Object.entries(files)) expect(read(f), f).toContain(`<PageRevision path="${route}" />`);
   });
   it("the policy pages keep their own reviewed dates (a legal decision), unchanged by this module", () => {
-    for (const p of ["app/privacy/page.tsx", "app/terms/page.tsx"]) expect(read(p), p).toContain("policyDates().published");
+    expect(read("app/terms/page.tsx")).toContain("policyDates().published");
+    expect(read("app/privacy/page.tsx")).toContain("policyDates(PRIVACY_PUBLISHED_ON).published");
     expect(code(read("lib/legal/policy-dates.ts"))).not.toMatch(/Date\.now|new Date\(\)|PAGE_REVISIONS/);
   });
 });

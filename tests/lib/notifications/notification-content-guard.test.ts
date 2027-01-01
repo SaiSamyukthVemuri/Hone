@@ -13,6 +13,7 @@ const REVIEWED_WRITERS = [
   "app/reschedule/[token]/actions.ts",
   "lib/billing/card-change-notification.ts",
   "lib/notifications/appointment-cancel-notification.ts",
+  "lib/sms/texting-ready-notice.ts",
 ];
 const HELPER = "lib/notifications/practitioner-notifications.ts";
 const REVIEWED_READERS = [
@@ -26,6 +27,7 @@ const REVIEWED_READERS = [
   "lib/notifications/owner-only-events.ts",
   "supabase/rollbacks/0568_owner_only_notifications.down.sql",
   "supabase/rollbacks/0710_notification_text_is_fixed.down.sql",
+  "supabase/rollbacks/0720_texting_notices_for_the_owner.down.sql",
 ];
 const REVIEWED_INSERTING_MIGRATIONS = ["supabase/migrations/0325_waitlist_decline_followups.sql"];
 const FORBIDDEN = [

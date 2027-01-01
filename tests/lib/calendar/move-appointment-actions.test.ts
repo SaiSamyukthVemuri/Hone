@@ -28,7 +28,8 @@ const state: St = {
   rpcError: null,
   rpcCalls: [],
 };
-const h = vi.hoisted(() => ({ getAvailableSlots: vi.fn(), notify: vi.fn() }));
+const h = vi.hoisted(() => ({ getAvailableSlots: vi.fn(), notify: vi.fn(), schedule: vi.fn() }));
+vi.mock("@/lib/sms/appointment-change-jobs", () => ({ scheduleAppointmentChangeSms: h.schedule }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(async () => ({
     practitioner: state.practitioner,
@@ -89,6 +90,40 @@ beforeEach(() => {
   h.notify.mockImplementation(async () => "sent");
 });
 describe("custom_time — owner authorization", () => {
+  it.each(["moved", "moved_and_reassigned", "reassigned", "stale_appointment"])(
+    "queues only committed time changes and keeps the email result for %s", async (result) => {
+      state.rpcResult = [{ result, new_starts_at: localISO("03:00"), new_ends_at: localISO("04:00") }];
+      if (result !== "stale_appointment") h.notify.mockResolvedValueOnce("degraded");
+      const response = await moveAppointmentAction(baseMove());
+      const changed = result === "moved" || result === "moved_and_reassigned";
+      expect(h.schedule).toHaveBeenCalledTimes(changed ? 1 : 0);
+      if (changed) expect(h.schedule).toHaveBeenCalledWith(expect.anything(), state.studio.id, APPT_ID);
+      if (result === "stale_appointment") {
+        expect(response).toMatchObject({ ok: false, code: "stale" });
+        expect(h.notify).not.toHaveBeenCalled();
+      } else {
+        expect(response).toMatchObject({ ok: true, notificationStatus: "degraded" });
+        expect(h.notify).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+  it.each([
+    ["degraded", "moved", "Appointment moved. We couldn’t confirm that the client’s email went out. Please check that they know."],
+    ["degraded", "reassigned", "Appointment reassigned. We couldn’t confirm that the client’s email went out. Please check that they know."],
+    ["no_address", "moved", "Appointment moved. There is no confirmed email address for this client, so no email went out. Please let them know yourself."],
+    ["sent", "moved", "Appointment moved."],
+  ])("keeps the move and words a %s email after %s truthfully", async (status, result, message) => {
+    state.rpcResult = [{ result, new_starts_at: localISO("03:00"), new_ends_at: localISO("04:00") }];
+    h.notify.mockResolvedValueOnce(status);
+    expect(await moveAppointmentAction(baseMove())).toMatchObject({ ok: true, notificationStatus: status, message });
+  });
+  it("tells staff truthfully that a closed notice sent no new email", async () => {
+    h.notify.mockResolvedValueOnce("closed");
+    expect(await moveAppointmentAction(baseMove())).toMatchObject({
+      ok: true, notificationStatus: "closed",
+      message: "Appointment moved. No new email went to the client. One may already have been sent, or this change can’t be emailed.",
+    });
+  });
   it("owner can move to a future outside-hours custom time (RPC called, ID preserved)", async () => {
     const res = await moveAppointmentAction(baseMove());
     expect(res.ok).toBe(true);

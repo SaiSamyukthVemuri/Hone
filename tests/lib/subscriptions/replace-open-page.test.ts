@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { chargeConsentDetails, chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import type { PlanKey } from "@/lib/subscriptions/plans";
 import { ENV_ON, fakeBilling, price, SOLO_PRICE, STUDIO_PRICE } from "./helpers/fake-billing-client";
-import { savedPolicy } from "./helpers/saved-policy";
+import { namingPolicy, savedPolicy } from "./helpers/saved-policy";
 
 // A buyer with an open payment page comes back and picks another plan or country. The earlier page is closed first, and a
 // new one opens only once Stripe itself says the earlier one is expired. A model of the purchase commands and of Stripe's
@@ -30,7 +30,7 @@ vi.mock("@/lib/supabase/server", () => ({
     return { auth: { getUser: async () => ({ data: { user } }) }, rpc: async () => ({ data: { status: "no_invitation" }, error: null }), from: () => query };
   },
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ ...savedPolicy(), rpc: command }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ ...savedPolicy(), rpc: namingPolicy(command) }) }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: () => stripe() }));
 
 async function command(fn: string, args: Record<string, never>): Promise<{ data: unknown; error: unknown }> {
@@ -91,7 +91,7 @@ function stripe() {
 
 async function press(plan: PlanKey, country: "CA" | "US"): Promise<string> {
   const form = new FormData();
-  for (const [name, value] of [["plan", plan], ["country", country], ["charge_consent", chargeConsentValue(plan)], ["consent", POLICY_PUBLISHED_ON]]) form.set(name, value);
+  for (const [name, value] of [["plan", plan], ["country", country], ["charge_consent", chargeConsentValue(plan)], ["consent", POLICY_ACCEPTED]]) form.set(name, value);
   return beginStudioCheckout(form).then(() => "returned", (e: Error) => e.message.replace("redirect ", ""));
 }
 const opened = () => S.log.filter((l) => l.startsWith("open "));

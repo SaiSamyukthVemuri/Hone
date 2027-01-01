@@ -2,7 +2,39 @@ import Link from "next/link";
 import { MARKETING_PALETTE } from "./marketingNav";
 import { CONTACT_EMAIL } from "@/lib/marketing/content";
 
-export function MarketingFooter() {
+export function MarketingFooter({ variant = "default" }: { variant?: "default" | "studio-link" }) {
+  if (variant === "studio-link") {
+    return (
+      <footer
+        className="px-6 py-10 md:px-12 lg:px-16"
+        data-testid="studio-link-footer"
+        style={{ borderTop: `1px solid ${MARKETING_PALETTE.rule}`, color: MARKETING_PALETTE.muted }}
+      >
+        <div className="mx-auto flex max-w-[1400px] flex-col gap-2 text-[14px] leading-[1.6]">
+          <p>
+            <strong className="font-medium" style={{ color: MARKETING_PALETTE.ink }}>
+              About your appointment or treatment:
+            </strong>{" "}
+            contact your studio directly.
+          </p>
+          <p>
+            Booking software by Hone. For problems with this website:{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} className="underline underline-offset-4">
+              {CONTACT_EMAIL}
+            </a>
+            .{" "}
+            <Link href="/privacy" className="hover:underline">
+              Privacy
+            </Link>
+            {" · "}
+            <Link href="/terms" className="hover:underline">
+              Terms
+            </Link>
+          </p>
+        </div>
+      </footer>
+    );
+  }
   return (
     <footer
       className="px-6 py-16 md:px-12 lg:px-16"

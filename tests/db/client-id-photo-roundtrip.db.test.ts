@@ -47,7 +47,8 @@ beforeAll(async () => {
   wording = { version: cur.rows[0].version, sha: cur.rows[0].wording_sha256 };
 });
 afterAll(async () => {
-  if ((await tableCount()) !== TABLES.length) await q(up);
+  // Constraint: never install 0375 on a database that did not have it.
+  if (wording && (await tableCount()) !== TABLES.length) await q(up);
   await closePool();
 });
 describe("0375 down file: what it covers", () => {

@@ -9,10 +9,12 @@ import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } from "@/lib/booking/free-consult-reschedule-policy";
 import { fetchAppointmentForManageAction } from "./actions";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
+
 
 export default async function ManageAppointmentPage({
   params,
@@ -21,6 +23,7 @@ export default async function ManageAppointmentPage({
 }) {
   const { token } = await params;
   const result = await fetchAppointmentForManageAction(token);
+  const textingName = (result.ok ? result.summary.textingName : result.textingName) ?? null;
 
   return (
     <main
@@ -35,6 +38,7 @@ export default async function ManageAppointmentPage({
         <div className="mx-auto max-w-[640px] flex flex-col gap-10">
           {result.ok ? (
             <StudioClockProvider clock={studioClockTable(result.summary.studioTimezone)}>
+              {textingName && <StudioLinkHeader studioName={textingName} purpose="appointment" />}
               <div>
                 <h1
                   className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
@@ -141,11 +145,14 @@ export default async function ManageAppointmentPage({
               )}
             </StudioClockProvider>
           ) : result.code === "manage_disabled" ? (
+            <>
+            {textingName && <StudioLinkHeader studioName={textingName} purpose="appointment" />}
             <UnavailableMessage
               eyebrow="Manage appointment"
               headline="Appointments are managed by the studio."
               body={result.error}
             />
+            </>
           ) : (
             <UnavailableMessage
               eyebrow="Manage appointment"
@@ -155,7 +162,7 @@ export default async function ManageAppointmentPage({
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant={textingName ? "studio-link" : "default"} />
     </main>
   );
 }

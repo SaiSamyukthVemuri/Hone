@@ -1,0 +1,33 @@
+{
+  "pr": 2421,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0429_studio_sms_sender_owner_consents.sql",
+    "supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql",
+    "supabase/migrations/0464_studio_sms_customer_profile.sql",
+    "supabase/migrations/0476_waitlist_texts_agreement_sender.sql",
+    "supabase/migrations/0513_sms_allowlist_alarm_daily_claim.sql",
+    "supabase/migrations/0576_studio_sms_shared_number_requests.sql",
+    "supabase/migrations/0660_studio_texting_limits.sql",
+    "supabase/migrations/0661_texting_setup_emails.sql",
+    "supabase/migrations/0662_texting_kinds_at_approval.sql",
+    "supabase/migrations/0663_shared_number_by_itself.sql",
+    "supabase/migrations/0664_privacy_version_of_the_texting_release.sql",
+    "supabase/migrations/0720_texting_notices_for_the_owner.sql",
+    "supabase/migrations/0721_sms_landline_blocks.sql",
+    "supabase/migrations/0722_own_number_needs_a_plan.sql",
+    "supabase/migrations/0723_limit_on_numbers_bought.sql",
+    "supabase/migrations/0732_us_texting_entitlement.sql",
+    "supabase/migrations/0733_canadian_enrollment.sql",
+    "supabase/migrations/0734_appointment_change_sms.sql",
+    "supabase/migrations/0735_owner_delivery_history.sql",
+    "supabase/migrations/0736_client_notice_email.sql",
+    "supabase/migrations/0507_appointment_reminder_generation.sql",
+    "supabase/migrations/0737_shared_stop_history.sql",
+    "supabase/migrations/0738_inbound_sms_stop_receipts.sql",
+    "supabase/migrations/0740_us_sms_pilot.sql"
+  ],
+  "release_receipt": "01-ops/2421-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The eleven files of #2776 (0409, 0410, 0423, 0426, 0427, 0428, 0449, 0458, 0650, 0730 and 0731) are applied and merged first; the application requires their client and current phone consent checks. Review the aggregate delivery gap for every affected studio before the window. Keep consent evidence intact. The application uses schema that 0463, 0464, 0476, 0513, 0576, 0660 to 0664, 0720 to 0723, 0732 to 0738 and 0740 add or change, and 0507 binds each reminder to its start time. Without 0736 the application holds back booking, cancellation, move and waitlist emails, because it claims each one in the database first. Right before the apply, repeat the STOP copy of 0410. Apply the first 20 files with the reminder workers running. Pause and drain both workers, then apply 0507, 0737, 0738 and 0740, deploy, and resume them. The pause stops the reminder emails of every studio and nobody sends the missed ones later. Before rolling the application back past this release, count the recorded email-only waitlist choices, pause each affected studio with set_studio_sms_pause and also turn every texting switch of that studio off, because the application before this release does not read the pause; check the switches while it is live, since the studio waitlist text setting is not enough because the owner can turn it back on."
+}

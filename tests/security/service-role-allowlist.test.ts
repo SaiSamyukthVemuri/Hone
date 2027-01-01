@@ -24,7 +24,7 @@ const FACTORY = "lib/supabase/admin-server.ts";
 // (not just imports it), excluding tests and the factory itself.
 function liveCallSites(): string[] {
   const out = execSync(
-    `grep -rlE "createAdminClient\\(\\)" app lib --include='*.ts' --include='*.tsx' 2>/dev/null || true`,
+    `grep -rlE "createAdminClient\\((\\)|[A-Z_]+\\))" app lib --include='*.ts' --include='*.tsx' 2>/dev/null || true`,
     { cwd: REPO_ROOT },
   )
     .toString()

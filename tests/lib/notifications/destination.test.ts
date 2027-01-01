@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { notificationTarget, type NotificationTarget, type StoredNotification } from "@/lib/notifications/destination";
+import { TEXTING_HREF } from "@/lib/sms/texting-overview";
 import type { PractitionerNotificationEventType } from "@/lib/types/database";
 
 const A = "00000000-0000-4000-8000-00000000000a";
@@ -17,6 +18,9 @@ const TABLE: Record<PractitionerNotificationEventType, [Partial<StoredNotificati
   card_replaced: [{ client_id: C }, { kind: "client_billing", clientId: C }],
   waitlist_offer_declined: [{ dedupe_key: `waitlist-decline:${X}` }, { kind: "waitlist_reply", invitationId: X, followUpId: null }],
   waitlist_withdrawal_requested: [{ dedupe_key: `waitlist-withdrawal:${X}` }, { kind: "waitlist_reply", invitationId: null, followUpId: X }],
+  texting_ready: [{ href: TEXTING_HREF }, { kind: "page", href: TEXTING_HREF }],
+  texting_needs_changes: [{ href: TEXTING_HREF }, { kind: "page", href: TEXTING_HREF }],
+  texting_update: [{ href: TEXTING_HREF }, { kind: "page", href: TEXTING_HREF }],
 };
 
 describe("every notification type has a destination", () => {

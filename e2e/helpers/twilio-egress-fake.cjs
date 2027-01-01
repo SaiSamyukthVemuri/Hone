@@ -33,6 +33,10 @@
  *         (the message may exist), which the ledger settles as `unknown` and
  *         the reminder path records as sent. A control case, never the default.
  *       - ...0150: ACCEPTED. 201 with a well-formed message SID.
+ *     A Messages.json GET (the sender asking for an earlier STOP) is answered
+ *     with an empty list and recorded as kind "stop_read".
+ *     Only the isolated sponsored booking scenario also models a single GET
+ *     on its fictional studio account. It confirms the matching message route.
  *     Any other Twilio URL over fetch is refused the same way as the default.
  *   * node:http / node:https request/get to a Twilio host: refused before
  *     connecting (an ECONNREFUSED socket error), whatever the body.
@@ -204,13 +208,40 @@ function tlsTarget(args) {
 
 async function answerFetch(input, init, target) {
   const request = new Request(input, init);
+  // A managed appointment needs one subaccount lookup before a handoff.
+  // Never synthesize an answer from a supplied account, token or URL.
+  const parent = "AC" + "2".repeat(32);
+  const studio = "AC" + "c".repeat(32);
+  const accountUrl = "https://api.twilio.com/2010-04-01/Accounts/" + studio;
+  const pilot = process.env.HONE_E2E_US_SPONSORED_BOOKING === "synthetic" &&
+    process.env.HONE_SMS_PROVISIONING_FAKE === "allow" &&
+    process.env.TWILIO_HONE_ACCOUNT_SID === parent;
+  if (pilot && request.method === "GET" && request.url === accountUrl + ".json" && target.href === request.url) {
+    record({ kind: "pilot_read", via: "fetch", host: "api.twilio.com", mode: "accept" });
+    return new Response(JSON.stringify({ sid: studio, owner_account_sid: parent, auth_token: "0".repeat(32) }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (request.method === "GET" && /\/Messages\.json$/.test(target.pathname)) {
+    record({ kind: "stop_read", via: "fetch", host: normalizeHost(target.hostname), path: safePath(target.pathname), mode: "accept", toLast4: null });
+    return new Response(JSON.stringify({ messages: [], next_page_uri: null }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
   const isMessages = request.method === "POST" && /\/Messages\.json$/.test(target.pathname);
   let toLast4 = null;
+  let fromLast4 = null;
+  let viaService = false;
   let bodyBytes = 0;
   if (isMessages) {
     const body = await request.text();
     bodyBytes = Buffer.byteLength(body);
-    toLast4 = last4(new URLSearchParams(body).get("To"));
+    const form = new URLSearchParams(body);
+    toLast4 = last4(form.get("To"));
+    fromLast4 = last4(form.get("From"));
+    viaService = form.has("MessagingServiceSid");
   }
   const mode = isMessages ? modeFor(toLast4) : "refuse";
   record({
@@ -220,6 +251,9 @@ async function answerFetch(input, init, target) {
     path: safePath(target.pathname),
     mode,
     toLast4,
+    fromLast4,
+    viaService,
+    ...(pilot && isMessages ? { pilotRoute: request.url === accountUrl + "/Messages.json" } : {}),
     bodyBytes,
   });
   if (mode === "ambiguous_503") {

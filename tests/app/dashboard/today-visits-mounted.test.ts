@@ -116,6 +116,13 @@ describe("a closed visit", () => {
     ]) expect(closed, words).toContain(words);
     expect(details("later").open).toBe(false);
   });
+  it("says that the client of a visit just rebooked from it was not emailed, without a press", async () => {
+    await show([DAY[1]!, { ...DAY[2]!, rebookedEmail: "not_sent" }]);
+    expect(inClosedPart("later", "client-email-problem")).toBe(true);
+    expect(part("later", "client-email-problem")!.getAttribute("role")).toBe("status");
+    expect(part("later", "client-email-problem")!.textContent).toBe("The client was not emailed. Please let them know yourself.");
+    expect(part("now", "client-email-problem")).toBeNull();
+  });
   it("lays nothing over its warnings while the appointment opens", async () => {
     link.waiting = true;
     await show();

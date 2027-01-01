@@ -9,6 +9,9 @@ const OWNER_ONLY = [
   "waitlist_offer_declined",
   "waitlist_withdrawal_requested",
   "appointment_handed_over",
+  "texting_ready",
+  "texting_needs_changes",
+  "texting_update",
 ] as const;
 const MEMBER_TYPES = ["new_booking", "appointment_cancelled"] as const;
 

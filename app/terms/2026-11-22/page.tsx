@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import {
   H2,
@@ -68,9 +69,9 @@ export default function TermsOfServicePage() {
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}
-        <a className="underline" href="/privacy#appointment-text-messages">
+        <Link className="underline" href="/privacy#appointment-text-messages">
           Privacy Policy
-        </a>
+        </Link>
         . Appointment texts go to clients who opted in on that studio&rsquo;s
         booking form, and cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them. Waitlist texts are

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 // The verification provider boundary, guarded at the source. Behavioural tests execute the code and never read its
@@ -191,15 +191,14 @@ const ADAPTER = `${DIR}/twilio-verify-provider.ts`;
 const FLOW = "lib/waitlist/mobile-verification-flow.ts";
 
 describe("the live path is reachable only through the flag", () => {
-  it("all four configuration inputs are required by the ONE shared predicate", () => {
+  it("the switch, the older account's credentials and the Verify service are required by the ONE shared predicate", () => {
     // Read from ./arming.ts: one definition below both index.ts and the adapter (index imports the adapter) leaves one enforcement point.
     const ARMING = read(`${DIR}/arming.ts`);
     const body = ARMING.slice(ARMING.indexOf("export function liveMobileVerificationArmed"));
     const upToBrace = body.slice(0, body.indexOf("\n}"));
     for (const needle of [
       "REAL_PROVIDER_FLAG",
-      "TWILIO_ACCOUNT_SID",
-      "TWILIO_AUTH_TOKEN",
+      "legacyCredentials() !== null",
       "VERIFY_SERVICE_SID",
     ]) {
       expect(upToBrace, `${needle} is not required to arm`).toContain(needle);
@@ -221,7 +220,6 @@ describe("the live path is reachable only through the flag", () => {
     // Every matcher in this file runs over codeOf(): this boundary quotes its own past bypasses in comments.
     const offenders: string[] = [];
     const walk = (dir: string) => {
-      const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
       for (const entry of readdirSync(path.join(ROOT, dir))) {
         if (entry === "node_modules" || entry === ".next" || entry.startsWith(".")) continue;
         const rel = `${dir}/${entry}`;
@@ -273,9 +271,10 @@ describe("the adapter cannot leak what it holds", () => {
     expect(CODE).not.toMatch(/captureException|Sentry/);
   });
 
-  it("reads the Auth Token in exactly one place and never interpolates it into a message", () => {
-    // ONE ENV READ. A second would be a second place to get the credential from.
-    expect([...CODE.matchAll(/TWILIO_AUTH_TOKEN/g)]).toHaveLength(1);
+  it("gets the Auth Token from exactly one place and never interpolates it into a message", () => {
+    // One source, always the older account. A second would be a second place to get the credential from.
+    expect([...CODE.matchAll(/legacyCredentials\(\)/g)]).toHaveLength(1);
+    expect(CODE).not.toMatch(/TWILIO_(US_)?AUTH_TOKEN/);
     // Exactly one INTERPOLATION of the value, into the Authorization header; the name legitimately appears elsewhere.
     const interpolations = [...CODE.matchAll(/\$\{[^}]*authToken[^}]*\}/g)];
     expect(interpolations, "the token is interpolated somewhere unexpected").toHaveLength(1);
@@ -396,7 +395,6 @@ describe("the promoting command still has exactly one caller", () => {
     let callSites = 0;
     const offenders: string[] = [];
     const walk = (dir: string) => {
-      const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
       for (const entry of readdirSync(path.join(ROOT, dir))) {
         if (entry === "node_modules" || entry === ".next" || entry.startsWith(".")) continue;
         const rel = `${dir}/${entry}`;

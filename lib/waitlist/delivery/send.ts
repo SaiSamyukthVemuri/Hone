@@ -2,6 +2,7 @@ import "server-only";
 import {
   sendWaitlistEmailIdempotent,
   type IdempotentEmailTransport,
+  type WaitlistNotice,
 } from "@/lib/email/new-client-waitlist-send";
 import { studioEmailIdentity } from "@/lib/email/studio-identity";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
@@ -20,6 +21,8 @@ import {
 } from "./policy";
 import { buildDeliveryLogRecord, type DeliveryLogRecord } from "./log-safety";
 
+
+
 export type DeliveryResult = {
   disposition: DeliveryDisposition;
   log: DeliveryLogRecord;
@@ -34,12 +37,14 @@ export type DeliveryStudio = {
 };
 
 export async function sendWaitlistInvitationEmail(args: {
+  notice?: WaitlistNotice;
   studio: DeliveryStudio;
   invitationId: string;
   recipientEmail: string;
   invitationUrl: string;
   issuedAt: Date;
   expiresAt: Date;
+  textsReconsentUrl?: string | null;
   now?: Date;
   transport?: IdempotentEmailTransport | null;
 }): Promise<DeliveryResult> {
@@ -80,9 +85,11 @@ export async function sendWaitlistInvitationEmail(args: {
     invitationUrl: args.invitationUrl,
     expiresAtLabel: invitationExpiryLabel(args.expiresAt, args.studio.timezone),
     invitationReference: emailWaitlistReference(args.invitationId),
+    textsReconsentUrl: args.textsReconsentUrl ?? null,
   });
 
   const outcome = await sendWaitlistEmailIdempotent({
+    notice: args.notice,
     namespace: "client",
     studioId: args.studio.id,
     eventScope: args.invitationId,

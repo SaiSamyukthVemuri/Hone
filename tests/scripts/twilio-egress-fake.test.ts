@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -126,7 +127,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
   });
   it("DEFAULT: a refusal before connecting is twilio_unreachable, retryable, attempt 'refused' (a definite non-send)", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: "+16045550199", body: "probe" })).toEqual({
+    expect(await sendSmsSafely({ account: LEGACY, to: "+16045550199", body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100", destinations: new Set(["CA", "US"] as const) })).toEqual({
       ok: false,
       error: "twilio_unreachable",
       retryable: true,
@@ -146,7 +147,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
   });
   it("...0153: a 503 is retryable but 'ambiguous' (the control: the message may exist)", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_AMBIGUOUS_503_LAST4}`, body: "probe" })).toMatchObject({
+    expect(await sendSmsSafely({ account: LEGACY, to: `+1604555${config.TWILIO_FAKE_AMBIGUOUS_503_LAST4}`, body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100", destinations: new Set(["CA", "US"] as const) })).toMatchObject({
       ok: false,
       error: "twilio_http_503",
       retryable: true,
@@ -157,7 +158,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
   });
   it("...0150: accepted, with a well-formed message SID", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_ACCEPT_LAST4}`, body: "probe" })).toEqual({
+    expect(await sendSmsSafely({ account: LEGACY, to: `+1604555${config.TWILIO_FAKE_ACCEPT_LAST4}`, body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100", destinations: new Set(["CA", "US"] as const) })).toEqual({
       ok: true,
       messageSid: expect.stringMatching(/^SM[0-9a-f]{32}$/),
     });
@@ -165,6 +166,81 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
     expect(recordsSince(from)).toEqual([expect.objectContaining({ mode: "accept", toLast4: "0150" })]);
   });
 });
+describe("fictional sponsored owner booking on one isolated account", () => {
+  const parent = "AC" + "2".repeat(32);
+  const studio = "AC" + "c".repeat(32);
+  const path = "https://api.twilio.com/2010-04-01/Accounts/" + studio;
+  const enabled = {
+    HONE_E2E_US_SPONSORED_BOOKING: "synthetic",
+    HONE_SMS_PROVISIONING_FAKE: "allow",
+    TWILIO_HONE_ACCOUNT_SID: parent,
+  };
+
+  it("only serves the exact synthetic read and identifies the account used for the simulated message", () => {
+    const p = withFake(`
+(async () => {
+  const response = await fetch("${path}.json");
+  const account = await response.json();
+  const correct = response.ok && account.sid === "${studio}" && account.owner_account_sid === "${parent}" &&
+    account.auth_token === "0".repeat(32);
+  const send = await fetch("${path}/Messages.json", {
+    method: "POST",
+    body: new URLSearchParams({ To: "+12125550150", Body: "Fictional booking" }),
+  });
+  console.log(JSON.stringify({ correct, status: send.status }));
+})().catch(() => console.log(JSON.stringify({ correct: false })));
+`, enabled);
+    expect(p.status, p.stderr).toBe(0);
+    expect(p.backstopHits).toEqual([]);
+    expect(lastJson(p.stdout)).toEqual({ correct: true, status: 201 });
+    expect(p.records).toEqual([
+      expect.objectContaining({ kind: "pilot_read", via: "fetch", mode: "accept" }),
+      expect.objectContaining({ kind: "message", mode: "accept", pilotRoute: true }),
+    ]);
+    for (const hidden of [parent, studio, "0".repeat(32), "+12125550150", "Fictional booking"]) {
+      expect(p.logText).not.toContain(hidden);
+    }
+  });
+
+  it.each([
+    ["no special test", { ...enabled, HONE_E2E_US_SPONSORED_BOOKING: "" }],
+    ["provisioning fake off", { ...enabled, HONE_SMS_PROVISIONING_FAKE: "" }],
+    ["unrelated account", { ...enabled, TWILIO_HONE_ACCOUNT_SID: "AC" + "5".repeat(32) }],
+  ] as const)("keeps the existing local refusal with %s", (_, env) => {
+    const p = withFake(`
+fetch("${path}.json").then(
+  () => console.log(JSON.stringify({ outcome: "resolved" })),
+  (e) => console.log(JSON.stringify({ code: e.cause && e.cause.code })),
+);`, env);
+    expect(p.status, p.stderr).toBe(0);
+    expect(lastJson(p.stdout)).toEqual({ code: "ECONNREFUSED" });
+    expect(p.backstopHits).toEqual([]);
+    expect(p.records).toEqual([expect.objectContaining({ kind: "refused" })]);
+  });
+
+  it("keeps all other account paths and writes refused, and distinguishes other message routes", () => {
+    const p = withFake(`
+(async () => {
+  const outcomes = [];
+  for (const [url, method] of [
+    ["${path}.json?extra=1", "GET"],
+    ["${path}.json", "POST"],
+    ["${path.replace(studio, parent)}.json", "GET"],
+    ["${path.replace("api.twilio.com","lookups.twilio.com")}.json", "GET"],
+  ]) {
+    outcomes.push(await fetch(url, { method }).then(() => "resolved", e => e.cause && e.cause.code));
+  }
+  await fetch("${MESSAGES_URL}", { method: "POST", body: new URLSearchParams({ To: "+12125550150", Body: "Test" }) });
+  console.log(JSON.stringify({ outcomes }));
+})();`, enabled);
+    expect(p.status, p.stderr).toBe(0);
+    expect(p.backstopHits).toEqual([]);
+    expect(lastJson(p.stdout)).toEqual({ outcomes: Array(4).fill("ECONNREFUSED") });
+    expect(p.records.map(r => r.kind)).toEqual(["refused", "refused", "refused", "refused", "message"]);
+    expect(p.records.at(-1)?.pilotRoute).toBe(false);
+  });
+});
+
 describe("every request stack to a Twilio host is answered or refused locally: zero real egress", () => {
   it("fetch to a non-Messages Twilio URL is refused (ECONNREFUSED), never connected", () => {
     const p = withFake(`
@@ -176,6 +252,15 @@ fetch("https://lookups.twilio.com/v2/PhoneNumbers/x").then(
     expect(lastJson(p.stdout)).toEqual({ outcome: "rejected", name: "TypeError", code: "ECONNREFUSED" });
     expect(p.backstopHits).toEqual([]);
     expect(p.records).toEqual([expect.objectContaining({ kind: "refused", via: "fetch", host: "lookups.twilio.com", mode: "refuse" })]);
+  });
+  it("the sender's question for an earlier STOP is answered with an empty list, and is not recorded as a text", () => {
+    const p = withFake(`
+fetch(${JSON.stringify(`${MESSAGES_URL}?From=%2B16045550142&PageSize=1000`)}).then(async (r) => console.log(JSON.stringify({ status: r.status, body: await r.json() })));`);
+    expect(p.status, p.stderr).toBe(0);
+    expect(lastJson(p.stdout)).toEqual({ status: 200, body: { messages: [], next_page_uri: null } });
+    expect(p.backstopHits).toEqual([]);
+    expect(p.records).toEqual([expect.objectContaining({ kind: "stop_read", path: "/2010-04-01/Accounts/{sid}/Messages.json", toLast4: null })]);
+    expect(p.logText).not.toContain("6045550142");
   });
   it.each(["https.request", "https.get", "http.request"] as const)("%s is refused before connecting", (via) => {
     const [mod, fn] = via.split(".");

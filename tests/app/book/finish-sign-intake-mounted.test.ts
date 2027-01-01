@@ -3,7 +3,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { INTAKE_STEPS, NONE_VALUE, type Question } from "@/lib/intake/questions";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentText, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 import { FinishSign } from "@/app/book/[slug]/visit/finish/FinishSign";
+import { clientAppointmentText } from "@/lib/sms/client-sms-availability";
 
 const calls = vi.hoisted(() => ({ push: vi.fn(), release: vi.fn(), finish: vi.fn(), save: vi.fn(), submitIntake: vi.fn() }));
 vi.mock("@/app/book/[slug]/visit/finish/actions", () => ({ finishBookingAction: calls.finish }));
@@ -48,7 +50,7 @@ function harness() {
 
 const completeResponses = () => Object.fromEntries(INTAKE_STEPS.flatMap((step) => step.questions).filter((q) => q.required).map((question) => [question.key, fixtureAnswer(question)]));
 const intakeAt = (initialStep: number, initialResponses: Record<string, unknown>) => ({
-  ok: true as const, token: "synthetic-intake", studioName: "Test studio", initialStep,
+  ok: true as const, token: "synthetic-intake", studioName: "Test studio", textingName: "Test studio", initialStep,
   initialResponses, initialRevision: "original", questionnaireSnapshot: null, alreadySubmitted: false, consentForms: [],
 });
 
@@ -143,7 +145,7 @@ it("asks how they heard about the studio once and keeps that answer on the intak
     await act(async () => root.render(createElement(FinishSign, {
       holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),
       consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today",
-      firstBooking: { studioName: "Test studio", smsFingerprint: null }, hiddenIntakeKeys: ["referral_source"],
+      firstBooking: { smsText: appointmentSmsConsentText("Test studio"), smsFingerprint: null }, hiddenIntakeKeys: ["referral_source"],
     })));
     expect(host.querySelectorAll('select[name="referral_source"], #referral_source')).toHaveLength(0);
     await click(findButton("Continue to review"));
@@ -196,8 +198,8 @@ it("points at the first unchecked form or missing signature with an inline error
 
 it.each([
   { firstBooking: null, sms: false },
-  { firstBooking: { studioName: "Test studio", smsFingerprint: "synthetic-fingerprint" }, sms: false },
-  { firstBooking: { studioName: "Test studio", smsFingerprint: "synthetic-fingerprint" }, sms: true },
+  { firstBooking: { smsText: appointmentSmsConsentText("Test studio"), smsFingerprint: "synthetic-fingerprint" }, sms: false },
+  { firstBooking: { smsText: appointmentSmsConsentText("Test studio"), smsFingerprint: "synthetic-fingerprint" }, sms: true },
 ])("collects optional choices only for verified first visits ($firstBooking / $sms)", async ({ firstBooking, sms }) => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -230,10 +232,52 @@ it.each([
     expect(calls.finish).toHaveBeenCalledOnce();
     const payload = calls.finish.mock.calls[0][0] as FormData;
     expect(payload.get("sms_phone_fingerprint")).toBe(sms ? "synthetic-fingerprint" : null);
+    expect(payload.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD)).toBe(sms ? smsConsentShown(firstBooking!.smsText) : null);
     expect(payload.get("marketing_analytics_consent")).toBe(firstBooking ? "false" : null);
     expect(payload.get("referral_source")).toBe(sms ? "instagram" : null);
   } finally {
     act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("first-visit review never carries a checked text choice to a new purpose or phone", async () => {
+  const { host, root, findButton, click } = harness();
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
+  const render = (reminder: boolean, smsFingerprint: string | null) => act(async () => {
+    const smsText = clientAppointmentText(appointmentSmsConsentText("Test studio"), {
+      confirmations: !reminder, reminder_24h: reminder, reminder_2h: false,
+    }, "Test studio")!;
+    root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: null, consents: [], policy: null, clientName: "Test client",
+      reminders: null, dueLine: "$0 due today", firstBooking: { smsText, smsFingerprint },
+    }));
+  });
+  const box = () => host.querySelector<HTMLInputElement>('input[name="sms_consent_checkbox"]')!;
+  try {
+    await render(false, "first");
+    expect(box().checked).toBe(false);
+    expect(host.textContent).toContain("only booking confirmations by text.");
+    expect(host.textContent).toContain("I agree to receive only booking confirmations by text from Test studio through Hone.");
+    expect(host.textContent).not.toContain("requested waitlist notifications");
+    await click(box());
+    await click(host.querySelector<HTMLInputElement>('input[name="accuracy"]')!);
+    await render(true, "first");
+    expect(host.textContent).toContain("only 24-hour reminders by text.");
+    expect(box().checked).toBe(false);
+    await click(box());
+    await render(true, "second");
+    expect(box().checked).toBe(false);
+    await render(true, null);
+    expect(box()).toBeNull();
+    await click(findButton("Confirm booking"));
+    expect(calls.finish).toHaveBeenCalledOnce();
+    const payload = calls.finish.mock.calls[0][0] as FormData;
+    expect(payload.get("sms_phone_fingerprint")).toBeNull();
+    expect(payload.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD)).toBeNull();
+    expect(payload.get("marketing_analytics_consent")).toBe("false");
+  } finally {
+    await act(async () => root.unmount());
     host.remove();
   }
 });

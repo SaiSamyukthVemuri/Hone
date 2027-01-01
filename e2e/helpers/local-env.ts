@@ -30,6 +30,7 @@ import os from "node:os";
 import path from "node:path";
 import { resendLedgerPath } from "./resend-ledger-config";
 import { twilioEgressLogPath, withTwilioEgressFake } from "./twilio-egress-config";
+import { SMS_HASH_TEST_ENV } from "../../tests/stubs/sms-hash-test-env";
 
 const LOCAL_SUPABASE_URL = "http://127.0.0.1:54321";
 const LOCAL_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
@@ -195,6 +196,16 @@ export function withSentryEgressGuard(existing: string | undefined): string {
 // LOCAL stack. Nothing here is a real secret.
 // HON-130: autosaved note drafts are OFF everywhere except this ONE synthetic studio id, in the disposable local browser stack only.
 export const E2E_NOTE_DRAFTS_STUDIO_ID = "d0d0d0d0-1300-4130-8130-000000000130";
+export const E2E_SMS_STUDIO_IDS = [
+  "d0d0d0d0-0930-4930-8930-000000000931",
+  "d0d0d0d0-0930-4930-8930-000000000932",
+  // HON-93 shared notification number: a Canadian studio with no number of its own, and a US studio, both listed.
+  "d0d0d0d0-0930-4930-8930-000000000933",
+  "d0d0d0d0-0930-4930-8930-000000000934",
+] as const;
+// HON-250: the one studio e2e/us-toll-free-signup.spec.ts sets up a toll-free number for. Never an id above: specs share one
+// database, so a studio another spec seeded as Canadian would open on the shared number.
+export const E2E_US_TOLL_FREE_STUDIO_ID = "d0d0d0d0-0930-4930-8930-000000000935";
 
 // HON-70: the paid signup purchase proof (e2e/paid-signup-purchase.spec.ts) in Stripe TEST mode. Forwarded only when the
 // outer process sets HONE_E2E_PAID_SIGNUP_STRIPE_TEST=1 for a dedicated run, so every ordinary run keeps self-serve
@@ -224,6 +235,8 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
   // Sign-in by the emailed code beside the link, as on production (e2e/email-code-sign-in.spec.ts).
   HONE_LOGIN_CODE_ENTRY_ENABLED: "true",
+  HONE_SMS_STUDIO_ALLOWLIST: [...E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID].join(","),
+  HONE_SMS_OWN_NUMBER_STUDIOS: E2E_US_TOLL_FREE_STUDIO_ID,
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
   // HELD portrait policy: OFF unless the outer process explicitly enables it
@@ -265,6 +278,8 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   // receives to this file (outside the repo, under the OS temp dir). A spec
   // reads it through e2e/helpers/resend-ledger.ts to prove who was emailed.
   HONE_E2E_FAKE_RESEND_LEDGER: resendLedgerPath(E2E_WORKTREE, E2E_APP_PORT),
+  // Constraint: bodies are kept for @harness.local recipients only. appointment-consent-email.spec.ts reads its link there.
+  HONE_E2E_FAKE_RESEND_LEDGER_BODIES: "1",
   // HON-84: the one-per-studio signup email goes to a harness inbox that asks the fake to ACCEPT, so its single send is
   // observable in the ledger (e2e/studio-signup-alert.spec.ts). It is sent only when an owner invitation is linked, never on an
   // ordinary sign-in, so other specs' ledgers are unaffected unless they accept an owner invitation.
@@ -358,6 +373,14 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "dummy-twilio-token",
   TWILIO_FROM_NUMBER: "+15555550100",
+  // HON-250: number setup runs on the in-memory fake provider (never live: TWILIO_HONE_REGISTRATION_ENABLED stays unset).
+  HONE_SMS_PROVISIONING_FAKE: "allow",
+  TWILIO_WEBHOOK_BASE_URL: E2E_APP_ORIGIN,
+  TWILIO_HONE_ACCOUNT_SID: "AC22222222222222222222222222222222",
+  TWILIO_HONE_AUTH_TOKEN: "2".repeat(32),
+  TWILIO_HONE_SENDING_ENABLED: "true",
+  TWILIO_HONE_NOTIFICATION_EMAIL: "texting-verifications@harness.local",
+  ...SMS_HASH_TEST_ENV,
   STRIPE_SECRET_KEY: "sk_test_dummy",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy",
   STRIPE_WEBHOOK_SECRET: "whsec_dummy",

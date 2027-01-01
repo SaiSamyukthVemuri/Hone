@@ -1,4 +1,8 @@
 import "server-only";
+import { outboundSmsFence } from "@/lib/sms/twilio";
+import { legacyAccountServes } from "@/lib/sms/studio-sender";
+import { legacyCredentials } from "@/lib/sms/twilio-account";
+import { createAdminClient } from "@/lib/supabase/admin-server";
 import { liveMobileVerificationArmed } from "./arming";
 import { isSupportedSmsDestination } from "@/lib/sms/phone";
 import type {
@@ -7,6 +11,7 @@ import type {
   VerificationDestination,
   VerificationStartOutcome,
 } from "./types";
+
 
 const VERIFY_BASE = "https://verify.twilio.com/v2";
 
@@ -20,13 +25,21 @@ type Config = {
   serviceSid: string;
 };
 
-function readConfig(): Config | null {
+async function servedByLegacyAccount(studioId: string): Promise<boolean> {
+  try {
+    return await legacyAccountServes(createAdminClient(), studioId);
+  } catch {
+    return false;
+  }
+}
+
+// Security: codes leave the older account only; any other studio, or an unreadable answer, gets none.
+async function readConfig(studioId: string): Promise<Config | null> {
   if (!liveMobileVerificationArmed()) return null;
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const credentials = legacyCredentials();
   const serviceSid = process.env.TWILIO_VERIFY_SERVICE_SID;
-  if (!accountSid || !authToken || !serviceSid) return null;
-  return { accountSid, authToken, serviceSid };
+  if (!credentials || !serviceSid || !(await servedByLegacyAccount(studioId))) return null;
+  return { ...credentials, serviceSid };
 }
 
 type RawResponse = { status: number; json: unknown };
@@ -82,7 +95,8 @@ const CHECK_REJECTION_CODES = new Set<number>([60202]);
 
 export class TwilioVerifyProvider implements MobileVerificationProvider {
   async start(destination: VerificationDestination): Promise<VerificationStartOutcome> {
-    const config = readConfig();
+    if (!outboundSmsFence().allowed) return "unavailable";
+    const config = await readConfig(destination.studioId);
     if (!config) return "unavailable";
     if (!isSupportedSmsDestination(destination.e164)) return "refused";
 
@@ -117,7 +131,7 @@ export class TwilioVerifyProvider implements MobileVerificationProvider {
     destination: VerificationDestination,
     code: string,
   ): Promise<VerificationCheckOutcome> {
-    const config = readConfig();
+    const config = await readConfig(destination.studioId);
     if (!config) return "unavailable";
 
     const form = new URLSearchParams();

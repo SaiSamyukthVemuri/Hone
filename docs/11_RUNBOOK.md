@@ -246,6 +246,8 @@ select id, status, starts_at,
 
 ## Failed SMS handling
 
+When someone still receives email only after START, check for an independent STOP on the other sender or missing copy evidence. Confirm the sender mapping and the 0730 permission reader in the approved environment. Never change consent records or replay a send to diagnose this. See [the texting activation runbook](runbooks/sms-p0-activation.md). During the shared hold also check whether an incomplete linked account history or a changed account list prevented the send. Keep that recipient on email while evidence is incomplete.
+
 ```sql
 select appointment_id, kind, claimed_at, sent_at, twilio_sid,
        failure_code, failure_message
@@ -357,7 +359,7 @@ New customers accept the published version at sign-up from the publish day. This
 Admin, **Terms notice** sends one email to each owner, practitioner and receptionist who had a Hone account before the publish day, about the version that is published (`POLICY_PUBLISHED_ON`). Migrations `0607` and `0668` must be applied.
 The words, the recipients and the day each need the approval of Hone's owner first.
 
-Moving the publish day: `node scripts/set-policy-publish-day.mjs YYYY-MM-DD` sets the pages, migration `0596` (only while it is not applied) and the schema snapshot. Commit, and build the `0596` package again. A second full test run is not needed when `node scripts/set-policy-publish-day.mjs --same-as <tested commit>` answers `SAME`: then only the day differs from the commit that was tested with a real day.
+Moving the publish day: `node scripts/set-policy-publish-day.mjs YYYY-MM-DD` sets the pages, migration `0596` (only while it is not applied) and the schema snapshot, and prints the value for `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`. Commit, and build the `0596` package again. Texting has a later day of its own for the Privacy Policy and the SMS Terms: `node scripts/set-policy-publish-day.mjs --privacy YYYY-MM-DD` sets the pages, migration `0664`, its rollback and the snapshot. On the release day, `--privacy-check` fails when that day is earlier than the day in Toronto. A second full test run is not needed when `node scripts/set-policy-publish-day.mjs --same-as <tested commit>` answers `SAME`: then only the day differs from the commit that was tested with a real day.
 
 1. On the publish day or any later day, after the new Terms and Privacy pages are live, open the links in the email. The email names the day 31 days after the day it is sent (Toronto time), so a later sending only moves the day.
 2. Check both lists. Hone leaves out: a studio without an active owner (closed, or not joined yet), an agreement marked internal, an address on `ADMIN_EMAILS` or at hone.care, a test address, a blocked or never confirmed login. An owner who accepted on or after the publish day stands in a list of their own and gets nothing until you tick "Include". Hone knows the day, not which version they saw, so check each one. Include whoever had the older version or an older studio: somebody who joined that day before the new pages were live, a new owner of an older studio, an owner who came back. Addresses that differ only after a plus sign count as one person and only the first gets it; if they are two people, write to the other one by hand. **A studio from before agreements carries no mark that it is Hone's own.** One whose name says demo, test, sandbox, sample or internal starts as "Leave out"; tick every other one by hand. Each tick is saved at once, and stays after loading the page again and for a later publish day, until somebody clears it.
@@ -452,7 +454,7 @@ Warning alerts (the operator dashboard surface, not paging):
 | Event | Surface | Most likely cause |
 |---|---|---|
 | `email_send_gave_up` | `lib/email/send-appointment.ts:logEmailFailure` | 3 failed Resend attempts on the same appointment + email type |
-| `sms_send_failed` | `lib/sms/send-appointment.ts:logSmsFailure` | Final-attempt SMS failure (non-retryable Twilio code or 3-strike). With `safe_details.reason` `claim_unavailable` or `suppression_check_failed`: a database request failed before a booking confirmation text, this run did not send it and nothing retries it; check the appointment and tell the client another way |
+| `sms_send_failed` | `lib/sms/send-appointment.ts:logSmsFailure` | Final-attempt SMS failure (non-retryable Twilio code or 3-strike). With `safe_details.reason` `claim_unavailable`, `suppression_check_failed`, `permission_read_failed` or `sender_read_failed`: the database gave no usable answer before a booking confirmation text, this run did not send it and nothing retries it; check the appointment and tell the client another way |
 | `recurring_break_materialization_failures` | `/api/cron/materialize-recurring-breaks` | At least one recurring-break rule failed; usually 23P01 collisions with manually-scheduled appointments |
 
 Resolving an alert (operator workflow):

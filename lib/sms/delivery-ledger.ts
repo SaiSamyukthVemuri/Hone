@@ -1,8 +1,13 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
 import type { SendSmsResult } from "./twilio";
 
+
+export type AppointmentChangePurpose = "appointment_cancellation" | "appointment_reschedule";
+
 export type SmsPurpose =
+  | AppointmentChangePurpose
   | "appointment_confirmation"
   | "appointment_reminder_24h"
   | "appointment_reminder_2h"
@@ -11,7 +16,7 @@ export type SmsPurpose =
 
 export type AppointmentSmsPurpose = Exclude<
   SmsPurpose,
-  "waitlist_invitation" | "waitlist_join_acknowledgement"
+  "waitlist_invitation" | "waitlist_join_acknowledgement" | AppointmentChangePurpose
 >;
 
 export const SMS_SKIP_REASONS = [
@@ -22,7 +27,13 @@ export const SMS_SKIP_REASONS = [
   "non_production_deployment",
   "provider_not_configured",
   "suppression_check_failed",
+  "no_approved_sender",
+  "sender_read_failed",
+  "studio_not_allowlisted",
+  "destination_blocked",
   "quiet_hours",
+  "reminder_superseded",
+  "reminder_claim_unavailable",
 ] as const;
 export const SMS_QUIET_HOURS_DEFERRED = "sms_quiet_hours_deferred";
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];
@@ -110,7 +121,9 @@ export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
             ? "non_production_deployment"
             : result.error === SMS_QUIET_HOURS_DEFERRED
               ? "quiet_hours"
-              : "provider_not_configured",
+              : result.error === TEXTING_LIMIT_REACHED || result.error === TEXTING_NOT_ON
+                ? "no_approved_sender"
+                : "provider_not_configured",
       };
     case "refused":
       return { outcome: "refused", providerErrorCode: result.providerErrorCode ?? null };
@@ -118,6 +131,7 @@ export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
       return { outcome: "unknown", providerErrorCode: result.providerErrorCode ?? null };
   }
 }
+
 
 function logLedger(event: string, fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));
@@ -365,6 +379,8 @@ const STATUS_RESULTS = new Set<string>([
   "invalid_input",
 ]);
 const PURPOSES = new Set<string>([
+  "appointment_cancellation",
+  "appointment_reschedule",
   "appointment_confirmation",
   "appointment_reminder_24h",
   "appointment_reminder_2h",

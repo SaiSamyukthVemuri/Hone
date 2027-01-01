@@ -4,8 +4,9 @@ import {
   costsMore, PLAN_CHANGE_CONSENT_VERSION, PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
 import { PLAN_KEYS, PLANS } from "@/lib/subscriptions/plans";
-import { COMMERCIAL_AGREEMENT, policyConsentGiven } from "@/lib/subscriptions/policy-consent";
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { COMMERCIAL_AGREEMENT } from "@/lib/subscriptions/policy-consent";
+import { POLICY_ACCEPTED, policyConsentGiven } from "@/lib/legal/policy-acceptance";
+import { POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { renewalDay } from "@/lib/subscriptions/renewal-day";
 import { savedPolicy } from "./helpers/saved-policy";
 
@@ -64,8 +65,8 @@ it("only a move to a dearer plan costs more", () => {
 });
 
 it("only the box of the Terms in force is an agreement, not one from a page with older Terms", () => {
-  expect(policyConsentGiven(POLICY_PUBLISHED_ON)).toBe(true);
-  for (const value of [null, "", "on", "true", "2026-11-22"]) expect(policyConsentGiven(value)).toBe(false);
+  expect(policyConsentGiven(POLICY_ACCEPTED)).toBe(true);
+  for (const value of [POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON, null, "", "on", "true", "2026-11-22"]) expect(policyConsentGiven(value)).toBe(false);
 });
 
 it.each([

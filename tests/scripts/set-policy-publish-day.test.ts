@@ -1,23 +1,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { POLICY_CORRECTED_ON } from "@/lib/legal/policy-dates";
-import { correctionMissing, onlyTheDayDiffers, planPublishDay } from "@/scripts/set-policy-publish-day.mjs";
+import { correctionMissing, onlyTheDayDiffers, planPrivacyDay, planPublishDay, privacyDayProblem } from "@/scripts/set-policy-publish-day.mjs";
+import { fileForVersion } from "../migrations/helpers/migration-state";
 
 const pages = readFileSync("lib/legal/policy-dates.ts", "utf8");
-// Constraint: 0596 comes in a release of its own, so its two lines are written out here.
-const migration = "is distinct from '2026-05-22'\n" + "as $$ select 'draft-2026-12-25'::text $$;\n".repeat(2);
+const migration = readFileSync("supabase/migrations/" + fileForVersion("0596"), "utf8");
 const plan = (over: Partial<Parameters<typeof planPublishDay>[0]> = {}) =>
   planPublishDay({ day: "2027-03-02", today: "2027-03-01", pending: true, pages, migration, ...over });
 
 describe("one command moves the publish day of the Terms", () => {
-  it("moves the pages and both saved versions together", () => {
+  it("moves the pages and both saved versions together, and names the hold day 31 days later", () => {
     const next = plan();
     expect(next.pages).toContain('POLICY_PUBLISHED_ON: string = "2027-03-02";');
-    expect(next.migration?.match(/select '2027-03-02'::text/g)).toHaveLength(2);
-  });
-
-  it("sets the pages alone while 0596 is not in the checkout", () => {
-    expect(plan({ migration: null })).toEqual({ pages: plan().pages, migration: null });
+    expect(next.migration.match(/select '2027-03-02'::text/g)).toHaveLength(2);
+    expect(next.hold).toBe("2027-04-02");
   });
 
   it("changes nothing else in either file", () => {
@@ -60,12 +57,61 @@ describe("the correction is public before the version that names it", () => {
   });
 });
 
+describe("the Privacy Policy and the SMS Terms get the later day of the texting release", () => {
+  const sql = readFileSync("supabase/migrations/" + fileForVersion("0664"), "utf8");
+  const back = readFileSync("supabase/rollbacks/0664_privacy_version_of_the_texting_release.down.sql", "utf8");
+  const privacy = (over: Partial<Parameters<typeof planPrivacyDay>[0]> = {}) =>
+    planPrivacyDay({ day: "2027-03-09", today: "2027-03-05", pending: true, pages: plan().pages, migration: sql, rollback: back, ...over });
+
+  it("moves the page's day and both days of 0664 together, and leaves the Terms where they are", () => {
+    const next = privacy();
+    expect(next.pages).toContain('POLICY_PUBLISHED_ON: string = "2027-03-02";');
+    expect(next.pages).toContain('PRIVACY_PUBLISHED_ON: string = "2027-03-09";');
+    expect(next.migration.match(/v_terms_day constant text := '2027-03-02';/g)).toHaveLength(2);
+    expect(next.migration.match(/v_texting_day constant text := '2027-03-09';/g)).toHaveLength(2);
+    expect(next.rollback).toContain("select '2027-03-02'::text");
+    expect(next.migration + next.rollback).not.toMatch(/'draft-2/);
+    expect(next.hold).toBe("2027-04-09");
+  });
+
+  it.each([
+    ["a day that is not real", { day: "2027-02-30" }, "Not a real day"],
+    ["a day that has passed", { day: "2027-03-04" }, "has passed"],
+    ["the day of the Terms", { day: "2027-03-02", today: "2027-03-01" }, "must be later"],
+    ["Terms without a day", { pages: pages.replace(/(POLICY_PUBLISHED_ON: string = ")[^"]*/, "$1draft-2027-02-01") }, "no publish day yet"],
+    ["an applied 0664", { pending: false }, "is applied and must not change"],
+    ["a 0664 in another shape", { migration: "select 1;" }, "nothing was changed"],
+  ])("refuses %s", (_name, over, message) => {
+    expect(() => privacy(over)).toThrow(message);
+  });
+
+  it("lets the texting release go only on the day its pages and 0664 name", () => {
+    const set = privacy();
+    expect(privacyDayProblem({ today: "2027-03-09", pages: set.pages, migration: set.migration })).toBeNull();
+    expect(privacyDayProblem({ today: "2027-03-10", pages: set.pages, migration: set.migration })).toContain("earlier than the release");
+    expect(privacyDayProblem({ today: "2027-03-08", pages: set.pages, migration: set.migration })).toContain("has not come yet");
+    expect(privacyDayProblem({ today: "2027-03-09", pages: set.pages, migration: sql })).toContain("0664 names another day");
+  });
+
+  it("another day of texting needs no second full run", () => {
+    const one = privacy(), other = privacy({ day: "2027-04-20" });
+    const files = (now: typeof one) => [
+      { file: "lib/legal/policy-dates.ts", tested: one.pages, now: now.pages },
+      { file: "supabase/migrations/" + fileForVersion("0664"), tested: one.migration, now: now.migration },
+      { file: "supabase/rollbacks/0664_privacy_version_of_the_texting_release.down.sql", tested: one.rollback, now: now.rollback },
+    ];
+    expect(onlyTheDayDiffers(files(other))).toBeNull();
+    expect(onlyTheDayDiffers(files({ ...other, migration: other.migration + "select 1;" }))).toContain("differs in more than the publish day");
+  });
+});
+
 describe("a changed day needs no second full run", () => {
-  const DATES = "lib/legal/policy-dates.ts", SAVED = "supabase/migrations/0596_policy_version_publish_day.sql", SNAPSHOT = "supabase/schema-snapshot.json";
+  const DATES = "lib/legal/policy-dates.ts", SAVED = "supabase/migrations/" + fileForVersion("0596"), SNAPSHOT = "supabase/schema-snapshot.json";
   const snapshot = readFileSync(SNAPSHOT, "utf8");
-  const one = plan(), other = plan({ day: "2027-04-09" });
+  const published = pages.replace(/(PRIVACY_PUBLISHED_ON: string = ")[^"]*/, "$1" + "2027-05-01");
+  const one = plan({ pages: published }), other = plan({ day: "2027-04-09", pages: published });
   const files = [
-    { file: DATES, tested: one.pages, now: other.pages }, { file: SAVED, tested: one.migration!, now: other.migration! },
+    { file: DATES, tested: one.pages, now: other.pages }, { file: SAVED, tested: one.migration, now: other.migration },
     { file: SNAPSHOT, tested: snapshot, now: snapshot.replace(/"sha256": "[0-9a-f]+"/, `"sha256": "${"a".repeat(64)}"`) },
   ];
   it("counts the run when only the day differs", () => {

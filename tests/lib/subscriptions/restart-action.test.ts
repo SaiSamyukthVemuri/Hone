@@ -1,9 +1,9 @@
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { restartSubscription } from "@/app/(app)/settings/subscription/actions";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { ENV_ON, fakeBilling, price, STUDIO_PRICE } from "./helpers/fake-billing-client";
-import { savedPolicy } from "./helpers/saved-policy";
+import { namingPolicy, savedPolicy } from "./helpers/saved-policy";
 
 // Codex P2 (settings/subscription/actions.ts:134, raised on #1820 against code it carries from #1878): a restart retry
 // more than a minute after the intent was claimed reused the claim time as "now", so the session's expiry fell under
@@ -27,12 +27,12 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "owner-1", email: "owner@example.test" } } }) } }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? h.consents(args) : h.admin(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: namingPolicy((fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? h.consents(args) : h.admin(fn, args))) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: h.billing }));
 
-const agreed = { charge_consent: chargeConsentValue("studio"), consent: POLICY_PUBLISHED_ON };
+const agreed = { charge_consent: chargeConsentValue("studio"), consent: POLICY_ACCEPTED };
 function restart(fields: Record<string, string> = agreed) {
   const form = new FormData();
   for (const [name, value] of Object.entries(fields)) form.set(name, value);
@@ -153,7 +153,7 @@ it("with no webhook signing secret, claims no restart and reopens no existing ch
 
 // A restart starts a new monthly charge, so it asks for the same two boxes as a first purchase.
 it.each([
-  ["no charge box", { consent: POLICY_PUBLISHED_ON }, "error=charge"],
+  ["no charge box", { consent: POLICY_ACCEPTED }, "error=charge"],
   ["the charge box of the other plan", { ...agreed, charge_consent: chargeConsentValue("solo") }, "error=charge"],
   ["no Terms box", { charge_consent: agreed.charge_consent }, "error=consent"],
 ])("restarts nothing with %s", async (_label, fields, answer) => {

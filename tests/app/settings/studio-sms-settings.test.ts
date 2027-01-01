@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+const mayEnable = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(app)/settings/integrations/text-messaging/text-setting-permission", () => ({ canEnableTextSetting: mayEnable }));
 const state = vi.hoisted(() => ({
   role: "owner" as string,
   error: null as { code?: string; message: string } | null,
@@ -8,7 +10,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => state.revalidated.push(p) }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: state.role }, studio: { id: "studio-a", created_at: "2026-05-01T00:00:00Z" } }),
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: state.role, active: true, user_id: "owner", studio_id: "studio-a" }, studio: { id: "studio-a" } }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -30,19 +32,33 @@ function form(v: Record<string, string>): FormData {
 }
 const ALL = { send_confirmation_sms: "true", send_24h_sms_reminders: "false", send_2h_sms_reminders: "true" };
 beforeEach(() => {
+  mayEnable.mockReset().mockResolvedValue(true);
   state.role = "owner";
   state.error = null;
   state.updates.length = 0;
   state.revalidated.length = 0;
 });
 describe("setStudioSmsSettingsAction", () => {
+  it("checks every positive type against the current receipt and refuses an old selected studio", async () => {
+    expect((await setStudioSmsSettingsAction(form({ ...ALL, textingStudio: "studio-b" }))).ok).toBe(false);
+    expect(mayEnable).not.toHaveBeenCalled();
+    mayEnable.mockResolvedValue(false);
+    expect((await setStudioSmsSettingsAction(form({ ...ALL, textingStudio: "studio-a", pilotProof: "proof" }))).ok).toBe(false);
+    expect(mayEnable).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ role: "owner" }), "studio-a", {
+      enabling: ["send_confirmation_sms", "send_2h_sms_reminders"], proof: "proof",
+    });
+    expect(state.updates).toEqual([]);
+    expect(await setStudioSmsSettingsAction(form({ textingStudio: "studio-a", send_confirmation_sms: "false" }))).toEqual({ ok: true });
+    expect(mayEnable).toHaveBeenCalledTimes(1);
+    expect(state.updates).toEqual([{ id: "studio-a", patch: { send_confirmation_sms: false } }]);
+  });
   it("an owner writes exactly the three columns, for their own studio only", async () => {
     const r = await setStudioSmsSettingsAction(form(ALL));
     expect(r).toEqual({ ok: true });
     expect(state.updates).toEqual([
       { id: "studio-a", patch: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true } },
     ]);
-    expect(state.revalidated).toEqual(["/settings/studio"]);
+    expect(state.revalidated).toEqual(["/settings/studio", "/settings/integrations/text-messaging"]);
   });
   it("a practitioner or receptionist cannot change it and nothing is written", async () => {
     for (const role of ["practitioner", "receptionist"]) {
@@ -52,9 +68,15 @@ describe("setStudioSmsSettingsAction", () => {
     }
     expect(state.updates).toEqual([]);
   });
-  it("a partial or malformed submission is refused, never read as false", async () => {
-    for (const bad of [
-      { send_confirmation_sms: "true" },
+  it("writes only the switches that were sent, so one left out keeps its stored value", async () => {
+    const r = await setStudioSmsSettingsAction(form({ send_2h_sms_reminders: "false" }));
+    expect(r).toEqual({ ok: true });
+    expect(state.updates).toEqual([{ id: "studio-a", patch: { send_2h_sms_reminders: false } }]);
+  });
+  it("an empty or malformed submission is refused, never read as false", async () => {
+    for (const bad of <Record<string, string>[]>[
+      {},
+      { sms_enabled: "on" },
       { ...ALL, send_2h_sms_reminders: "yes" },
       { ...ALL, send_24h_sms_reminders: "" },
     ]) {
@@ -82,20 +104,12 @@ describe("cross-studio isolation (action level)", () => {
     ]);
   });
 });
-describe("both states render", () => {
-  it("shows each toggle as on or off from the stored value, and nothing is pre-enabled", async () => {
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { createElement } = await import("react");
-    const { SmsSettingsForm } = await import("@/app/(app)/settings/studio/SmsSettingsForm");
-    const off = renderToStaticMarkup(
-      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false } }),
-    );
-    expect(off.match(/aria-pressed="false"/g)?.length).toBe(3);
-    expect(off).not.toContain('aria-pressed="true"');
-    const mixed = renderToStaticMarkup(
-      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true } }),
-    );
-    expect(mixed.match(/aria-pressed="true"/g)?.length).toBe(2);
-    expect(mixed.match(/aria-pressed="false"/g)?.length).toBe(1);
-  });
+
+it("a late loss of eligibility blocks activation but never a withdrawal", async () => {
+  mayEnable.mockResolvedValue(false);
+  expect((await setStudioSmsSettingsAction(form(ALL))).ok).toBe(false);
+  expect(state.updates).toEqual([]);
+  expect(await setStudioSmsSettingsAction(form({ send_confirmation_sms: "false" }))).toEqual({ ok: true });
+  expect(mayEnable).toHaveBeenCalledTimes(1);
+  expect(state.updates).toEqual([{ id: "studio-a", patch: { send_confirmation_sms: false } }]);
 });

@@ -1257,7 +1257,7 @@ jobs:
     # minutes is still too slow and still worth investigating; it now reports
     # its own result instead of being cut mid-run and misread as a test failure.
     #
-    #   targeted  : target <15 min per shard, hard timeout 30 min  (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 below)
+    #   targeted  : target <15 min per shard, hard timeout 33 min  (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 -> 33 below)
     #   extended  : target <25 min per shard, hard timeout 35 min  (EXTENDED_SHARDS = 3 at BROWSER_WORKERS workers; they also run the native 3G proof, see AUGMENTED 35 below)
     #
     # SATURATE THEN SHARD (2 workers, 3 shards). Every runner used to run ONE
@@ -1268,7 +1268,7 @@ jobs:
     # one runner. Extended worst case: 56.9 / 3 = 19.0 min + 8.5 min setup + the
     # native 3G share (~3 min) = ~30.5 min, under 35. The targets above moved
     # because the shards now carry a third of the suite each, not a quarter.
-    # TARGETED 19 -> 30. The targeted shard count now equals the extended one
+    # 30 -> 33 with the texting specs: every group selected projects to 30.2 min a shard. TARGETED 19 -> 30. The targeted shard count now equals the extended one
     # (3), so the fourth targeted shard #1563 added for big selections is gone
     # and the per-shard load is bounded by the ceiling instead. At the worst
     # measured rate (56.9 min / 191 specs = 0.30 min per spec at 2 workers): a
@@ -1291,7 +1291,7 @@ jobs:
     # native 3G proof (a reused build and eight of its 24 cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
     # MERGE NOTE (hon8-slice, local): this combines production df33a762's 19-minute targeted ceiling with the stack's 35-minute augmented
     # ceiling. It RAISES extended from production's 25 to 35 because extended shards run the native proof; General must confirm at push.
-    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 30 }}
+    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 33 }}
     env:
       # Receipt upload needs the real local Storage API wherever Playwright assigns Books.
       BROWSER_EXCLUDE: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/books-acceptance.spec.ts')) && 'studio,imgproxy,realtime,edge-runtime,logflare,vector' || 'studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api' }}

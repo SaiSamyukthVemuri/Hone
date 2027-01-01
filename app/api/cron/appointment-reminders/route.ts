@@ -6,9 +6,7 @@ import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { detectReminderAuthorityMode, type ReminderAuthorityMode } from "@/lib/email/reminder-authority-mode";
 import {
   sendAppointmentReminderOperation,
-  claimEmailSendOutcome,
   logEmailFailure,
-  recordEmailResult,
   send24hReminderToClient,
   send2hReminderToClient,
   sendIntakeReminderToClient,
@@ -34,9 +32,11 @@ import type { Appointment, Client, Service, Studio } from "@/lib/types/database"
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { beginReminderHandoff, claimAppointmentReminder, recordAppointmentReminder, reminderClaimIsCurrent } from "@/lib/reminders/appointment-reminder-claim";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
+import { scheduleAppointmentChangeRecovery } from "@/lib/sms/appointment-change-jobs";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
@@ -50,7 +50,7 @@ type Joined = Appointment & {
   studio: Studio | null;
   client: Pick<
     Client,
-    "name" | "email" | "pending_email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"
+    "name" | "email" | "pending_email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at"
   > | null;
   practitioner: { display_name: string | null; email: string | null } | null;
 };
@@ -286,13 +286,16 @@ async function sendReminderPass(opts: {
     stats.skipped += 1;
     return;
   }
-  const claimOutcome = await claimEmailSendOutcome(admin, appt.id, emailType);
-  if (claimOutcome === "unavailable") return "claim_unavailable";
-  const claimed = claimOutcome === "claimed";
-  if (!claimed) {
+  const claimOutcome = await claimAppointmentReminder(admin, {
+    appointmentId: appt.id, channel: "email", kind: emailType,
+    windowStartIso: opts.windowStartIso, windowEndIso: opts.windowEndIso,
+  });
+  if (claimOutcome.result === "unavailable") return "claim_unavailable";
+  if (claimOutcome.result !== "claimed") {
     stats.skipped += 1;
     return;
   }
+  const held = claimOutcome.claim;
 
   const { data: fresh, error: freshError } = await admin
     .from("appointments")
@@ -313,7 +316,7 @@ async function sendReminderPass(opts: {
     .maybeSingle();
   if (liveClientError) throw new Error("reminder client state unavailable");
   if (liveClient?.archived_at) {
-    await recordEmailResult(admin, appt.id, emailType, false);
+    await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
     return;
   }
@@ -346,7 +349,7 @@ async function sendReminderPass(opts: {
     intakeEnabled = liveIntakeEnabled;
   }
   if (!wantsReminder && !liveIntakeEnabled) {
-    await recordEmailResult(admin, appt.id, emailType, false);
+    await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
     return;
   }
@@ -357,7 +360,7 @@ async function sendReminderPass(opts: {
   const intakeIncomplete = intake?.status === "in_progress";
 
   if (!wantsReminder && !intakeIncomplete) {
-    await recordEmailResult(admin, appt.id, emailType, false);
+    await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
     return;
   }
@@ -370,12 +373,15 @@ async function sendReminderPass(opts: {
       ? generateIntakeLinkUrl(intake.id, appOrigin)
       : null;
 
-  let result: EmailSendResult;
+  const studio = appt.studio;
+  const clientName = appt.client.name;
+  const clientEmail = appt.client.email;
+  let dispatch: () => Promise<EmailSendResult>;
 
   if (wantsReminder) {
     const token = generateCancellationToken(appt.id, new Date(appt.starts_at));
     if (!token) {
-      await recordEmailResult(admin, appt.id, emailType, false);
+      await recordAppointmentReminder(admin, held, false);
       logEmailFailure({
         appointmentId: appt.id,
         emailType,
@@ -416,31 +422,51 @@ async function sendReminderPass(opts: {
       : null;
     const sendFn =
       opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
-    result = await sendFn({
+    dispatch = () => sendFn({
       appointment: appt,
       service: appt.service,
-      studio: appt.studio,
+      studio,
       practitionerDisplayName: practitionerName,
-      clientName: appt.client.name,
-      clientEmail: appt.client.email,
+      clientName,
+      clientEmail,
       cancellationUrl,
       rescheduleUrl,
       treatmentTimeLine,
       intakeUrl,
     });
   } else {
-    result = await sendIntakeReminderToClient({
+    dispatch = () => sendIntakeReminderToClient({
       kind: opts.kind,
       appointmentId: appt.id,
-      clientEmail: appt.client.email,
-      studioName: appt.studio.name,
+      clientEmail,
+      studioName: studio.name,
       startsAt: new Date(appt.starts_at),
-      timezone: appt.studio.timezone,
+      timezone: studio.timezone,
       intakeUrl: intakeUrl as string,
     });
   }
 
-  await recordEmailResult(admin, appt.id, emailType, result.ok);
+  // Constraint: all preparation reads must finish before the final check for a move or cancellation.
+  const currency = await reminderClaimIsCurrent(admin, held);
+  if (currency !== "current") {
+    await recordAppointmentReminder(admin, held, false);
+    stats.skipped += 1;
+    return currency === "unavailable" ? "claim_unavailable" : undefined;
+  }
+
+  const handoff = await beginReminderHandoff(admin, held, {
+    studioId: appt.studio_id, clientId: appt.client_id, destination: clientEmail,
+    timezone: studio.timezone, intakeOnly: !wantsReminder,
+  });
+  if (handoff !== "current") {
+    await recordAppointmentReminder(admin, held, false);
+    stats.skipped += 1;
+    return handoff === "unavailable" ? "claim_unavailable" : undefined;
+  }
+  const result: EmailSendResult = await dispatch().catch(() => ({ ok: false, error: "unknown", retryable: false } as const));
+  const uncertain = !result.ok && result.definiteReminderRefusal !== true &&
+    !["not_configured", "no_recipient", "invalid_recipient"].includes(result.error);
+  await recordAppointmentReminder(admin, held, result.ok, { uncertain });
   if (result.ok) {
     // Constraint: stamp intake-link metadata only when the sent email actually carried the link.
     if (intakeUrl && intake) {
@@ -453,7 +479,7 @@ async function sendReminderPass(opts: {
       appointmentId: appt.id,
       emailType,
       error: result.error,
-      retryable: result.retryable,
+      retryable: !uncertain && result.retryable,
       attemptNumber,
       studioId: appt.studio.id,
     });
@@ -462,7 +488,7 @@ async function sendReminderPass(opts: {
       appointmentId: appt.id,
       emailType,
       attemptNumber,
-      retryable: result.retryable,
+      retryable: !uncertain && result.retryable,
       reason: "send_failed",
       intakeCtaIncluded: intakeUrl !== null,
     });
@@ -536,14 +562,14 @@ async function sendSmsReminderPass(opts: {
 
   const { data: recipient, error: recipientError } = await admin
     .from("appointments")
-    .select("status, client_id, client:clients(phone, sms_consent_at, sms_opted_out_at, archived_at), studio:studios(send_24h_sms_reminders, send_2h_sms_reminders)")
+    .select("status, client_id, client:clients(phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at), studio:studios(send_24h_sms_reminders, send_2h_sms_reminders)")
     .eq("id", appt.id)
     .eq("studio_id", appt.studio.id)
     .maybeSingle();
   const current = recipient as unknown as {
     status: string;
     client_id: string;
-    client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"> | Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at">[] | null;
+    client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at"> | Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at">[] | null;
     studio: Pick<Studio, "send_24h_sms_reminders" | "send_2h_sms_reminders"> | Pick<Studio, "send_24h_sms_reminders" | "send_2h_sms_reminders">[] | null;
   } | null;
   const currentClient = pickRel(current?.client ?? null);
@@ -570,6 +596,7 @@ async function sendSmsReminderPass(opts: {
   const result = await sendFn({
     admin,
     appointmentId: appt.id,
+    clientId: appt.client_id,
     window: { startIso: appt.starts_at, endIso: appt.starts_at },
     timezone: appt.studio.timezone,
     studio: { ...appt.studio, ...currentStudio },
@@ -764,6 +791,7 @@ export async function GET(req: Request) {
 
     const lead_alerts = await runLeadAlertRecovery(startedAt);
 
+    scheduleAppointmentChangeRecovery(admin, startedAt);
     return NextResponse.json({
       ok: true,
       reminder_24h,

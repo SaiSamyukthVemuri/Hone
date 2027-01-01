@@ -6,7 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { chargeConsentGiven, recordCheckoutConsents } from "@/lib/subscriptions/charge-consent";
-import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
+import { CURRENT_POLICY_HEADERS, databaseSavesCurrentPolicy, policyConsentGiven } from "@/lib/legal/policy-acceptance";
+import { policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 import {
   createSubscriptionCheckout,
   CHECKOUT_SESSION_TTL_SECONDS,
@@ -83,7 +84,7 @@ export async function beginStudioCheckout(form: FormData) {
   const country = parseStudioCountry(form.get("country"));
   const chosen = "plan=" + plan + (country ? "&country=" + country : "");
   return runStudioCheckout(form, {
-    admin: () => createAdminClient(),
+    admin: () => createAdminClient(CURRENT_POLICY_HEADERS),
     claim: (db, user, p, studio, owner, country) =>
       db.rpc("claim_hone_signup", { p_user: user, p_plan: p, p_studio: studio, p_owner: owner, p_country: country }),
     at: (reason) => "/no-access?reason=" + reason + (plan && reason.startsWith("checkout-") ? "&" + chosen : ""),
@@ -104,7 +105,7 @@ export async function beginAnotherStudioCheckout(form: FormData) {
   if (form.get("confirm_another") !== "yes" || typeof request !== "string" || !REQUEST_TOKEN.test(request))
     redirect(back + "&reason=another-confirm");
   return runStudioCheckout(form, {
-    admin: () => createAdminClient(),
+    admin: () => createAdminClient(CURRENT_POLICY_HEADERS),
     ours: (attempt) => attempt.intent !== "existing",
     handOver: async (db, user, attempt) => {
       if (attempt.intent !== "first") return true;
@@ -132,7 +133,7 @@ export async function beginStudioPlanCheckout(studioId: string, form: FormData) 
   const back = "/settings/subscription";
   if (typeof request !== "string" || !REQUEST_TOKEN.test(request) || !REQUEST_TOKEN.test(studioId)) redirect(back + "?reason=checkout-unavailable");
   return runStudioCheckout(form, {
-    admin: () => createAdminClient(),
+    admin: () => createAdminClient(CURRENT_POLICY_HEADERS),
     claim: (db, user, p, _studio, owner, country) =>
       db.rpc("claim_hone_studio_plan", { p_user: user, p_studio: studioId, p_plan: p, p_request: request, p_owner: owner, p_country: country }),
     ours: (attempt) => attempt.target === studioId.toLowerCase(),
@@ -187,6 +188,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode): Promise<ne
   try {
     const client = createBillingStripeClient(process.env);
     admin = mode.admin();
+    if (!(await databaseSavesCurrentPolicy(admin))) throw new PolicyVersionNotSaved("policy_version_not_in_force");
     const { data, error } = await mode.claim(admin, user.id, plan, studio, owner, answered);
     if (error || !data) throw new Error("claim_failed");
     const a = data as Attempt;

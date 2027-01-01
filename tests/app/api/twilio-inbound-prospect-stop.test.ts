@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { candidateRows, pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
 const h: {
+  shortStop: boolean;
+  shortStopCalls: number;
+  stopStateReads: number;
   clients: Row[];
   prospects: Row[];
   clientSource: PagedSource;
@@ -9,6 +13,7 @@ const h: {
   clientPageFail: number | null;
   prospectPageFail: number | null;
   validSignature: boolean;
+  alertFailure: null | string;
   clientUpdates: Array<{ id: string }>;
   suppressCalls: Array<{ ids: string[]; optedAt: string }>;
   audits: Array<{ entity_type: string; entity_id: string; studio_id: string; metadata: Record<string, unknown> }>;
@@ -17,10 +22,11 @@ const h: {
   failProspectScan: boolean;
   failProspectSuppress: boolean;
 } = {
+  shortStop: false, shortStopCalls: 0, stopStateReads: 0,
   clients: [], prospects: [],
   clientSource: pagedSource(() => []), prospectSource: pagedSource(() => []),
   clientPageFail: null, prospectPageFail: null,
-  validSignature: true,
+  validSignature: true, alertFailure: null,
   clientUpdates: [], suppressCalls: [], audits: [],
   failClientUpdate: false, failClientScan: false, failProspectScan: false, failProspectSuppress: false,
 };
@@ -31,6 +37,9 @@ vi.mock("@/lib/sms/twilio", async (importOriginal) => {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
+      if (table === "ops_alerts") {
+        return { insert: () => Promise.resolve({ error: h.alertFailure ? { code: h.alertFailure } : null }) };
+      }
       if (table === "audit_logs") {
         return {
           insert(rows: typeof h.audits) {
@@ -53,6 +62,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       };
     },
     rpc(fn: string, args?: Record<string, unknown>) {
+      if (fn === "record_signed_sms_keyword") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.record_signed_sms_keyword(p_kind, p_phone) in the schema cache", hint: null } });
+      if (fn === "sms_stop_event_state") h.stopStateReads++;
+      // Constraint: migration 0423 records the receipt but has no normalized phone for a seven-digit origin.
+      if (fn === "record_sms_keyword" && args?.p_kind === "stop" && h.shortStop) {
+        h.shortStopCalls++;
+        return Promise.resolve({ data: "nothing_to_stop", error: null }) as never;
+      }
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       if (fn === "waitlist_prospect_suppression_candidates") return h.prospectSource.query();
       if (fn === "suppress_waitlist_prospects") {
         const ids = (args?.p_entry_ids as string[]) ?? [];
@@ -83,9 +101,13 @@ function post(body: Record<string, string>) {
 const stop = (from: string, to = "+15550001111") => post({ From: from, To: to, Body: "STOP", MessageSid: "SM1" });
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  h.shortStop = false;
+  h.shortStopCalls = 0;
+  h.stopStateReads = 0;
   h.clients = [];
   h.prospects = [];
   h.validSignature = true;
+  h.alertFailure = null;
   h.clientUpdates = [];
   h.suppressCalls = [];
   h.audits = [];
@@ -112,6 +134,22 @@ describe("a prospect-only phone is suppressed", () => {
     expect(audit?.metadata.suppression_scope).toBe("phone_wide");
   });
 });
+describe("a STOP audit row keeps no part of the person's number", () => {
+  it("neither the client nor the prospect audit row has a from field, or any digits of the sender", async () => {
+    h.clients = [P("c1", "s1", "+16475551234")];
+    h.prospects = [P("e1", "s1", "647-555-1234")];
+    const res = await stop("+16475551234");
+    expect(res.status).toBe(200);
+    const rows = h.audits.filter((a) => a.entity_id === "c1" || a.entity_id === "e1");
+    expect(rows.map((a) => a.entity_type).sort()).toEqual(["client", "new_client_waitlist_entry"]);
+    for (const row of rows) {
+      expect(row.metadata, row.entity_type).not.toHaveProperty("from");
+      expect(JSON.stringify(row.metadata), row.entity_type).not.toMatch(/34\b|\*\*\*34/);
+      expect(row.metadata.twilio_message_sid, row.entity_type).toBeDefined();
+      expect(row.metadata.suppression_scope, row.entity_type).toBe("phone_wide");
+    }
+  });
+});
 describe("the client path is unchanged", () => {
   it("a client-only phone still suppresses exactly as before", async () => {
     h.clients = [P("c1", "s1", "+16475551234")];
@@ -123,6 +161,23 @@ describe("the client path is unchanged", () => {
   });
 });
 describe("one human, two record types", () => {
+  it.each(["555-0123", "555 0123", "5550123"].flatMap(from => [true, false].map(shortStop => ({ from, shortStop }))))(
+    "the older ledger suppresses exact matches for $from, with nothing_to_stop $shortStop", async ({ from, shortStop }) => {
+      h.shortStop = shortStop;
+      h.clients = [P("c1", "s1", "5550123"), P("c2", "s2", "+16045550123")];
+      h.prospects = [P("e1", "s2", "555-0123"), P("e2", "s1", "604 555 0123")];
+      const res = await stop(from);
+      expect(res.status).toBe(200);
+      expect(h.shortStopCalls).toBe(shortStop ? 1 : 0);
+      expect(h.stopStateReads).toBe(shortStop ? 0 : 1);
+      expect(await res.text()).not.toContain("<Message>");
+      expect(h.clientUpdates).toEqual([{ id: "c1" }]);
+      expect(h.suppressCalls.map(call => call.ids)).toEqual([["e1"]]);
+      expect(h.audits.map(a => [a.studio_id, a.entity_id]).sort()).toEqual([["s1", "c1"], ["s2", "e1"]]);
+      expect(h.audits.every(record => record.metadata.suppression_scope === "phone_wide")).toBe(true);
+      expect(JSON.stringify(h.audits)).not.toContain("0123");
+    },
+  );
   it("the same phone as client AND prospect suppresses BOTH", async () => {
     h.clients = [P("c1", "s1", "647 555 1234")];
     h.prospects = [P("e1", "s1", "(647) 555-1234")];
@@ -336,8 +391,10 @@ describe("MSG-007 success-path log privacy", () => {
       expect.objectContaining({ event: "twilio_inbound_non_stop", messageSid: "SM2" }),
     );
   });
-  it("a STOP with no usable digits logs no fragment of what was sent", async () => {
+  it("a STOP with no usable digits logs no fragment of what was sent", async ({ onTestFinished }) => {
     const { logs, expectMinimumNecessary } = await capture();
+    const outbox = vi.spyOn(await import("@/lib/ops/alert-email"), "notifyCriticalOpsAlert").mockResolvedValue(undefined);
+    onTestFinished(() => { outbox.mockRestore(); });
     const res = await post({ From: "ab-cd-ef-gh", To: TO, Body: "STOP", MessageSid: "SM3" });
     expect(res.status).toBe(200);
     expectMinimumNecessary(logs.text(), { phones: [TO] });
@@ -345,6 +402,39 @@ describe("MSG-007 success-path log privacy", () => {
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "twilio_inbound_stop_no_digits", messageSid: "SM3" }),
     );
+    expect(outbox).toHaveBeenCalledTimes(1);
+    expect(outbox).toHaveBeenCalledWith(expect.objectContaining({ event: "twilio_inbound_stop_record_failed", studioId: null, clientId: null }));
+    const letter = JSON.stringify(outbox.mock.calls);
+    expectMinimumNecessary(letter, { phones: [TO], bodies: ["STOP", "ab-cd-ef-gh"] });
+    expect(letter).not.toContain("ab");
+  });
+  it("cannot acknowledge an unrecorded alert, and a persisted duplicate does not notify twice", async ({ onTestFinished }) => {
+    const { logs, expectMinimumNecessary } = await capture();
+    const outbox = vi.spyOn(await import("@/lib/ops/alert-email"), "notifyCriticalOpsAlert").mockResolvedValue(undefined);
+    onTestFinished(() => { outbox.mockRestore(); });
+    const data = { From: "not-an-address", To: TO, Body: "STOP", MessageSid: "SMX1" };
+    h.alertFailure = "XX000";
+    const failure = await post(data);
+    expect([failure.status, await failure.json()]).toEqual([500, { ok: false }]);
+    h.alertFailure = null;
+    expect((await post(data)).status).toBe(200);
+    const calls = outbox.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    h.alertFailure = "23505";
+    expect((await post(data)).status).toBe(200);
+    expect(outbox).toHaveBeenCalledTimes(calls);
+    expectMinimumNecessary(logs.text(), { phones: [TO], bodies: [data.From, data.Body] });
+  });
+  it("keeps an unreadable origin out of operational logs even when alert delivery is not configured", async () => {
+    const { logs, expectMinimumNecessary } = await capture();
+    const from = "missing-xy-zq";
+    const res = await post({ From: from, To: TO, Body: "STOP", MessageSid: "SM9" });
+    expect(res.status).toBe(200);
+    expectMinimumNecessary(logs.text(), { phones: [TO], bodies: [from, "STOP"] });
+    expect(logs.text()).not.toContain("zq");
+    expect(logs.events()).toContainEqual(expect.objectContaining({
+      event: "twilio_inbound_stop_record_failed", severity: "critical", studio_id: null, client_id: null,
+    }));
   });
 });
 describe("STOP-family keywords record the opt-out and return an EMPTY response", () => {

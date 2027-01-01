@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { buttonClasses } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -88,9 +89,9 @@ export default async function DataSettingsPage() {
           All client records, session notes, and pricing belong to you. Hone
           uses third-party infrastructure that may process this data outside
           Canada. See the{" "}
-          <a href="/privacy" className="underline">
+          <Link href="/privacy" className="underline">
             Privacy Policy
-          </a>{" "}
+          </Link>{" "}
           for current hosting and subprocessors. You can download a copy of the
           studio records listed below at any time, import existing records from
           CSV (coming soon), or ask us in writing to delete data.
@@ -175,9 +176,9 @@ export default async function DataSettingsPage() {
       <p className="text-xs text-neutral-500">
         Encrypted at rest. Exportable at any time. Hosting and subprocessors,
         including where data is processed, are listed in the{" "}
-        <a href="/privacy" className="underline">
+        <Link href="/privacy" className="underline">
           Privacy Policy
-        </a>
+        </Link>
         .
       </p>
     </div>

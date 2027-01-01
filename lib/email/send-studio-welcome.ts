@@ -64,7 +64,7 @@ function isTestInbox(deps: StudioWelcomeDeps, address: string): boolean {
     subscriptionTestInboxAllowed(process.env, address);
 }
 
-function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
+export function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
   if (isTestInbox(deps, address)) return true;
   return welcomeRecipientAllowed(deps.origin, address) || Boolean(deps.fake && isHarnessRecipient(address));
 }

@@ -38,6 +38,7 @@ const { startMobileVerification, checkMobileVerification } = await import(
 );
 
 const ENTRY = "11111111-1111-4111-8111-111111111111";
+const STUDIO = "22222222-2222-4222-8222-222222222222";
 const STORED = "604-555-0142";
 let provider: FakeMobileVerificationProvider;
 let providerStarts: number;
@@ -58,7 +59,7 @@ beforeEach(() => {
 
 describe("a phone that sent STOP gets no Verify code", () => {
   it("start asks the phone-wide STOP list and sends nothing to a suppressed phone", async () => {
-    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, provider)).toEqual({
+    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({
       ok: false,
       code: "opted_out",
     });
@@ -68,7 +69,7 @@ describe("a phone that sent STOP gets no Verify code", () => {
 
   it("an unreadable STOP list fails closed and sends nothing", async () => {
     h.answer = { ok: false };
-    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, provider)).toEqual({
+    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({
       ok: false,
       code: "unavailable",
     });
@@ -77,7 +78,7 @@ describe("a phone that sent STOP gets no Verify code", () => {
 
   it("a phone with no STOP still gets its code", async () => {
     h.answer = { ok: true, suppressed: false };
-    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, provider)).toEqual({ ok: true });
+    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: true });
     expect(providerStarts).toBe(1);
   });
 });
@@ -85,10 +86,10 @@ describe("a phone that sent STOP gets no Verify code", () => {
 describe("verifying a code does not clear a STOP", () => {
   it("an approved code writes only the verified stamp, never consent or opt-out", async () => {
     h.answer = { ok: true, suppressed: false };
-    await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, provider);
+    await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider);
     h.answer = { ok: true, suppressed: true };
     expect(
-      await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code: FAKE_VERIFICATION_CODE }, provider),
+      await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code: FAKE_VERIFICATION_CODE, studioId: STUDIO }, provider),
     ).toEqual({ ok: true, verified: true });
     expect(h.rpc).toEqual(["mark_waitlist_mobile_verified"]);
     expect(h.tableWrites).toEqual([]);

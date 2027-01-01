@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
+import { namingPolicy } from "@/tests/lib/subscriptions/helpers/saved-policy";
 const ctx = vi.hoisted(() => ({
   result: null as unknown,
   user: { id: "session-user" } as { id: string } | null,
@@ -14,10 +16,10 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => { const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: ctx.owned ? { id: "p1" } : null, error: null }) }; return q; },
     rpc: async () => ({ data: { status: "none" }, error: null }) }),
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: ctx.rpc }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: namingPolicy(ctx.rpc) }) }));
 vi.mock("@/lib/supabase/selected-studio", () => ({ clearSelectedStudioId: ctx.clearSelection, setSelectedStudioId: async (id: string) => { ctx.selected.push(id); } }));
 const { acceptInvitationAction } = await import("@/app/(auth)/accept-invitation/actions");
-const consented = () => { const fd = new FormData(); fd.set("consent", "on"); return fd; };
+const consented = () => { const fd = new FormData(); fd.set("consent", POLICY_ACCEPTED); return fd; };
 const failed = { error: "Something went wrong. Please try again." };
 beforeEach(() => {
   ctx.result = null;

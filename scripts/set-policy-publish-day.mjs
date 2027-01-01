@@ -8,11 +8,18 @@ import { CORRECTED_DAY, existingAccountsDay, mixedUpWith, POLICY_CORRECTED_ON, P
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SNAPSHOT = "supabase/schema-snapshot.json";
 const USAGE = `node scripts/set-policy-publish-day.mjs YYYY-MM-DD   (the day the new Terms and Privacy pages go live, Toronto time)
+   or: node scripts/set-policy-publish-day.mjs --privacy YYYY-MM-DD   (the later day the Privacy Policy and the SMS Terms go live with texting)
+   or: node scripts/set-policy-publish-day.mjs --privacy-check   (on the release day, before the apply and again before the merge: that day is today)
    or: node scripts/set-policy-publish-day.mjs --same-as <tested commit>   (after the commit: only the day differs, so that commit's full run still counts)
    or: node scripts/set-policy-publish-day.mjs --before-merge   (after git fetch: the corrected pages are in main, with the words kept here)`;
 const DATES_FILE = "lib/legal/policy-dates.ts";
 const PAGE_DAY = /(export const POLICY_PUBLISHED_ON: string = ")[^"]*(";)/g;
 const CORRECTION = /(export const CORRECTED_DAY: string = ")\d{4}-\d{2}-\d{2}(";)/g;
+const PRIVACY_DAY = /(export const PRIVACY_PUBLISHED_ON: string = ")[^"]*(";)/g;
+const SAVED_PRIVACY = {
+  terms: /(v_terms_day constant text := ')(?:draft-)?\d{4}-\d{2}-\d{2}(';)/g,
+  texting: /(v_texting_day constant text := ')(?:draft-)?\d{4}-\d{2}-\d{2}(';)/g,
+};
 const SAVED_DAY = /(as \$\$ select ')(?:draft-)?\d{4}-\d{2}-\d{2}('::text \$\$;)/g;
 
 function replaceExactly(source, pattern, day, times, name) {
@@ -21,30 +28,51 @@ function replaceExactly(source, pattern, day, times, name) {
 }
 
 export function planPublishDay({ day, today, pending, pages, migration }) {
-  if (existingAccountsDay(day) === null) throw new Error(`Not a real day. ${USAGE}`);
+  const hold = existingAccountsDay(day);
+  if (hold === null) throw new Error(`Not a real day. ${USAGE}`);
   if (day < today) throw new Error(`${day} has passed (today is ${today} in Toronto). A version is never dated back.`);
   const mixed = mixedUpWith(day);
   if (mixed) throw new Error(mixed);
   if (!pending) throw new Error("Migration 0596 is applied and must not change. A new publish day needs a new migration.");
   return {
+    hold,
     pages: replaceExactly(pages, PAGE_DAY, day, 1, DATES_FILE),
-    migration: migration === null ? null : replaceExactly(migration, SAVED_DAY, day, 2, "0596"),
+    migration: replaceExactly(migration, SAVED_DAY, day, 2, "0596"),
+  };
+}
+
+// Constraint: 0664 names both days, so the day of the Terms is taken from the pages and never typed twice.
+export function planPrivacyDay({ day, today, pending, pages, migration, rollback }) {
+  const hold = existingAccountsDay(day);
+  if (hold === null) throw new Error(`Not a real day. ${USAGE}`);
+  if (day < today) throw new Error(`${day} has passed (today is ${today} in Toronto). A version is never dated back.`);
+  if (!pending) throw new Error("Migration 0664 is applied and must not change. A new publish day needs a new migration.");
+  const terms = theDay(pages, PAGE_DAY)[0];
+  if (existingAccountsDay(terms) === null) throw new Error("The Terms have no publish day yet. Set it first.");
+  if (day <= terms) throw new Error(`The Terms were published on ${terms}. This day must be later, or a saved day would not tell the two texts apart.`);
+  return {
+    hold,
+    pages: replaceExactly(pages, PRIVACY_DAY, day, 1, DATES_FILE),
+    migration: replaceExactly(replaceExactly(migration, SAVED_PRIVACY.terms, terms, 2, "0664"), SAVED_PRIVACY.texting, day, 2, "0664"),
+    rollback: replaceExactly(rollback, SAVED_DAY, terms, 1, "0664 rollback"),
   };
 }
 
 const theDay = (text, pattern) => [...text.matchAll(pattern)].map((found) => found[0].replace(/^.*?"|^.*?'|["'].*$/g, ""));
 const without = {
-  [DATES_FILE]: (text) => text.replace(PAGE_DAY, "$1$2").replace(CORRECTION, "$1$2"),
+  [DATES_FILE]: (text) => text.replace(PAGE_DAY, "$1$2").replace(PRIVACY_DAY, "$1$2").replace(CORRECTION, "$1$2"),
   "0596": (text) => text.replace(SAVED_DAY, "$1$2"),
+  "0664": (text) => text.replace(SAVED_PRIVACY.terms, "$1$2").replace(SAVED_PRIVACY.texting, "$1$2").replace(SAVED_DAY, "$1$2"),
   [SNAPSHOT]: (text) => text.replace(/("sha256": ")[0-9a-f]{64}(")/, "$1$2"),
 };
 
 // Constraint: a draft takes other paths than a published text, so a run on a draft never counts for a published one.
 export function onlyTheDayDiffers(files) {
   for (const { file, tested, now } of files) {
-    const name = path.basename(file).startsWith("0596_") && file.startsWith("supabase/migrations/") ? "0596" : file;
+    const number = /^supabase\/(?:migrations\/(0596|0664)|rollbacks\/(0664))_/.exec(file);
+    const name = number ? number[1] ?? number[2] : file;
     if (!Object.hasOwn(without, name) || without[name](tested) !== without[name](now)) return `${file} differs in more than the publish day.`;
-    if (name === DATES_FILE && [tested, now].some((text) => existingAccountsDay(theDay(text, PAGE_DAY)[0]) === null)) return "One of the two is a draft, so the run does not count.";
+    if (name === DATES_FILE && [tested, now].some((text) => [PAGE_DAY, PRIVACY_DAY].some((day) => existingAccountsDay(theDay(text, day)[0]) === null))) return "One of the two is a draft, so the run does not count.";
   }
   return null;
 }
@@ -87,29 +115,59 @@ function sameAs(tested) {
   console.log(`SAME: ${names.length === 0 ? "no file differs" : "only the publish day differs"}, so the full run of ${tested} counts for this commit too.`);
 }
 
+export function privacyDayProblem({ today, pages, migration }) {
+  const day = theDay(pages, PRIVACY_DAY)[0];
+  if (existingAccountsDay(day) === null) return "The Privacy Policy and the SMS Terms have no publish day yet.";
+  const saved = theDay(migration, SAVED_PRIVACY.texting);
+  if (saved.length !== 2 || saved.some((one) => one !== day)) return `0664 names another day than the pages (${day}).`;
+  if (day < today) return `The pages say ${day}, earlier than the release (today is ${today} in Toronto).`;
+  if (day > today) return `The pages say ${day}, which has not come yet (today is ${today} in Toronto).`;
+  return null;
+}
+
+const inFolder = (folder, number) => path.join(ROOT, folder, readdirSync(path.join(ROOT, folder)).find((name) => name.startsWith(number + "_")));
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date());
+
+function setPrivacyDay(day) {
+  const node = (...args) => execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" });
+  const files = { pages: path.join(ROOT, DATES_FILE), migration: inFolder("supabase/migrations", "0664"), rollback: inFolder("supabase/rollbacks", "0664") };
+  const read = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, readFileSync(file, "utf8")]));
+  const pending = JSON.parse(node("scripts/migration-state.mjs", "--json")).pending_migrations.includes("0664");
+  const next = planPrivacyDay({ day, today: today(), pending, ...read });
+  for (const [name, file] of Object.entries(files)) writeFileSync(file, next[name]);
+  node("scripts/schema-snapshot.mjs", "--write");
+  console.log(`Publish day ${day}: the Privacy Policy, the SMS Terms, 0664 and the schema snapshot are set.`);
+  console.log(`HONE_SMS_SHARED_NUMBER_HOLD_UNTIL stays empty in Vercel Production: its day is a later decision of the owner, ${next.hold} at the earliest.`);
+  console.log("Commit the changed files, then build the texting package again: its files changed.");
+}
+
 function main() {
   if (process.argv[2] === "--before-merge") return beforeMerge();
   if (process.argv[2] === "--same-as") return sameAs(process.argv[3] ?? "");
+  if (process.argv[2] === "--privacy-check") {
+    const problem = privacyDayProblem({ today: today(), pages: readFileSync(path.join(ROOT, DATES_FILE), "utf8"), migration: readFileSync(inFolder("supabase/migrations", "0664"), "utf8") });
+    if (problem) throw new Error(`STOP. ${problem} Set it with --privacy while 0664 is not applied.`);
+    return console.log("ok: the Privacy Policy, the SMS Terms and 0664 name today.");
+  }
+  if (process.argv[2] === "--privacy") return setPrivacyDay(process.argv[3] ?? "");
   const day = process.argv[2] ?? "";
-  const folder = path.join(ROOT, "supabase/migrations");
-  // Constraint: 0596 comes in a release of its own after the pages, so the pages release has no such file.
-  const saved = readdirSync(folder).find((name) => name.startsWith("0596_"));
-  const file = saved && path.join(folder, saved);
+  const file = inFolder("supabase/migrations", "0596");
   const pagesFile = path.join(ROOT, DATES_FILE);
   const node = (...args) => execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" });
   const state = JSON.parse(node("scripts/migration-state.mjs", "--json"));
   const next = planPublishDay({
     day,
-    today: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date()),
-    pending: !file || state.pending_migrations.includes("0596"),
+    today: today(),
+    pending: state.pending_migrations.includes("0596"),
     pages: readFileSync(pagesFile, "utf8"),
-    migration: file ? readFileSync(file, "utf8") : null,
+    migration: readFileSync(file, "utf8"),
   });
   writeFileSync(pagesFile, next.pages);
-  if (file) writeFileSync(file, next.migration);
+  writeFileSync(file, next.migration);
   node("scripts/schema-snapshot.mjs", "--write");
-  console.log(file ? `Publish day ${day}: the pages, 0596 and the schema snapshot are set.` : `Publish day ${day}: the pages are set. 0596 is not in this checkout: run this again with the same day where it is.`);
-  console.log(file ? "Commit the changed files, then build the 0596 package again: its files changed." : "Commit the changed file.");
+  console.log(`Publish day ${day}: the pages, 0596 and the schema snapshot are set.`);
+  console.log(`HONE_SMS_SHARED_NUMBER_HOLD_UNTIL stays empty in Vercel Production: its day is a later decision of the owner, ${next.hold} at the earliest.`);
+  console.log("Commit the changed files, then build the 0596 package again: its files changed.");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -26,12 +26,14 @@ import {
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
 import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentText, smsConsentShown, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark, StepBar, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FOCUS_RING, INTERACTIVE_CARD, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { Skeleton } from "@/components/ui/skeleton";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
+  smsConsentConfirmationLine,
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
 import {
@@ -54,6 +56,8 @@ type Slot = { start: string; end: string; startLabel: string };
 type Props = {
   slug: string;
   studioName: string;
+  smsConsentText?: SmsConsentText | null;
+  waitlistSmsLines?: ReadonlyArray<string> | null;
   studioAddress: string | null;
   services: ServiceMenuItem[];
   defaultDate: string;
@@ -76,6 +80,7 @@ type Confirmation = {
   manageUrl: string | null;
   emailStatus: ConfirmationEmailStatus;
   selfService: { cancellation: boolean; reschedule: boolean };
+  smsConsentNotSaved: boolean;
 };
 
 function combineAreasAndNotes(areas: string, notes: string): string {
@@ -132,6 +137,8 @@ function formatLocalDate(localDate: string, currentYear = new Date().getFullYear
 export function PublicBookForm({
   slug,
   studioName,
+  smsConsentText = appointmentSmsConsentText(studioName),
+  waitlistSmsLines,
   studioAddress,
   services,
   defaultDate,
@@ -202,6 +209,12 @@ export function PublicBookForm({
   const [notes, setNotes] = useState("");
   const [referralSource, setReferralSource] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
+  const smsOffer = smsConsentText ? JSON.stringify([slug, smsConsentShown(smsConsentText)]) : null;
+  const [previousSmsOffer, setPreviousSmsOffer] = useState(smsOffer);
+  if (smsOffer !== previousSmsOffer) {
+    setPreviousSmsOffer(smsOffer);
+    setSmsConsent(false);
+  }
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [formError, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
@@ -363,7 +376,8 @@ export function PublicBookForm({
       });
       return;
     }
-    fd.set("sms_consent", smsConsent ? "true" : "false");
+    fd.set("sms_consent", smsConsentText && smsConsent ? "true" : "false");
+    if (smsConsentText) fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentShown(smsConsentText));
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
     fd.set("notes", isNewClient ? combineAreasAndNotes(areasWanted, notes) : notes.trim());
@@ -402,6 +416,7 @@ export function PublicBookForm({
         manageUrl: r.manageUrl,
         emailStatus: r.confirmationEmailStatus,
         selfService: r.selfService,
+        smsConsentNotSaved: r.smsConsentNotSaved,
       });
     });
   }
@@ -615,6 +630,7 @@ export function PublicBookForm({
       <NewClientWaitlistForm
         slug={slug}
         studioName={studioName}
+        smsLines={waitlistSmsLines}
         onContinueAsExistingClient={() => setClientType("existing")}
       />
     );
@@ -888,7 +904,10 @@ export function PublicBookForm({
         <input
           type="tel"
           value={phone}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(e) => {
+            setPhone(e.target.value);
+            setSmsConsent(false);
+          }}
           required
           className={FIELD}
         />
@@ -896,7 +915,7 @@ export function PublicBookForm({
 
       {!verifyFirst && (
         <>
-          <AppointmentSmsConsent studioName={studioName} checked={smsConsent} onChange={setSmsConsent} />
+          {smsConsentText ? <AppointmentSmsConsent text={smsConsentText} checked={smsConsent} onChange={setSmsConsent} /> : null}
           <BookingMarketingConsent checked={marketingConsent} onChange={setMarketingConsent} />
         </>
       )}
@@ -1188,6 +1207,9 @@ function ConfirmationView({
           {copy.steps.map((step) => (
             <li key={step}>{emphasiseEmail(step, confirmation.email)}</li>
           ))}
+          {smsConsentConfirmationLine(confirmation.smsConsentNotSaved) && (
+            <li data-testid="sms-consent-not-saved">{smsConsentConfirmationLine(confirmation.smsConsentNotSaved)}</li>
+          )}
         </ul>
       </div>
 

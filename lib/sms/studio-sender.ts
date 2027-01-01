@@ -1,34 +1,51 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { currentMessagingServiceSid, currentSmsSender } from "./consent-ledger";
+import { rpcAcrossStackSignatures } from "./stack-objects";
+import type { SmsDestinationScope } from "./phone";
+import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission, studioMaySendSms } from "./studio-allowlist";
+import { SMS_SHARED_SENDER_COUNTRIES_ENV, sharedSenderCountries } from "./shared-sender-countries";
+import { readStudioSmsCountry } from "./studio-country";
+import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
+import { readSharedTexting } from "./shared-texting";
+import { senderAccountFor } from "./sender-account";
+import { alertIfSameAccount, LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";
 
 export type StudioSenderRefusal =
   | "no_active_sender"
   | "ambiguous_active_sender"
   | "read_failed";
 
+// Constraint: an own number wins; else the shared one, for a listed Canadian studio or by the rule of 0663.
 export type StudioSenderResolution =
-  | { ok: true; messagingServiceSid: string }
-  | { ok: false; reason: StudioSenderRefusal };
+  | { ok: true; source: "studio"; account: TwilioAccount; messagingServiceSid: string; senderE164: string }
+  | { ok: true; source: "shared"; account: TwilioAccount; messagingServiceSid: string | null; senderE164: string }
+  | { ok: false; reason: StudioSenderRefusal; sendingClosed?: true };
 
-type SenderRow = { messaging_service_sid: string | null };
+type SenderRow = { messaging_service_sid: string | null; phone_number: string | null };
+
+const E164 = /^\+[1-9][0-9]{7,14}$/;
+// Constraint: the shared Canadian From is taken literally; a value that only normalizes refuses.
+const SHARED_CA_FROM = /^\+1[0-9]{10}$/;
+const CANADA_ONLY: SmsDestinationScope = new Set(["CA"] as const);
 
 export async function resolveStudioSmsSender(
   admin: SupabaseClient,
   studioId: string,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<StudioSenderResolution> {
   if (typeof studioId !== "string" || studioId.trim().length === 0) {
     return { ok: false, reason: "read_failed" };
   }
 
-  const { data, error } = await admin.rpc("resolve_active_studio_sms_sender", {
-    p_studio_id: studioId,
-  });
-
-  if (error) return { ok: false, reason: "read_failed" };
+  const approved = await rpcAcrossStackSignatures(admin, "resolve_approved_studio_sms_sender", [{ p_studio_id: studioId }]);
+  if (!approved.ok && approved.notApplied) return sharedSenderFor(admin, studioId, env);
+  if (!approved.ok) return { ok: false, reason: "read_failed" };
+  const data = approved.data;
 
   if (!Array.isArray(data)) return { ok: false, reason: "read_failed" };
 
-  if (data.length === 0) return { ok: false, reason: "no_active_sender" };
+  if (data.length === 0) return sharedSenderFor(admin, studioId, env);
   if (data.length > 1) return { ok: false, reason: "ambiguous_active_sender" };
 
   const sid = (data[0] as SenderRow | null)?.messaging_service_sid;
@@ -37,11 +54,157 @@ export async function resolveStudioSmsSender(
     return { ok: false, reason: "read_failed" };
   }
 
-  return { ok: true, messagingServiceSid: sid };
+  const number = (data[0] as SenderRow | null)?.phone_number;
+  if (typeof number !== "string" || !E164.test(number)) {
+    return { ok: false, reason: "read_failed" };
+  }
+
+  // Security: the owner stored on the sender picks the account, never a country; no other account is tried.
+  const owned = await senderAccountFor(admin, { studioId, phoneNumber: number });
+  if (!owned.ok) return owned.reason === "stopped" ? { ok: false, reason: "no_active_sender", sendingClosed: true } : { ok: false, reason: "read_failed" };
+  if (owned.account.owner === "hone" && !sendingOpen(owned.account, env)) {
+    await alertIfSameAccount(env);
+    return { ok: false, reason: "no_active_sender", sendingClosed: true };
+  }
+
+  return { ok: true, source: "studio", account: owned.account, messagingServiceSid: sid, senderE164: number };
+}
+
+// Security: Canada only, and only the shared number or a number bought in the older account.
+export async function legacyAccountServes(admin: SupabaseClient, studioId: string): Promise<boolean> {
+  if ((await readStudioSmsCountry(admin, studioId)) !== "CA") return false;
+  const owned = await senderAccountFor(admin, { studioId });
+  if (owned.ok) return owned.account.owner === "legacy";
+  if (owned.reason !== "no_sender") return false;
+  return studioMaySendSms(studioId) || (await readSharedTexting(admin, studioId)).state === "on";
+}
+
+async function sharedSenderFor(
+  admin: SupabaseClient,
+  studioId: string,
+  env: Record<string, string | undefined>,
+): Promise<StudioSenderResolution> {
+  const permission = sharedSenderPermission(studioId, env);
+  if (permission === "malformed") await alertMalformedAllowlist(env);
+  if (permission === "unset") await alertUnsetAllowlist(env);
+  if (permission === "malformed") return { ok: false, reason: "no_active_sender" };
+  // Security: the rule never touches a listed studio's texts.
+  const byRule = permission !== "allowed";
+  if (byRule) {
+    const shared = await readSharedTexting(admin, studioId);
+    if (shared.state === "unreadable") return { ok: false, reason: "read_failed" };
+    if (shared.state !== "on") return { ok: false, reason: "no_active_sender" };
+  }
+  const countries = sharedSenderCountries(env);
+  if (!countries.ok) {
+    await alertMalformedSharedCountries(env);
+    return { ok: false, reason: "no_active_sender" };
+  }
+  const country = await readStudioSmsCountry(admin, studioId);
+  if (country === "read_failed") return { ok: false, reason: "read_failed" };
+  // Security: the shared number is Canadian; no configuration admits another country's studio.
+  if (country !== "CA" || !countries.countries.has(country)) {
+    console.error(JSON.stringify({ event: "sms_shared_sender_not_canadian_studio", country, timestamp: new Date().toISOString() }));
+    return { ok: false, reason: "no_active_sender" };
+  }
+  const service = currentMessagingServiceSid(env);
+  const raw = env.TWILIO_FROM_NUMBER;
+  if (raw === undefined || !SHARED_CA_FROM.test(raw)) return { ok: false, reason: "no_active_sender" };
+  const from = currentSmsSender(env);
+  // Security: use the same verified number for consent and provider delivery.
+  if (from !== raw) return { ok: false, reason: "no_active_sender" };
+  const pause = await readStudioSmsPauseState(admin, studioId);
+  if (pause === "unknown") return { ok: false, reason: "read_failed" };
+  if (pause === "paused") return { ok: false, reason: "no_active_sender" };
+  // Security: once a studio's own number has a keyword row or a carry marker, no shared fallback.
+  const own = await rpcAcrossStackSignatures(admin, "studio_sms_shared_fallback_refused", [{ p_studio_id: studioId }]);
+  if (!own.ok && !own.notApplied) return { ok: false, reason: "read_failed" };
+  if (own.ok && own.data !== false) return own.data === true ? { ok: false, reason: "no_active_sender" } : { ok: false, reason: "read_failed" };
+  const legacy = await readLegacyStopSender(admin);
+  if (!legacy.ok) return { ok: false, reason: "read_failed" };
+  // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
+  if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
+  return { ok: true, source: "shared", account: byRule ? { owner: "legacy", countedStudio: studioId } : LEGACY_ACCOUNT, messagingServiceSid: service, senderE164: from };
+}
+
+let alertedAllowlist: string | undefined;
+async function alertMalformedAllowlist(env: Record<string, string | undefined>): Promise<void> {
+  const raw = env[SMS_STUDIO_ALLOWLIST_ENV];
+  console.error(JSON.stringify({ event: "sms_studio_allowlist_malformed", timestamp: new Date().toISOString() }));
+  if (alertedAllowlist === raw) return;
+  alertedAllowlist = raw;
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "critical",
+      event: "sms_studio_allowlist_malformed",
+      message: "HONE_SMS_STUDIO_ALLOWLIST is set but malformed, so no studio texts from the shared sender. Fix it or unset it.",
+      route: "lib/sms/studio-sender",
+      safeDetails: {},
+    });
+  } catch {
+  }
+}
+
+// Security: the shared number texts only phones in its configured countries; a malformed list admits none.
+const OWN_SENDER_SCOPE: SmsDestinationScope = new Set(["CA", "US"] as const);
+const NO_DESTINATIONS: SmsDestinationScope = new Set();
+export function smsDestinationScope(
+  sender: Pick<Extract<StudioSenderResolution, { ok: true }>, "source">,
+  env: Record<string, string | undefined> = process.env,
+): SmsDestinationScope {
+  if (sender.source === "studio") return OWN_SENDER_SCOPE;
+  const countries = sharedSenderCountries(env);
+  // Security: the shared number is Canadian and texts Canadian phones only (owner, 13 Dec); no setting widens it.
+  return countries.ok && countries.countries.has("CA") ? CANADA_ONLY : NO_DESTINATIONS;
+}
+
+let alertedUnset = false;
+async function alertUnsetAllowlist(env: Record<string, string | undefined>): Promise<void> {
+  if (env.VERCEL_ENV !== "production") return;
+  console.error(JSON.stringify({ event: "sms_studio_allowlist_unset", timestamp: new Date().toISOString() }));
+  if (alertedUnset) return;
+  alertedUnset = true;
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "critical",
+      event: "sms_studio_allowlist_unset",
+      message: "HONE_SMS_STUDIO_ALLOWLIST is unset in production, so the studio that texted from the shared number before Canada was opened is not on it. Set it to that studio.",
+      route: "lib/sms/studio-sender",
+      safeDetails: {},
+    });
+  } catch {
+  }
+}
+
+let alertedCountries: string | undefined;
+async function alertMalformedSharedCountries(env: Record<string, string | undefined>): Promise<void> {
+  const raw = env[SMS_SHARED_SENDER_COUNTRIES_ENV];
+  console.error(JSON.stringify({ event: "sms_shared_sender_countries_malformed", timestamp: new Date().toISOString() }));
+  if (alertedCountries === raw) return;
+  alertedCountries = raw;
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "critical",
+      event: "sms_shared_sender_countries_malformed",
+      message: "HONE_SMS_SHARED_SENDER_COUNTRIES is set but malformed, so no studio texts from the shared sender. Fix it or unset it.",
+      route: "lib/sms/studio-sender",
+      safeDetails: {},
+    });
+  } catch {
+  }
+}
+
+export function skipReasonForSenderRefusal(
+  reason: StudioSenderRefusal,
+): "no_approved_sender" | "sender_read_failed" {
+  return reason === "no_active_sender" ? "no_approved_sender" : "sender_read_failed";
 }
 
 export function studioSenderAllowsSend(
   resolution: StudioSenderResolution,
-): resolution is { ok: true; messagingServiceSid: string } {
+): resolution is Extract<StudioSenderResolution, { ok: true }> {
   return resolution.ok === true;
 }

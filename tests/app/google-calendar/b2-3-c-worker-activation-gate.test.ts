@@ -108,8 +108,9 @@ describe("B2.3-c worker activation gate (c2)", () => {
     expect(CALENDAR_SYNC_CRON_SCHEDULE).not.toMatch(/\*\//);
     expect(CALENDAR_RECONCILE_CRON_SCHEDULE).not.toMatch(/\*\//);
     expect(byPath.get("/api/cron/materialize-recurring-breaks")).toBe("0 8 * * *");
-    const paths = (vercel.crons ?? []).map((c) => c.path);
-    expect(paths.length).toBe(new Set(paths).size);
+    const entries = (vercel.crons ?? []).map((c) => `${c.path} ${c.schedule}`);
+    expect(entries.length).toBe(new Set(entries).size);
+    expect((vercel.crons ?? []).filter((c) => c.path.startsWith("/api/cron/calendar-"))).toHaveLength(2);
   });
   it("c3: both calendar cron routes exist and are gated by isAuthorizedCronRequest (fail-closed auth)", () => {
     const worker = read(APPROVED_ROUTE);

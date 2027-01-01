@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { HONE_SETTINGS, olderIdMissing, readiness as newStudioTexting, REPLACED, sameAccount } from "./sms-hone-account-readiness.mjs";
 
 export const EVENTS = [
   "checkout.session.completed", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "customer.updated",
@@ -17,9 +18,9 @@ const ADMIN_READ_RIGHTS = ["coupons", "disputes"];
 const COMMANDS = {
   "0597": "accept_studio_platform_fee", "0599": "accept_studio_offer", "0601": "claim_hone_studio_plan", "0602": "owe_hone_tax_notice", "0604": "owe_hone_tax_start",
   "0605": "hone_admin_subscriptions", "0606": "answer_support_request", "0607": "queue_terms_notices", "0652": "claim_hone_purchase_notice",
-  "0630": "record_hone_money", "0633": "hone_accepted_offer", "0656": "owe_hone_price_change", "0666": "open_studio_platform_fee", "0669": "queue_platform_fee_notice",
+  "0630": "record_hone_money", "0633": "hone_accepted_offer", "0650": "studio_sms_sender_account", "0656": "owe_hone_price_change", "0660": "reserve_studio_texts", "0661": "claim_studio_texting_email", "0662": "choose_studio_texts", "0663": "set_shared_texting_open", "0666": "open_studio_platform_fee", "0669": "queue_platform_fee_notice",
 };
-// The files this checkout has. The test site's code needs some that production's does not have yet.
+// Constraint: only the files of this checkout; the test site's code needs some that production's does not.
 const FILES = readdirSync(new URL("../supabase/migrations/", import.meta.url)).map((file) => file.slice(0, 4));
 export const APPLIED_BY = Object.fromEntries(Object.entries(COMMANDS).filter(([file]) => FILES.includes(file)));
 // Constraint: 0654, 0658 and 0668 change only the inside of commands, so nothing outside the database can tell them apart.
@@ -28,7 +29,7 @@ const UNSEEN = INSIDE.length ? `. ${INSIDE.join(" and ")} cannot be seen from ou
 // Security: nothing is asked before the command line names the site; the database needs its own name too.
 export const TARGETS = { production: { origin: "https://hone.care", mode: "live" }, kappa: { origin: "https://hone-staging-kappa.vercel.app", mode: "test" } };
 const USAGE = "usage: launch-readiness.mjs --target production|kappa [--database <host of the Supabase address>] [--ask]";
-const SECRETS = ["HONE_BILLING_STRIPE_SECRET_KEY", "HONE_BILLING_WEBHOOK_SECRET", "SUPABASE_SERVICE_ROLE_KEY", "TWILIO_AUTH_TOKEN"];
+const SECRETS = ["HONE_BILLING_STRIPE_SECRET_KEY", "HONE_BILLING_WEBHOOK_SECRET", "SUPABASE_SERVICE_ROLE_KEY", "TWILIO_AUTH_TOKEN", "TWILIO_HONE_AUTH_TOKEN"];
 
 const pass = (why) => ({ verdict: "PASS", why });
 const fail = (why) => ({ verdict: "FAIL", why });
@@ -36,7 +37,10 @@ const none = (why) => ({ verdict: "NOT CONFIGURED", why });
 const list = (names) => names.join(", ");
 const missing = (env, names) => names.filter((name) => !env[name]);
 
-export const policyVersion = () => /POLICY_PUBLISHED_ON: string = "([^"]+)"/.exec(readFileSync(new URL("../lib/legal/policy-dates.ts", import.meta.url), "utf8"))[1];
+const dates = () => readFileSync(new URL("../lib/legal/policy-dates.ts", import.meta.url), "utf8");
+export const policyVersion = () => /POLICY_PUBLISHED_ON: string = "([^"]+)"/.exec(dates())[1];
+export const privacyVersion = () => /PRIVACY_PUBLISHED_ON: string = "([^"]+)"/.exec(dates())[1];
+export const PRIVACY_HEADER = "x-hone-privacy-version";
 
 const hostOf = (address) => {
   try { return new URL(address).host; } catch { return null; }
@@ -70,7 +74,7 @@ function tools(env, fetchImpl) {
     twilio: async (sid, token) => json(await get(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, { authorization: basic(sid, token) })),
     auth: async () => json(await get(supabase + "/auth/v1/settings", { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY })),
     commands: async () => json(await get(supabase + "/rest/v1/", { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY })),
-    policy: async (name) => json(await get(`${supabase}/rest/v1/rpc/${name}`, { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY })),
+    policy: async (name, headers = {}) => json(await get(`${supabase}/rest/v1/rpc/${name}`, { ...headers, apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY })),
   };
 }
 
@@ -198,16 +202,20 @@ async function portal(env, call) {
 const DATABASE = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
 const UNNAMED = "the database was not asked. Name its host with --database";
 
-async function agreement(env, call, version) {
-  const draft = version.startsWith("draft-");
+async function agreement(env, call, version, privacy) {
+  const draft = [version, privacy].some((day) => day.startsWith("draft-"));
   if (draft && keyMode(env) === "live") return none("the Terms in this code are a draft. Set the publish day with scripts/set-policy-publish-day.mjs");
   const absent = missing(env, DATABASE);
   if (absent.length) return none(list(absent) + " not set");
   if (!call.database) return none(UNNAMED);
-  for (const name of ["current_terms_version", "current_privacy_version"]) {
-    const { status, body } = await call.policy(name);
+  // Constraint: without the header, the older application still saves the day of the Terms.
+  for (const [name, headers, day, file] of [
+    ["current_terms_version", {}, version, "0596"], ["current_privacy_version", {}, version, "0596"],
+    ["current_privacy_version", { [PRIVACY_HEADER]: privacy }, privacy, "0664"],
+  ]) {
+    const { status, body } = await call.policy(name, headers);
     if (status !== 200) return fail("the database did not give its version, answer " + status);
-    if (body !== version) return fail("the database saves another version than this code, see migration 0596");
+    if (body !== day) return fail("the database saves another version than this code, see migration " + file);
   }
   const origin = appOrigin(env);
   if (!origin) return none("NEXT_PUBLIC_APP_ORIGIN is not an https address");
@@ -232,7 +240,7 @@ async function database(env, call) {
   const { wrong, has } = await applied(env, call);
   if (wrong) return wrong;
   const not = Object.keys(APPLIED_BY).filter((file) => !has(APPLIED_BY[file]));
-  return not.length ? fail("not applied: " + list(not)) : pass("the files that sales and fees need are applied: " + list(Object.keys(APPLIED_BY)) + UNSEEN);
+  return not.length ? fail("not applied: " + list(not)) : pass("the files that sales, texting and fees need are applied: " + list(Object.keys(APPLIED_BY)) + UNSEEN);
 }
 
 async function authentication(env, call) {
@@ -247,14 +255,27 @@ async function authentication(env, call) {
   return pass("email sign-in on, new accounts allowed, addresses are confirmed. The hook, the email text and the limits show only in Supabase");
 }
 
-async function texting(env, call) {
+async function twilioAccount(call, sid, token) {
+  const { status, body } = await call.twilio(sid, token);
+  return status === 200 && body?.status === "active" ? null : fail(status === 200 ? "the Twilio account is not active" : "Twilio refuses the account, answer " + status);
+}
+
+async function olderTexting(env, call) {
   const absent = missing(env, ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"]);
   if (absent.length) return none(list(absent) + " not set");
-  if (!/^AC[0-9a-f]{32}$/i.test(env.TWILIO_ACCOUNT_SID.trim())) return fail("TWILIO_ACCOUNT_SID has the wrong form");
+  if (olderIdMissing(env)) return fail("TWILIO_ACCOUNT_SID has the wrong form");
   if (!env.TWILIO_FROM_NUMBER && !env.TWILIO_MESSAGING_SERVICE_SID) return none("no sender: TWILIO_FROM_NUMBER or TWILIO_MESSAGING_SERVICE_SID");
-  const { status, body } = await call.twilio(env.TWILIO_ACCOUNT_SID.trim(), env.TWILIO_AUTH_TOKEN);
-  if (status !== 200) return fail("Twilio refuses the account, answer " + status);
-  return body?.status === "active" ? pass("the account is active and has a sender") : fail("the Twilio account is not active");
+  return (await twilioAccount(call, env.TWILIO_ACCOUNT_SID.trim(), env.TWILIO_AUTH_TOKEN)) ?? pass("the account is active and has a sender");
+}
+
+async function newTexting(env, call) {
+  const old = Object.keys(REPLACED).filter((name) => env[name]);
+  if (old.length) return fail("old names open nothing, remove them: " + list(old));
+  const absent = missing(env, HONE_SETTINGS.map(({ name }) => name));
+  if (absent.length) return none(list(absent) + " not set");
+  if (sameAccount(env)) return fail("Hone's commercial account is the older account");
+  if (!newStudioTexting(env).ok) return fail("a TWILIO_HONE_ setting has the wrong form, or TWILIO_ACCOUNT_SID is missing");
+  return (await twilioAccount(call, env.TWILIO_HONE_ACCOUNT_SID, env.TWILIO_HONE_AUTH_TOKEN)) ?? pass("its own account, active, all four settings present");
 }
 
 async function applicationFees(env, call) {
@@ -280,7 +301,7 @@ async function signupProtection(env) {
 export const CHECKS = [
   ["Stripe account", account], ["Billing key permissions", keyRights], ["Prices", prices], ["Tax on the prices", taxOnPrices], ["Tax settings", taxSettings],
   ["Webhook", webhook], ["Customer portal", portal], ["Published agreement", agreement], ["Database", database], ["Sign-in", authentication],
-  ["Texting", texting], ["Application fees", applicationFees], ["Public sign-up protection", signupProtection],
+  ["Texting, older account", olderTexting], ["Texting, new studios", newTexting], ["Application fees", applicationFees], ["Public sign-up protection", signupProtection],
 ];
 
 export function switches(env) {
@@ -288,17 +309,17 @@ export function switches(env) {
   const buyers = (env.HONE_BILLING_ACCEPTANCE_EMAILS ?? "").split(",").filter((x) => x.trim()).length;
   return [
     exact("HONE_BILLING_RUNTIME_ENABLED"), ["HONE_BILLING_ACCEPTANCE_EMAILS", buyers ? "ON, " + buyers + " invited" : "off"], exact("HONE_SELF_SERVE_CHECKOUT_ENABLED"),
-    exact("HONE_PLATFORM_FEE", "on"),
+    exact("TWILIO_HONE_REGISTRATION_ENABLED"), exact("TWILIO_HONE_SENDING_ENABLED"), exact("HONE_PLATFORM_FEE", "on"),
   ];
 }
 
-export async function check(env, { fetchImpl = fetch, version = policyVersion(), database = false } = {}) {
+export async function check(env, { fetchImpl = fetch, version = policyVersion(), privacy = privacyVersion(), database = false } = {}) {
   const call = { ...tools(env, fetchImpl), database };
   const results = [];
   for (const [name, run] of CHECKS) {
     let result;
     try {
-      result = await run(env, call, version);
+      result = await run(env, call, version, privacy);
     } catch {
       result = fail("no answer. Nothing was changed, try again");
     }
@@ -334,7 +355,7 @@ async function ask(env) {
   return { ...env, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => value)) };
 }
 
-export async function main(argv, given, { say = console.log, fetchImpl = fetch, version, askFor = ask } = {}) {
+export async function main(argv, given, { say = console.log, fetchImpl = fetch, version, privacy, askFor = ask } = {}) {
   const early = chosen(argv, given);
   const env = !early.stop && argv.includes("--ask") ? await askFor(given) : given;
   const choice = chosen(argv, env);
@@ -342,7 +363,7 @@ export async function main(argv, given, { say = console.log, fetchImpl = fetch, 
     say(choice.stop);
     return 2;
   }
-  const results = await check(env, { fetchImpl, version, database: choice.database });
+  const results = await check(env, { fetchImpl, version, privacy, database: choice.database });
   say(report(env, results));
   return results.some((r) => r.verdict === "FAIL") ? 1 : results.some((r) => r.verdict === "NOT CONFIGURED") ? 3 : 0;
 }

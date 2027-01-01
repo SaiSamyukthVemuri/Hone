@@ -2,6 +2,7 @@ import "server-only";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmailSafely } from "./send-appointment";
+import { clientNotice } from "./client-notice";
 import { resolveReplyTo, studioClientContactEmail } from "@/lib/email/studio-identity";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { clientManagePageAllowed } from "@/lib/booking/client-self-service-policy";
@@ -12,7 +13,7 @@ import { emailBookingReference } from "@/lib/email/booking-reference";
 import { withReference } from "@/lib/email/subject-reference";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 
-export type MoveNotificationStatus = "sent" | "skipped" | "degraded";
+export type MoveNotificationStatus = "sent" | "no_address" | "degraded" | "closed";
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -125,21 +126,26 @@ export async function notifyAppointmentMoved(
     appointmentId: string;
     studioId: string;
     appOrigin: string;
+    committed?: { clientId: string; startsAt: string };
     resultKind?: MoveNotificationKind;
   },
 ): Promise<MoveNotificationStatus> {
   try {
-    const { data } = await admin
+    const { data, error } = await admin
       .from("appointments")
       .select(
-        "id, starts_at, client:clients(name, email), service:services(name), studio:studios(name, timezone, address, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
+        "id, client_id, starts_at, client:clients(name, email), service:services(name), studio:studios(name, timezone, address, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
       )
       .eq("id", input.appointmentId)
       .eq("studio_id", input.studioId)
       .maybeSingle();
-    if (!data) return "degraded";
+    if (error || !data) {
+      await safeMoveAlert(input.studioId, input.appointmentId, "appointment_unreadable");
+      return "degraded";
+    }
     const row = data as unknown as {
       id: string;
+      client_id: string;
       starts_at: string;
       client: { name: string | null; email: string | null } | null;
       service: { name: string | null } | null;
@@ -153,8 +159,13 @@ export async function notifyAppointmentMoved(
       practitioner: { display_name: string | null } | null;
     };
 
+    if (input.committed && (!input.committed.clientId || row.id !== input.appointmentId ||
+        row.client_id !== input.committed.clientId || Date.parse(row.starts_at) !== Date.parse(input.committed.startsAt))) {
+      await safeMoveAlert(input.studioId, input.appointmentId, "appointment_changed");
+      return "degraded";
+    }
     const email = row.client?.email ?? null;
-    if (!email) return "skipped";
+    if (!email) return "no_address";
 
     const tz = row.studio?.timezone ?? "America/Toronto";
     const start = new Date(row.starts_at);
@@ -183,6 +194,10 @@ export async function notifyAppointmentMoved(
     });
 
     const res = await sendEmailSafely({
+      clientNotice: input.resultKind === "reassigned" ? undefined : clientNotice(admin, {
+        studioId: input.studioId, subjectId: input.appointmentId, clientId: row.client_id,
+        startsAt: row.starts_at, purpose: "appointment_reschedule",
+      }),
       studioIdentity: {
         displayName: row.studio?.name ?? null,
         replyTo: resolveReplyTo(
@@ -198,7 +213,8 @@ export async function notifyAppointmentMoved(
       text,
     });
     if (res.ok) return "sent";
-    await safeMoveAlert(input.studioId, input.appointmentId, res.retryable ? "provider_retryable" : "provider_permanent");
+    if (res.notice === "closed") return "closed";
+    await safeMoveAlert(input.studioId, input.appointmentId, res.notice ? "notice_unavailable" : res.retryable ? "provider_retryable" : "provider_permanent");
     return "degraded";
   } catch (e) {
     await safeMoveAlert(input.studioId, input.appointmentId, e instanceof Error ? e.name : "unknown");

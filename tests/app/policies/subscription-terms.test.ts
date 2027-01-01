@@ -7,7 +7,8 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/terms" }));
 import PrivacyPolicyPage from "@/app/privacy/page";
 import TermsOfServicePage from "@/app/terms/page";
 import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
-import { appliesAfterNotice, POLICY_PUBLISHED_ON, PREVIOUS_POLICY, policyDates, policyPublished, refuseLiveDraft } from "@/lib/legal/policy-dates";
+import { appliesAfterNotice, POLICY_PUBLISHED_ON, PREVIOUS_POLICY, policyDates, policyPublished, PRIVACY_PUBLISHED_ON, refuseLiveDraft } from "@/lib/legal/policy-dates";
+import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
 
 const text = (page: () => React.ReactNode) =>
   renderToStaticMarkup(createElement(page as never))
@@ -77,16 +78,6 @@ describe("the approved subscription terms", () => {
 
   it("names no Stripe rate and does not deny a fee on client payments any more", () => {
     expect(BILLING).not.toMatch(/2\.9|30 cents|changes how client payments/);
-  });
-
-  it("both pages promise about texts only what is true before and after new studios can text", () => {
-    for (const page of [TERMS, PRIVACY]) {
-      expect(page).not.toMatch(/consent page|\bSTART\b|agreed themselves|waitlist emails offer|after approval/);
-    }
-    expect(TERMS).toContain("A STOP to that number can also stop the texts of the other studios on it, as the SMS Terms describe.");
-    expect(PRIVACY).toContain("A STOP to a number that several studios use also opts your number out at the other studios on it that have it at that time.");
-    expect(TERMS).toContain("only to clients who opted in");
-    expect(PRIVACY).toContain("only to people who agreed to them");
   });
 
   it("section 2 names no separate texting terms, because setting up texts asks for none", () => {
@@ -180,23 +171,29 @@ describe("existing accounts keep their agreement and their notice", () => {
   });
 
   it.each(["Terms", "policy"] as const)("the note on the %s says from which day it applies to existing accounts, and which version applies until then", (name) => {
-    const note = text(() => createElement(PolicyVersionNote, { name, version: "2027-03-01" }));
+    const note = text(() => createElement(PolicyVersionNote, { name, version: "2027-03-01" })).replace(/ ;/g, ";");
     expect(note).toContain("updated on March 1, 2027.");
-    expect(note.replace(PREVIOUS_POLICY, "THE ONE BEFORE")).toMatch(/(They apply|It applies) to new accounts from that day\. If you or your studio had a Hone account before that day, (they apply|it applies) to you from the day named in the email we send you about this version\. That day is at least 30 full days after we sent the email\. Until then, and if we have not sent you that email, the version of THE ONE BEFORE, applies to you\. Using Hone does not change this\./);
+    expect(note).toMatch(/(They apply|It applies) to new accounts from that day\. If you or your studio had a Hone account before that day, (they apply|it applies) to you from the day named in the email we send you about this version\. That day is at least 30 full days after we sent the email\. Until then, and if we have not sent you that email, /);
+    expect(note).toContain(name === "Terms"
+      ? "email, the version of " + PREVIOUS_POLICY + ", applies to you. Using Hone does not change this."
+      : `email, the version that applied to you before still applies. Earlier versions: ${policyDates().published}; ${PREVIOUS_POLICY}. Using Hone does not change this.`);
     expect(note).toContain(name === "Terms"
       ? "it covers only that new subscription, or only your own account at that studio. It does not change your other agreements with us. A team member who joins a studio agrees for themselves only. That does not bind the studio or its owner, and does not change what the studio pays or its arrangement with us."
       : "it covers only the information we collect from then on for that new subscription, or for your own account at that studio. It does not change the rules for information we already hold.");
   });
 
   it("both pages carry their dates, and no version reaches back", () => {
-    const { effective, published } = policyDates();
-    for (const page of [TERMS, PRIVACY]) expect(page).toContain("Effective date: " + effective + " · Last updated: " + published);
+    for (const [page, day] of [[TERMS, POLICY_PUBLISHED_ON], [PRIVACY, PRIVACY_PUBLISHED_ON]])
+      expect(page).toContain("Effective date: " + policyDates(day).effective + " · Last updated: " + policyDates(day).published);
     expect(TERMS).toContain("a new version applies only from the day named in our email about it, which is at least 30 full days after we sent that email. It does not apply to the time before that day.");
     expect(PRIVACY).toContain("We do not apply a revision retroactively to information already collected under an earlier version.");
   });
 });
 
 describe("the publish date", () => {
+  it("of the Privacy Policy is the day on the texting pages too, so one constant moves them all", () => {
+    expect(SMS_TERMS_UPDATED).toBe(policyDates(PRIVACY_PUBLISHED_ON).published);
+  });
 
   it("gives existing accounts more than 30 days after the email, whatever the publish day", () => {
     expect(appliesAfterNotice("2026-12-28")).toBe("January 28, 2027");
@@ -239,23 +236,24 @@ describe("the publish date", () => {
     expect(policyPublished(new Date("2099-01-01"), "draft-2026-12-25")).toBe(false);
     for (const name of ["Terms", "policy"] as const) {
       const note = text(() => createElement(PolicyVersionNote, { name, version: "draft-2026-12-25" }));
-      expect(note).toContain("Draft, not published. This text was written on December 25, 2026 for review and is not in effect. Nobody is bound by it. The version of " + PREVIOUS_POLICY + ", is in effect.");
+      const before = name === "Terms" || policyDates().draft ? PREVIOUS_POLICY : policyDates().published;
+      expect(note).toContain(`Draft, not published. This text was written on December 25, 2026 for review and is not in effect. Nobody is bound by it. The version of ${before}, is in effect.`);
       expect(note).not.toContain("to new accounts from that day");
     }
-    for (const page of [TERMS, PRIVACY]) {
-      if (policyDates().draft) expect(page).toMatch(/Draft: Hone (Terms of Service|Privacy Policy).*Draft, not published\./);
+    for (const [page, day] of [[TERMS, POLICY_PUBLISHED_ON], [PRIVACY, PRIVACY_PUBLISHED_ON]] as const) {
+      if (policyDates(day).draft) expect(page).toMatch(/Draft: Hone (Terms of Service|Privacy Policy).*Draft, not published\./);
       else expect(page).not.toMatch(/Draft: |Draft, not published/);
     }
   });
 
   it("the build cannot skip that check: both pages are built ahead of time and take their dates from it", () => {
-    for (const p of ["app/terms/page.tsx", "app/privacy/page.tsx"]) {
+    for (const [p, day] of [["app/terms/page.tsx", ""], ["app/privacy/page.tsx", "PRIVACY_PUBLISHED_ON"], ["app/privacy/[version]/page.tsx", ""]]) {
       const source = readFileSync(p, "utf8");
       expect(source, p).toContain('export const dynamic = "error";');
-      expect(source, p).toContain("policyDates().published");
-      expect(source, p).toContain("policyDates().effective");
-      expect(source, p).toContain("<PolicyVersionNote ");
+      expect(source, p).toContain(`policyDates(${day}).published`);
+      expect(source, p).toContain(`policyDates(${day}).effective`);
+      expect(source, p).toMatch(/<(PolicyVersionNote |EarlierPrivacyNote )/);
     }
-    expect(POLICY_PUBLISHED_ON).toMatch(/^(draft-)?\d{4}-\d{2}-\d{2}$/);
+    for (const day of [POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON]) expect(day).toMatch(/^(draft-)?\d{4}-\d{2}-\d{2}$/);
   });
 });

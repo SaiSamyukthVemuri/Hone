@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SuppressionCandidate } from "./suppression";
 
+
 export const SUPPRESSION_READ_PAGE_SIZE = 1000;
 export const SUPPRESSION_READ_MAX_PAGES = 100;
 
@@ -55,7 +56,7 @@ export function readClientSuppressionCandidates(
   return read((after) => {
     let q = admin
       .from("clients")
-      .select("id, studio_id, phone, sms_opted_out_at") as unknown as KeysetQuery;
+      .select("id, studio_id, phone, sms_opted_out_at, sms_opt_out_source") as unknown as KeysetQuery;
     q = q.not("phone", "is", null);
     if (opts.optedOutOnly) q = q.not("sms_opted_out_at", "is", null);
     if (after !== null) q = q.gt("id", after);

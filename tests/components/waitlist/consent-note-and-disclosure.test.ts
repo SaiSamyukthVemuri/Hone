@@ -115,7 +115,7 @@ describe("P2 B — the join surface preserves the public disclosure", () => {
       "utf8",
     );
     expect(shipped).toContain('href="/privacy"');
-    expect(shipped).toMatch(/and Hone \{COLLECTION_NOTICE\}/);
+    expect(shipped).toMatch(/and Hone \{collectionNotice\(asksAboutTexts\)\}/);
     expect(JOIN_COLLECTION_NOTICE.startsWith("use ")).toBe(true);
     expect(JOIN_COLLECTION_NOTICE).toContain("to manage this waitlist");
   });

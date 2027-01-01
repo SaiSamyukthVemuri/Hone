@@ -52,6 +52,8 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "studio_platform_fee_audit", form: "history of that rate", handling: "not_money", note: "audit history of the fee setting" },
   { table: "studio_platform_fee_stops", form: "operator's stop of that fee", handling: "not_money", note: "who, why and when; no amount" },
   { table: "hone_studio_messages", form: "the fee rate an email to a studio's owner names (0669)", handling: "not_money", note: "a rate and its wording inside a sent email; no amount, never a visit or a client" },
+  { table: "texting_limit_settings", form: "Hone's texting limits and the price of a message part", handling: "not_money", note: "0660: Hone's own cost limits at Twilio, no studio or client money" },
+  { table: "studio_texting_costs", form: "what a studio's texting costs Hone at Twilio", handling: "not_money", note: "0660: Hone's own cost, never charged to a client or shown to a studio" },
   { table: "record_keeping_sterile_items", form: "amount_purchased", handling: "not_money", note: "a supply quantity" },
 ];
 

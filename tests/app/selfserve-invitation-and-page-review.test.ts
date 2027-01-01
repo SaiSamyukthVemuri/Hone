@@ -1,4 +1,5 @@
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
+import { namingPolicy } from "@/tests/lib/subscriptions/helpers/saved-policy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 
@@ -55,10 +56,10 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    rpc: async () => {
+    rpc: namingPolicy(async () => {
       S.claims += 1;
       return { data: null, error: { message: "stop here" } };
-    },
+    }),
     from: (table: string) => {
       if (table === "studio_welcome_emails") {
         const w = {
@@ -106,7 +107,7 @@ async function checkout(): Promise<string> {
   const f = new FormData();
   f.set("plan", "solo");
   f.set("charge_consent", chargeConsentValue("solo"));
-  f.set("consent", POLICY_PUBLISHED_ON);
+  f.set("consent", POLICY_ACCEPTED);
   f.set("country", "US");
   try {
     await beginStudioCheckout(f);

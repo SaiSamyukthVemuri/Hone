@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { PendingLink } from "@/components/pending-link";
 import { PortalMessagesCard } from "@/components/portal-messages-card";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
@@ -11,11 +11,12 @@ export type MessagesTabProps = {
   email: string | null;
   phone: string | null;
   intakeStatus: "none" | "in_progress" | "submitted" | "reviewed";
+  textConsentCard?: ReactNode;
   portalAccess: ComponentProps<typeof PortalAccessCard>;
   portalMessages: ComponentProps<typeof PortalMessagesCard>;
 };
 
-export function MessagesTab({ clientId, email, phone, intakeStatus, portalAccess, portalMessages }: MessagesTabProps) {
+export function MessagesTab({ clientId, email, phone, intakeStatus, textConsentCard, portalAccess, portalMessages }: MessagesTabProps) {
   const hasEmail = !!email && email.length > 0;
   return (
     <TabContent testId="profile-messages-tab">
@@ -24,6 +25,7 @@ export function MessagesTab({ clientId, email, phone, intakeStatus, portalAccess
         asideLabel="Client portal and contact details"
         main={
           <>
+            {textConsentCard}
             <PortalMessagesCard {...portalMessages} />
             <ProfilePanel
               title="Intake communication"

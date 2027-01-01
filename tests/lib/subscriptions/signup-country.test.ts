@@ -1,13 +1,13 @@
 // HON-89 (Sam, 7 Dec): paid signup asks "Canada or United States", with no default. The answer is required before any
 // purchase is claimed or Stripe is called, travels to the claim (which stores it on the purchase, 0444) and to the Checkout
 // metadata, and an open purchase for another country is never reused. The DB half: tests/db/paid-signup-country-0444.db.test.ts.
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginAnotherStudioCheckout, beginStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
 import { parseStudioCountry } from "@/lib/billing/signup-country";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { fakeBilling, price, SOLO_PRICE, ENV_ON } from "./helpers/fake-billing-client";
-import { savedPolicy } from "./helpers/saved-policy";
+import { namingPolicy, savedPolicy } from "./helpers/saved-policy";
 
 const hooks = vi.hoisted(() => ({ rpc: vi.fn(), user: vi.fn(), billing: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -28,7 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     ...savedPolicy(),
-    rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? { data: true, error: null } : hooks.rpc(fn, args)),
+    rpc: namingPolicy((fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? { data: true, error: null } : hooks.rpc(fn, args))),
   }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
@@ -47,7 +47,7 @@ function submit(path: Path, country: string | null) {
   const form = new FormData();
   form.set("plan", "solo");
   form.set("charge_consent", chargeConsentValue("solo"));
-  form.set("consent", POLICY_PUBLISHED_ON);
+  form.set("consent", POLICY_ACCEPTED);
   if (country !== null) form.set("country", country);
   if (path === "another") {
     form.set("confirm_another", "yes");

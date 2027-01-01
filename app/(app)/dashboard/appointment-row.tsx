@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
+import { ClientEmailProblemNotice } from "@/components/appointment/client-email-problem-notice";
 import { PaymentBadge } from "@/components/payment-badge";
 import { PendingContainerLink, PendingLink } from "@/components/pending-link";
 import { cx } from "@/components/ui/control-base";
@@ -49,6 +50,7 @@ export type AppointmentRowProps = {
   viewerId: string;
   todayBirthdayIds: Promise<Set<string>> | null;
   rebookHref: string;
+  rebookedEmail?: string;
   nextVisit: NextRosterVisit | "unavailable" | null;
   workflow: TodayWorkflowItem | null;
   pinnedNotes: ReadonlyArray<Pick<ClientPinnedNote, "id" | "text" | "created_by_practitioner_id">> | null;
@@ -117,7 +119,7 @@ export function todayRowOf({ appt, isCurrent, viewerId }: AppointmentRowProps, n
 }
 
 export function AppointmentRow(row: AppointmentRowProps) {
-  const { appt, viewerId, todayBirthdayIds, rebookHref, nextVisit, workflow, pinnedNotes, intakeStatus, linkedSession, paymentState, billed, refundReviewedNote, isOwner, prepSummary, cardOnFile, portalEnabled, namesPractitioner, hasEnded, tz, timeFormat } = row;
+  const { appt, viewerId, todayBirthdayIds, rebookHref, rebookedEmail, nextVisit, workflow, pinnedNotes, intakeStatus, linkedSession, paymentState, billed, refundReviewedNote, isOwner, prepSummary, cardOnFile, portalEnabled, namesPractitioner, hasEnded, tz, timeFormat } = row;
   const nextAction = nextActionOf(row);
   const history = readableHistory(row);
   const intakeAction = resolveTodayIntakeAction({
@@ -168,6 +170,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
   return (
     <TodayRow id={appt.id}>
       <div data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
+        {rebookedEmail && <div className="min-w-0 basis-full"><ClientEmailProblemNotice value={rebookedEmail} /></div>}
         <div data-testid="today-row-body" className={cx("relative isolate flex min-h-11 min-w-0 flex-wrap gap-x-3 pointer-fine:min-h-0", VISIT_BODY_WIDTH)}>
           <div className={cx("w-20 flex-none text-sm tabular-nums text-neutral-700 dark:text-neutral-300", QUIET_ONCE_FINISHED)}>
             <span>{time}</span>

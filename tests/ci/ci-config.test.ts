@@ -534,9 +534,10 @@ describe("PR CI — path-aware lane selection", () => {
     const b = shardTimeoutBudgets();
     // targeted 15 -> 19 (2026-10-23, production): + the bounded 6 min Playwright install step. extended 35: HON-18 augmented native proof.
     // targeted 19 -> 30 (saturate then shard): see "the targeted ceiling clears its heaviest shard" below.
-    expect(b.targeted, "targeted hard timeout").toBe(30);
+    // 30 -> 33: the texting specs (2026-12-26).
+    expect(b.targeted, "targeted hard timeout").toBe(33);
     expect(b.extended, "augmented native proof hard timeout").toBe(35);
-    expect(CI).toMatch(/hard timeout 30 min/i);
+    expect(CI).toMatch(/hard timeout 33 min/i);
     // 25 -> 35 (2026-11-23): the extended shards also run the native 3G proof and their real ceiling is the 35 asserted above; the
     // comment table still said 25. The text is corrected, and this line now pins the corrected text, not the stale one.
     expect(CI).toMatch(/extended\s+: target <25 min per shard, hard timeout 35 min/i);
@@ -1169,7 +1170,8 @@ describe("PR CI — path-aware lane selection", () => {
     // 19 -> 30 (saturate then shard): the targeted lane lost its 4th shard and
     // its ceiling now has to clear a 3-shard, 2-worker load (pinned exactly in
     // "the targeted ceiling clears its heaviest shard"). Still below extended.
-    expect(b.targeted).toBeLessThanOrEqual(30);
+    // 30 -> 33: the texting specs (2026-12-26).
+    expect(b.targeted).toBeLessThanOrEqual(33);
     expect(b.targeted).toBeLessThan(b.extended);
     expect(b.extended).toBeGreaterThan(25);
     expect(b.extended).toBeLessThanOrEqual(35);
@@ -1714,6 +1716,20 @@ describe("nightly / manual full matrix", () => {
       "google e2e (fake google)",
     ]) {
       expect(NIGHTLY, `nightly must cover: ${lane}`).toContain(lane);
+    }
+  });
+
+  it("runs every US texting config in a lane of its own, which gives each one a fresh stack", () => {
+    type Lane = { command: string; needs_supabase: boolean; needs_browsers: boolean; timeout: number };
+    const doc = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: Lane[] } } }> };
+    const lanes = Object.values(doc.jobs).flatMap((j) => j.strategy?.matrix?.include ?? []);
+    const configs = readdirSync(".").filter((name) => /^playwright\.(managed|sponsored)-us.*\.config\.ts$/.test(name));
+    expect(configs).toHaveLength(4);
+    for (const config of configs) {
+      const own = lanes.filter((l) => l.command.includes(config));
+      expect(own, config).toHaveLength(1);
+      expect(own[0], config).toMatchObject({ command: `npx playwright test --config ${config}`, needs_supabase: true, needs_browsers: true });
+      expect(own[0].timeout, config).toBeGreaterThanOrEqual(10.1 + 2 + 6 + 1);
     }
   });
 
@@ -3283,7 +3299,7 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(job.steps.findIndex((step) => step.id === "e2e")).toBeLessThan(job.steps.indexOf(native));
     expect(native.if).toBe("needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')");
     const budget = job["timeout-minutes"].replace(/\s+/g, "");
-    expect(budget).toBe("${{(" + String(native.if).replace(/\s+/g, "") + ")&&35||30}}");
+    expect(budget).toBe("${{(" + String(native.if).replace(/\s+/g, "") + ")&&35||33}}");
     expect(native.run).toContain("--workers=1");
     expect(native.run).toContain("--fully-parallel");
     expect(native.run).toContain("--retries=0");

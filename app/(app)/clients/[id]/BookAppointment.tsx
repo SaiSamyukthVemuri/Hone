@@ -230,7 +230,7 @@ export function BookAppointment({
         setError(r.error);
         return;
       }
-      router.push(`/calendar/${r.appointmentId}`);
+      router.push(`/calendar/${r.appointmentId}${r.clientEmail ? `?client_email=${r.clientEmail}` : ""}`);
     });
   }
 

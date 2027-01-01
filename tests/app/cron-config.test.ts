@@ -24,6 +24,7 @@ const ROUTE = read("app/api/cron/appointment-reminders/route.ts");
 const ROUTE_CODE = codeOnly(ROUTE);
 const QUERY = read("lib/cron/reminder-candidate-query.ts");
 const QUERY_CODE = codeOnly(QUERY);
+const TEXTING_CHECK = "/api/cron/sms-campaign-binding-sync";
 const NO_SHOW = read("app/api/cron/no-show-check/route.ts");
 describe("vercel.json cron config (fixes the reported empty-crons bug)", () => {
   const crons = VERCEL.crons ?? [];
@@ -60,8 +61,12 @@ describe("vercel.json cron config (fixes the reported empty-crons bug)", () => {
         expect(c.schedule).not.toMatch(/\*\//);
       }
     }
-    const paths = crons.map((c) => c.path);
+    const paths = crons.map((c) => c.path).filter((p) => p !== TEXTING_CHECK);
     expect(paths.length).toBe(new Set(paths).size);
+  });
+  it("asks Twilio about waiting numbers three times a day: each entry runs once a day, which every plan allows, and none share an hour", () => {
+    const schedules = crons.filter((c) => c.path === TEXTING_CHECK).map((c) => c.schedule);
+    expect(schedules).toEqual(["30 11 * * *", "30 17 * * *", "30 23 * * *"]);
   });
 });
 describe("the required reminder cadence covers the 2h window", () => {
@@ -76,11 +81,16 @@ describe("the required reminder cadence covers the 2h window", () => {
 });
 describe("reminder route preserves claim-before-send, idempotency, and auth", () => {
   it("claims BEFORE sending and records the result AFTER", () => {
-    const claimIdx = ROUTE_CODE.indexOf("claimEmailSendOutcome(");
-    const sendIdx = ROUTE_CODE.indexOf("result = await sendFn(");
-    const recordIdx = ROUTE_CODE.indexOf("recordEmailResult(admin, appt.id, emailType, result.ok)");
+    // SMS-03: the generation-aware claim, then the pre-send currency check, then the send, then the record.
+    const claimIdx = ROUTE_CODE.indexOf("claimAppointmentReminder(admin, {");
+    const currentIdx = ROUTE_CODE.indexOf("reminderClaimIsCurrent(admin, held)");
+    const handoffIdx = ROUTE_CODE.indexOf("beginReminderHandoff(admin, held, {");
+    const sendIdx = ROUTE_CODE.indexOf("await dispatch()");
+    const recordIdx = ROUTE_CODE.indexOf("recordAppointmentReminder(admin, held, result.ok, { uncertain })");
     expect(claimIdx).toBeGreaterThan(-1);
-    expect(sendIdx).toBeGreaterThan(claimIdx);
+    expect(currentIdx).toBeGreaterThan(claimIdx);
+    expect(handoffIdx).toBeGreaterThan(currentIdx);
+    expect(sendIdx).toBeGreaterThan(handoffIdx);
     expect(recordIdx).toBeGreaterThan(sendIdx);
   });
   it("re-checks appointment status immediately before send in BOTH the email and SMS passes (cancellation race)", () => {

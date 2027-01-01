@@ -4,6 +4,7 @@ import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { IntakeWizard } from "./IntakeWizard";
 import { loadIntakeForToken } from "@/lib/intake/load-for-token";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -16,6 +17,7 @@ export default async function IntakePage({
 }) {
   const { token } = await params;
   const result = await loadIntakeForToken(token);
+  const textingName = result.ok ? result.textingName : null;
 
   return (
     <main
@@ -28,6 +30,7 @@ export default async function IntakePage({
     >
       <section className="px-6 py-12 md:px-12 md:py-20 lg:px-16">
         <div className="mx-auto flex max-w-[640px] flex-col gap-10">
+          {textingName && <StudioLinkHeader studioName={textingName} purpose="intake" />}
           <div>
             <EyebrowCaption>Health intake</EyebrowCaption>
             {result.ok ? (
@@ -63,13 +66,14 @@ export default async function IntakePage({
                 initialRevision={result.initialRevision}
               alreadySubmitted={result.alreadySubmitted}
               consentForms={result.consentForms}
+              submittedHref={textingName ? "/intake/thank-you?from=studio" : undefined}
             />
           ) : (
             <p className="text-[16px] text-[#0A0A0A]">{result.error}</p>
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant={textingName ? "studio-link" : "default"} />
     </main>
   );
 }

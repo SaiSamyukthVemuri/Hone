@@ -6,12 +6,14 @@ import { verifyIntakeToken } from "@/lib/intake/tokens";
 import { getIntakeConsentFormsForRender, type IntakeConsentScope } from "@/lib/intake/consent-gate";
 import type { RenderedConsentForm } from "@/app/intake/[token]/IntakeConsentForms";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { studioTextingName } from "@/lib/sms/shared-number-hold";
 
 export type IntakeLoadResult =
   | {
       ok: true;
       token: string;
       studioName: string;
+      textingName: string | null;
       initialStep: number;
       initialResponses: Record<string, unknown>;
       initialRevision: string | null;
@@ -108,6 +110,7 @@ export async function loadIntakeForToken(token: string, scope: IntakeConsentScop
     ok: true,
     token,
     studioName: studio?.name ?? "your studio",
+    textingName: await studioTextingName(admin, { id: headerRow.studio_id, name: studio?.name ?? null }),
     initialStep,
     initialResponses,
     initialRevision,

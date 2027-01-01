@@ -162,6 +162,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
     client_clinical_notes: 2,
+    "rpc/owner_delivery_incidents": 1, // the owner's line about a text that did not arrive (0720)
     session_blocks: 2, // last treatment AND treatment intelligence
     // PERF-02A: ONE attachStructuredAreas call now covers both session_blocks
     // reads. The summary read's block ids were always a strict subset of the
@@ -534,6 +535,17 @@ describe("Client Profile — real per-tab query behaviour", () => {
       for (const table of ["payment_charge_attempts", "appointment_settlements", "visit_external_payments"]) {
         expect(queries[table], table).toBeUndefined();
       }
+    } finally {
+      await adminQuery("update public.practitioners set role = 'owner' where id = $1", [practitionerId]);
+    }
+  }, 30_000);
+
+  it("does not ask for the owner's delivery incidents for a treating practitioner", async () => {
+    await adminQuery("update public.practitioners set role = 'practitioner' where id = $1", [practitionerId]);
+    try {
+      const queries = tally(await requestsFor("overview"));
+      expect(queries.clients).toBe(1);
+      expect(queries["rpc/owner_delivery_incidents"]).toBeUndefined();
     } finally {
       await adminQuery("update public.practitioners set role = 'owner' where id = $1", [practitionerId]);
     }

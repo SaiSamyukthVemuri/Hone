@@ -17,7 +17,8 @@ import { readNextCharge } from "@/lib/subscriptions/next-charge-date";
 import {
   chargeConsentGiven, costsMore, planChangeConfirmation, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
-import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
+import { CURRENT_POLICY_HEADERS, databaseSavesCurrentPolicy, policyConsentGiven } from "@/lib/legal/policy-acceptance";
+import { policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 
 const billingPath = "/settings/subscription";
 
@@ -141,7 +142,7 @@ export async function restartSubscription(studioId: string, form: FormData) {
   const { data: { user } } = await db.auth.getUser();
   if (!user) redirect("/login");
   type Claim = { id: string; created: number; attempt: string; customer: string; plan: string };
-  const admin = createAdminClient();
+  const admin = createAdminClient(CURRENT_POLICY_HEADERS);
   async function claim(expired: string | null): Promise<Claim> {
     const { data, error } = await admin.rpc("claim_hone_restart", {
       p_studio: studioId, p_user: user!.id, p_expired: expired,
@@ -152,6 +153,7 @@ export async function restartSubscription(studioId: string, form: FormData) {
   }
   let destination = billingPath + "?error=restart";
   try {
+    if (!(await databaseSavesCurrentPolicy(admin))) throw new PolicyVersionNotSaved("policy_version_not_in_force");
     const client = createBillingStripeClient(process.env);
     const now = Date.now() / 1000;
     const create = async (fresh: Claim) => {

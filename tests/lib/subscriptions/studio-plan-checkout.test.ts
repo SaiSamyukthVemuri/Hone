@@ -1,7 +1,7 @@
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_ON, fakeBilling, price, SOLO_PRICE, STUDIO_PRICE } from "./helpers/fake-billing-client";
-import { savedPolicy } from "./helpers/saved-policy";
+import { namingPolicy, savedPolicy } from "./helpers/saved-policy";
 
 // An owner without a subscription chooses a plan for the studio they have. The database decides (0601, proved in
 // tests/db/existing-studio-plan-0601.db.test.ts). Here: what the app sends, and that no other open Checkout is shown as this one.
@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: namingPolicy((fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args))) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: hooks.billing }));
@@ -33,7 +33,7 @@ const attempt = (over: Record<string, unknown> = {}) => ({
 });
 function form(fields: Record<string, string> = {}) {
   const data = new FormData();
-  for (const [k, v] of Object.entries({ plan: "studio", request: TOKEN, charge_consent: chargeConsentValue("studio"), consent: POLICY_PUBLISHED_ON, ...fields })) data.set(k, v);
+  for (const [k, v] of Object.entries({ plan: "studio", request: TOKEN, charge_consent: chargeConsentValue("studio"), consent: POLICY_ACCEPTED, ...fields })) data.set(k, v);
   return data;
 }
 const choose = (fields?: Record<string, string>, studio = STUDIO) => beginStudioPlanCheckout(studio, form(fields));

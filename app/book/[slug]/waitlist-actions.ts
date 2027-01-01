@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { readClientAvailability } from "@/lib/sms/client-sms-availability";
 import {
   getNewClientAdmissionMode,
   newClientAdmissionLegacyBridgeWaitlist,
@@ -36,9 +37,11 @@ import {
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { waitlistJoinReference } from "@/lib/email/waitlist-reference";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
+import { offerWaitlistReconsentLink } from "@/lib/waitlist/sms-reconsent";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import type { Studio } from "@/lib/types/database";
 import { failureCode } from "@/lib/logging/error-class";
+
 
 export type { NewClientWaitlistResult };
 
@@ -85,14 +88,18 @@ async function sendClientAcknowledgement(
   submission: WaitlistSubmission,
   emailFingerprint: string | null,
   eventScope: string | null = null,
+  textsReconsentUrl: string | null = null,
+  noticeAdmin?: ReturnType<typeof createAdminClient>,
 ): Promise<void> {
   try {
     const clientEmail = buildNewClientWaitlistClientEmail({
       studioName: studio.name,
       name: submission.name,
       joinReference: waitlistJoinReference(eventScope, submission),
+      textsReconsentUrl,
     });
     const clientSend = await sendWaitlistEmailIdempotent({
+      notice: noticeAdmin ? { admin: noticeAdmin, purpose: "waitlist_join_acknowledgement" } : undefined,
       studioIdentity: {
         displayName: studio.name,
         replyTo: resolveReplyTo(studioClientContactEmail(studio)),
@@ -149,7 +156,7 @@ async function submitToDurableWaitlist(
   studio: Studio,
   submission: WaitlistSubmission,
   emailFingerprint: string | null,
-  smsConsent: boolean,
+  requestedSms: boolean,
 ): Promise<NewClientWaitlistResult> {
   let admin: ReturnType<typeof createAdminClient>;
   try {
@@ -161,6 +168,7 @@ async function submitToDurableWaitlist(
     return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
   }
 
+  const smsConsent = requestedSms && await readClientAvailability(admin, studio.id) === "ordinary";
   let commandResult: string | null = null;
   let entryId: string | null = null;
   try {
@@ -266,7 +274,9 @@ async function submitToDurableWaitlist(
       }
     }
 
-    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId);
+    const textsReconsentUrl =
+      smsConsent && entryId ? await offerWaitlistReconsentLink(admin, { studioId: studio.id, entryId }, new Date()) : null;
+    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId, textsReconsentUrl, admin);
 
     logWaitlistEvent("new_client_waitlist_joined", {
       studioId: studio.id,

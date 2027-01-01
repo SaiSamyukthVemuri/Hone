@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   provisionStudioSmsSender,
   searchAvailableSenderNumbers,
@@ -8,12 +8,14 @@ import {
   type FailResult,
   type FinalizeResult,
   type ProvisioningStore,
+  type ParkResult,
+  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import {
   FakeSmsProvisioningProvider,
   type FakeProviderScript,
 } from "@/lib/sms/provider/fake-provider";
-import type { ProviderErrorCode } from "@/lib/sms/provider/types";
+import { SEARCH_LIMITS, type ProviderErrorCode } from "@/lib/sms/provider/types";
 
 // COMMS-01B — per-studio SMS sender provisioning.
 //
@@ -342,6 +344,18 @@ class InMemoryStore implements ProvisioningStore {
     return "failed";
   }
 
+  async parkForVerification(): Promise<ParkResult> {
+
+    return "not_toll_free";
+
+  }
+
+  async allowPurchase() {
+    return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 };
+  }
+  async releaseUnpurchased(): Promise<ReleaseResult> {
+    return "not_releasable";
+  }
   async renewLease(input: {
     studioId: string;
     claimKey: string;
@@ -401,6 +415,7 @@ function attempt(overrides: Partial<Parameters<typeof provisionStudioSmsSender>[
     store,
     provider,
     studioId: STUDIO_A,
+    studioCreatedAt: "2026-12-23T00:00:00Z",
     actorUserId: OWNER_A,
     country: "CA",
     areaCode: "416",
@@ -410,6 +425,7 @@ function attempt(overrides: Partial<Parameters<typeof provisionStudioSmsSender>[
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
     ...overrides,
   });
 }
@@ -667,10 +683,14 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
+        parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER_A,
       country: "CA",
       areaCode: "416",
@@ -680,6 +700,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(displaced).toMatchObject({ ok: false, result: "lease_lost" });
@@ -704,7 +725,7 @@ describe("at most one purchase per studio attempt", () => {
       phoneNumber: CHOSEN,
     });
     // Its purchase landed at the provider.
-    await provider.purchaseNumber({ claimKey: claim.claimKey!, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: claim.claimKey!, phoneNumber: CHOSEN });
     const purchasesBefore = provider.calls.purchase;
 
     // It stalls; another worker takes over.
@@ -723,10 +744,14 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
+        parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER_A,
       country: "CA",
       areaCode: "416",
@@ -736,6 +761,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
@@ -777,10 +803,14 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         // Fence check passes so the flow reaches the failure write, which is
         // where the database reveals the takeover.
+        parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: async () => true,
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER_A,
       country: "CA",
       areaCode: "416",
@@ -790,6 +820,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     // lease_lost, NOT number_no_longer_available.
@@ -825,10 +856,14 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
+        parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER_A,
       country: "CA",
       areaCode: "416",
@@ -838,6 +873,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     // It spent money it had no right to spend.
@@ -998,7 +1034,7 @@ describe("one claim, one number", () => {
     await attempt({ phoneNumber: OTHER });
 
     // 3. G's in-flight purchase now lands.
-    await provider.purchaseNumber({ claimKey: g1.claimKey!, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: g1.claimKey!, phoneNumber: CHOSEN });
 
     // TWO BILLABLE NUMBERS UNDER ONE CLAIM. This is what binding the number
     // makes unreachable: step 2 is refused outright as `number_mismatch`.
@@ -1100,6 +1136,63 @@ describe("atomic check-and-renew", () => {
 // ---------------------------------------------------------------------------
 // 3. The lost finalize — the failure the whole design is built around
 // ---------------------------------------------------------------------------
+
+describe("binding the recovered purchase", () => {
+  const num = "+18445550100";
+  const request = { country: "US", phoneNumber: num, areaCode: null };
+  const id = `PN${"a".repeat(32)}`;
+  const service = `MG${"b".repeat(32)}`;
+
+  it.each([
+    { phoneNumber: "+18445550101", phoneNumberSid: id, messagingServiceSid: service },
+    { phoneNumber: num, phoneNumberSid: null, messagingServiceSid: null },
+    { phoneNumber: null, phoneNumberSid: id, messagingServiceSid: null },
+    { phoneNumber: null, phoneNumberSid: null, messagingServiceSid: service },
+  ])("holds a conflicting or partial claim on recovery %#", async (found) => {
+    vi.spyOn(provider, "lookupResourcesByClaim").mockResolvedValue({ ok: true, found });
+    const release = vi.spyOn(store, "releaseUnpurchased");
+    expect(await attempt(request)).toMatchObject({
+      result: "failed", reason: "provider_resource_mismatch", mayOwnUnfinalizedResources: true, retryable: false,
+    });
+    expect(provider.calls).toMatchObject({ purchase: 0, attach: 0, inboundWebhook: 0, statusCallback: 0, createService: 0 });
+    expect(release).not.toHaveBeenCalled();
+    expect(store.live(STUDIO_A)?.status).toBe("error");
+  });
+
+  it("never installs a different number returned from a purchase", async () => {
+    vi.spyOn(provider, "purchaseNumber").mockImplementation(async (order) => {
+      expect(await order.authorize()).toBe(true);
+      return { ok: true, phoneNumber: "+18445550101", phoneNumberSid: id };
+    });
+    expect(await attempt(request)).toMatchObject({
+      result: "failed", reason: "provider_resource_mismatch", mayOwnUnfinalizedResources: true, retryable: false,
+    });
+    expect(provider.calls).toMatchObject({ createService: 0, attach: 0, inboundWebhook: 0 });
+    expect(store.live(STUDIO_A)?.phoneNumberSid).toBeNull();
+  });
+
+  it("holds an earlier dispatch despite a later empty lookup and a successful availability check", async () => {
+    const contract: ProvisioningStore = store;
+    vi.spyOn(contract, "allowPurchase").mockResolvedValue({ answer: "reconcile", boughtToday: 1, heldNow: 1 });
+    const release = vi.spyOn(store, "releaseUnpurchased");
+    expect(await attempt(request)).toMatchObject({
+      result: "failed", reason: "provider_resource_mismatch", mayOwnUnfinalizedResources: true, retryable: false,
+    });
+    expect(provider.calls).toMatchObject({ purchase: 0, createService: 0 });
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("a timeout followed by an exact positive read continues without a second order", async () => {
+    provider.reset({ purchaseThenLoseResponse: true });
+    expect(await attempt(request)).toMatchObject({ result: "failed", mayOwnUnfinalizedResources: true });
+    const reserve = vi.spyOn(store, "allowPurchase");
+    const bind = vi.spyOn(store, "parkForVerification").mockResolvedValue("awaiting_verification");
+    expect(await attempt(request)).toMatchObject({ result: "awaiting_verification", adopted: true, phoneNumber: num });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ phoneNumber: num }));
+    expect(reserve).not.toHaveBeenCalled();
+    expect(provider.calls.purchase).toBe(1);
+  });
+});
 
 describe("provider succeeded, Hone lost the write", () => {
   it("PURCHASE_SUCCESS_FINALIZE_FAILURE: the retry adopts, it does not re-buy", async () => {
@@ -1309,7 +1402,7 @@ describe("number search", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.candidates.length).toBeGreaterThanOrEqual(3);
-    expect(result.candidates.length).toBeLessThanOrEqual(10);
+    expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
 
     for (const candidate of result.candidates) {
       expect(candidate.phoneNumber).toMatch(/^\+[1-9][0-9]{7,14}$/);
@@ -1335,7 +1428,7 @@ describe("number search", () => {
       limit: 500,
     });
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(10);
+    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
   });
 
   it("refuses a malformed country or area code without calling the provider", async () => {
@@ -1493,6 +1586,7 @@ async function runTakeoverAt(
     store,
     provider,
     studioId: STUDIO_A,
+    studioCreatedAt: "2026-12-23T00:00:00Z",
     actorUserId: OWNER_A,
     country: "CA",
     areaCode: "416",
@@ -1502,6 +1596,7 @@ async function runTakeoverAt(
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
   };
 
   hook = async (p: string) => {
@@ -1561,6 +1656,7 @@ describe("a displaced worker has ZERO authority, at every point in the sequence"
   const WINDOWS: ReadonlyArray<[string, string]> = [
     ["lookupResourcesByClaim:after", "reconciled, before availability and before purchase"],
     ["isNumberAvailable:after", "availability checked, before the purchase fence"],
+    ["accountHoldsNumber:after", "the account holds no number, before the plan is asked and before the purchase fence"],
     ["purchaseNumber:after", "after purchase, before service creation"],
     ["createMessagingService:after", "after service creation, before attach"],
     ["attachNumberToService:after", "after attach, before the inbound webhook"],
@@ -1657,6 +1753,7 @@ describe("a displaced worker has ZERO authority, at every point in the sequence"
       store: rawStore,
       provider,
       studioId: STUDIO_A,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER_A,
       country: "CA",
       areaCode: "416",
@@ -1666,6 +1763,7 @@ describe("a displaced worker has ZERO authority, at every point in the sequence"
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     };
 
     hook = async (p: string) => {

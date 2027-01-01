@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { mixedUpWith, POLICY_PUBLISHED_ON, policyDates } from "@/lib/legal/policy-dates";
+import { mixedUpWith, POLICY_PUBLISHED_ON, policyDates, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 
 // ===========================================================================
 // WAIT-02B STAGE B1 — THE DISCLOSURE, AND THE GATE THAT DEPENDS ON IT
@@ -661,8 +661,8 @@ describe("policy dates — the section 13 rule is stated, not invented", () => {
   });
 
   it("takes both dates from the ONE publish date in lib/legal/policy-dates.ts, so the operator edits one line", () => {
-    expect(PRIVACY).toContain("const EFFECTIVE_DATE = policyDates().effective;");
-    expect(PRIVACY).toContain("const LAST_UPDATED = policyDates().published;");
+    expect(PRIVACY).toContain("const EFFECTIVE_DATE = policyDates(PRIVACY_PUBLISHED_ON).effective;");
+    expect(PRIVACY).toContain("const LAST_UPDATED = policyDates(PRIVACY_PUBLISHED_ON).published;");
     expect(PRIVACY).toMatch(/effectiveDate=\{EFFECTIVE_DATE\}/);
     expect(PRIVACY).toMatch(/lastUpdated=\{LAST_UPDATED\}/);
   });
@@ -676,6 +676,10 @@ describe("policy dates — the section 13 rule is stated, not invented", () => {
     expect(mixedUpWith("soon", apart)).toContain("must not be older");
     expect(mixedUpWith("2027-03-01", { ...apart, name: "March 1, 2027" })).toContain("same name");
     for (const page of ["terms", "privacy"] as const) expect(mixedUpWith("2027-03-01", { ...apart, paths: { ...apart.paths, [page]: `/${page}/2027-03-01` } }), page).toContain("address");
+  });
+
+  it("the texting version of the policy is later than the one of the Terms, so nothing is back-dated", () => {
+    expect(Date.parse(policyDates(PRIVACY_PUBLISHED_ON).published)).toBeGreaterThan(Date.parse(policyDates().published));
   });
 });
 
@@ -708,7 +712,7 @@ describe("public waitlist form — notice at the point of collection", () => {
     expect(FORM).not.toMatch(/process\.env/);
     expect(FORM).not.toMatch(/NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS/);
     expect(FORM).toMatch(
-      /export function NewClientWaitlistForm\(\{\s*slug,\s*studioName,\s*onContinueAsExistingClient,\s*\}: \{\s*slug: string;\s*studioName: string;\s*onContinueAsExistingClient: \(\) => void;\s*\}\)/,
+      /export function NewClientWaitlistForm\(\{\s*slug,\s*studioName,\s*smsLines,\s*onContinueAsExistingClient,\s*\}: \{\s*slug: string;\s*studioName: string;\s*smsLines\?: ReadonlyArray<string> \| null;\s*onContinueAsExistingClient: \(\) => void;\s*\}\)/,
     );
   });
 
@@ -771,7 +775,7 @@ describe("public waitlist form — notice at the point of collection", () => {
     // The panel receives only studioName, and this change must not have given
     // it anything that could vary with which database outcome occurred.
     expect(FORM).toMatch(/NewClientWaitlistJoinedPanel\(\{ studioName \}: \{ studioName: string \}\)/);
-    expect(FORM).not.toMatch(/JoinedPanel[\s\S]{0,400}COLLECTION_NOTICE/);
+    expect(FORM).not.toMatch(/JoinedPanel[\s\S]{0,400}collectionNotice/);
   });
 });
 // ---------------------------------------------------------------------------

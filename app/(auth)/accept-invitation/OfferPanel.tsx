@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { AgreementRows } from "@/components/agreement-rows";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,7 @@ export function OfferPanel({ offer, email }: { offer: OpenOffer; email: string }
         <input type="hidden" name="agreement_id" value={offer.agreementId} />
         <input type="hidden" name="studio" value={offer.studioId} />
         <label className="flex min-h-[44px] cursor-pointer items-start gap-3 text-sm">
-          <input type="checkbox" name="consent" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} className={cx("mt-0.5 size-5 shrink-0 accent-accent", FOCUS_RING)} />
+          <input type="checkbox" name="consent" value={POLICY_ACCEPTED} checked={agreed} onChange={(event) => setAgreed(event.target.checked)} className={cx("mt-0.5 size-5 shrink-0 accent-accent", FOCUS_RING)} />
           <span>
             I accept this agreement, the <a href="/terms" className={link} target="_blank" rel="noreferrer">Terms of Service</a> and the{" "}
             <a href="/privacy" className={link} target="_blank" rel="noreferrer">Privacy Policy</a>.

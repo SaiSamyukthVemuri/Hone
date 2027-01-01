@@ -6,6 +6,7 @@ import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
+import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG } from "@/lib/clients/identity";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -31,9 +32,16 @@ import {
   sendBookingNotificationToPractitioner,
   sendCancellationEmail,
   sendPostcareToClient,
+  type EmailSendFailure,
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import { clientNotice } from "@/lib/email/client-notice";
+import { clientEmailProblem, type ClientEmailProblem } from "@/lib/email/client-email-problem";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
+import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
 import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -42,7 +50,7 @@ import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 export type BookResult =
-  | { ok: true; appointmentId: string }
+  | { ok: true; appointmentId: string; clientEmail?: ClientEmailProblem }
   | { ok: false; error: string; code?: "slot_taken" }
   | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
@@ -91,6 +99,27 @@ function logBookingDbError(
   code: string | undefined,
 ): void {
   console.error(`booking_action_db_error:${action}:${stage}:${code ?? "unknown"}`);
+}
+
+async function confirmationSmsPermitted(
+  studioId: string,
+  appointmentId: string,
+  phone: string,
+  c: { clientSmsOptOutSource?: string | null; clientSmsOptedOutAt?: string | null; clientSmsConsentAt?: string | null },
+): Promise<boolean> {
+  const admin = (await import("@/lib/supabase/admin-server")).createAdminClient();
+  const sender = await resolveStudioSmsSender(admin, studioId);
+  if (!sender.ok) return false;
+  const permission = await checkAppointmentSmsPermission(admin, {
+    studioId,
+    appointmentId,
+    phone,
+    sender: sender.senderE164,
+    smsType: "confirmation",
+    rowStopAt: c.clientSmsOptOutSource === "twilio_stop" ? (c.clientSmsOptedOutAt ?? null) : null,
+    rowConsentAt: c.clientSmsConsentAt ?? null,
+  });
+  return permission.ok;
 }
 
 export async function bookAppointmentForClientAction(
@@ -175,7 +204,7 @@ export async function bookAppointmentForClientAction(
 
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -331,6 +360,7 @@ export async function bookAppointmentForClientAction(
     };
   };
 
+  const report: EmailReport = { clientEmail: null };
   try {
     await dispatchBookingEmails({
       appointment: created,
@@ -342,8 +372,9 @@ export async function bookAppointmentForClientAction(
       clientPhone: client.phone,
       clientSmsConsentAt: client.sms_consent_at,
       clientSmsOptedOutAt: client.sms_opted_out_at,
+      clientSmsOptOutSource: client.sms_opt_out_source ?? null,
       notes,
-    });
+    }, report);
   } catch (e) {
     console.error(
       `booking_action_post_commit_error:dispatch:${e instanceof Error ? e.name : "unknown"}`,
@@ -357,7 +388,7 @@ export async function bookAppointmentForClientAction(
 
   captureServerEvent("appointment_booked");
 
-  return { ok: true, appointmentId: created.id };
+  return { ok: true, appointmentId: created.id, ...(report.clientEmail ? { clientEmail: report.clientEmail } : {}) };
 }
 
 const LOGGABLE_ERROR_NAMES = new Set([
@@ -376,6 +407,7 @@ function boundedErrorName(err: unknown): string {
 
 export async function cancelAppointmentAction(formData: FormData): Promise<{
   ok: true;
+  clientEmail?: ClientEmailProblem;
 } | { ok: false; error: string }> {
   const appointmentId = formDataStr(formData, "appointment_id");
   const reason = formDataStrOrNull(formData, "reason");
@@ -418,6 +450,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     };
   }
 
+  scheduleAppointmentChangeSms(admin, studio.id, appointmentId);
   await recordAppointmentCancelNotifications(admin, {
     appointmentId,
     studioId: studio.id,
@@ -425,6 +458,12 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     actorPractitionerId: practitioner.id,
   });
 
+  let clientEmail: ClientEmailProblem | null = null;
+  const reportUnsentEmail = (problem: ClientEmailProblem, failure: EmailSendFailure = "unknown") => {
+    clientEmail = problem;
+    if (problem === "closed" || problem === "no_address") return;
+    logEmailFailure({ appointmentId, emailType: "cancellation", error: failure, retryable: false, attemptNumber: 1, studioId: studio.id });
+  };
   const supabase = await createClient();
   const { data: appt } = await supabase
     .from("appointments")
@@ -433,11 +472,13 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     .eq("studio_id", studio.id)
     .maybeSingle();
   if (appt) {
-    const { data: client } = await supabase
+    const { data: client, error: clientError } = await supabase
       .from("clients")
       .select("name, email")
       .eq("id", appt.client_id)
       .maybeSingle();
+    if (clientError || !client) reportUnsentEmail("not_sent");
+    else if (!client.email) reportUnsentEmail("no_address");
     const { data: service } = appt.service_id
       ? await supabase
           .from("services")
@@ -448,8 +489,12 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
 
     if (client?.email) {
       try {
-        await sendCancellationEmail({
-      nameReader: admin,
+        const sent = await sendCancellationEmail({
+          nameReader: admin,
+          clientNotice: clientNotice(admin, {
+            studioId: studio.id, subjectId: appointmentId, clientId: appt.client_id,
+            startsAt: appt.starts_at, purpose: "appointment_cancellation",
+          }),
           appointmentId,
           to: client.email,
           recipientName: client.name,
@@ -464,7 +509,10 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
           isClient: true,
           rebookUrl: `${getRequiredAppOrigin()}/book/${studio.slug}`,
         });
+        const problem = clientEmailProblem(sent);
+        if (problem) reportUnsentEmail(problem, sent.ok ? undefined : sent.error);
       } catch (err) {
+        reportUnsentEmail("unconfirmed");
         safeLog.error(
           JSON.stringify({
             event: "client_cancel_notification_email_failed",
@@ -475,11 +523,13 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     }
 
     revalidatePath(`/clients/${appt.client_id}`);
+  } else {
+    reportUnsentEmail("not_sent");
   }
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
   revalidatePath(`/calendar/${appointmentId}`);
-  return { ok: true };
+  return { ok: true, ...(clientEmail ? { clientEmail } : {}) };
 }
 
 export type AppointmentStateActionResult =
@@ -747,10 +797,13 @@ type DispatchParams = {
   clientPhone: string | null;
   clientSmsConsentAt?: string | null;
   clientSmsOptedOutAt?: string | null;
+  clientSmsOptOutSource?: string | null;
   notes: string | null;
 };
 
-async function dispatchBookingEmails(p: DispatchParams) {
+type EmailReport = { clientEmail: ClientEmailProblem | null };
+
+async function dispatchBookingEmails(p: DispatchParams, report: EmailReport) {
   const appOrigin = getRequiredAppOrigin();
   const token = generateCancellationToken(
     p.appointment.id,
@@ -762,11 +815,14 @@ async function dispatchBookingEmails(p: DispatchParams) {
   const appointmentUrl = `${appOrigin}/calendar`;
 
   const emailWanted = Boolean(p.clientEmail && p.studio.send_confirmation_emails);
-  const smsCanCarry = confirmationSmsWillPass(p.studio, {
+  const smsRowGate = confirmationSmsWillPass(p.studio, {
     phone: p.clientPhone,
     sms_consent_at: p.clientSmsConsentAt ?? null,
     sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+    sms_opt_out_source: p.clientSmsOptOutSource ?? null,
   });
+  const smsPhone = normalizePhoneForSms(p.clientPhone ?? null);
+  const smsCanCarry = smsRowGate && smsPhone !== null && (await confirmationSmsPermitted(p.studio.id, p.appointment.id, smsPhone, p));
   const intake =
     emailWanted || smsCanCarry
       ? await ensureIntakeForClient({
@@ -778,6 +834,10 @@ async function dispatchBookingEmails(p: DispatchParams) {
       : null;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
+  const confirmationNotice = clientNotice(admin, {
+    studioId: p.studio.id, subjectId: p.appointment.id, clientId: p.appointment.client_id,
+    startsAt: p.appointment.starts_at, purpose: "appointment_confirmation",
+  });
   if (emailWanted && p.clientEmail) {
     const treatmentTimeLine = p.studio.show_treatment_time_to_clients
       ? buildTreatmentTimeLine({
@@ -790,7 +850,8 @@ async function dispatchBookingEmails(p: DispatchParams) {
         })
       : null;
     const result = await sendBookingConfirmationToClient({
-      nameReader: createAdminClient(),
+      nameReader: admin,
+      clientNotice: confirmationNotice,
       appointment: p.appointment,
       service: p.service,
       studio: p.studio,
@@ -803,6 +864,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       treatmentTimeLine,
       appBaseUrl: appOrigin,
     });
+    report.clientEmail = clientEmailProblem(result);
     await recordEmailAttempt(admin, p.appointment.id, "confirmation", result.ok);
     if (!result.ok) {
       logEmailFailure({
@@ -815,7 +877,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     }
   }
 
-  await sendBookingConfirmationSmsToClient({
+  const smsResult = await sendBookingConfirmationSmsToClient({
     admin,
     appointmentId: p.appointment.id,
     startsAt: new Date(p.appointment.starts_at),
@@ -825,10 +887,16 @@ async function dispatchBookingEmails(p: DispatchParams) {
       phone: p.clientPhone,
       sms_consent_at: p.clientSmsConsentAt ?? null,
       sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+      sms_opt_out_source: p.clientSmsOptOutSource ?? null,
     },
     intakeUrl: intake?.url ?? null,
     manageUrl,
   });
+  if (!p.clientEmail && p.studio.send_confirmation_emails && !smsResult?.ok) report.clientEmail = "no_address";
+  await confirmationNotice.recover(
+    () => confirmationRecoveryProof(smsResult, p.clientPhone),
+    (result) => { report.clientEmail = clientEmailProblem(result); },
+  );
 
   if (p.studio.notify_practitioner_on_new_booking === false) {
     return;
@@ -848,6 +916,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     referralSourceLabel: null,
   });
 }
+
 
 function postcareClaimRefusalCopy(result: string): string {
   switch (result) {
@@ -946,6 +1015,7 @@ export async function sendPostcareEmailAction(
         "Add postcare aftercare text in Studio settings before sending postcare.",
     };
   }
+
 
   const { data: claimRows, error: claimRpcErr } = await admin.rpc(
     "claim_postcare_send",

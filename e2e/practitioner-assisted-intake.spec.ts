@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   getIntakeRow,
-  mintIntakeToken,
   seedE2eClient,
   seedE2eIntake,
   seedE2eStudio,
@@ -270,7 +269,7 @@ test.describe("practitioner-assisted intake", () => {
       await page.locator(`#${q.key}`).check();
     }
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you?from=studio");
 
     // --- the row is submitted, by the CLIENT path, provenance intact
     row = await getIntakeRow(intakeId);
@@ -463,7 +462,7 @@ test.describe("practitioner-assisted intake", () => {
     await expect(agree, "must start unticked for the client").not.toBeChecked();
     await agree.check();
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you?from=studio");
 
     row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");

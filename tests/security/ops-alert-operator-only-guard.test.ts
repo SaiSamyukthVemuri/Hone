@@ -71,9 +71,15 @@ const STAYS_STUDIO_READABLE = [
   "app/book/[slug]/waitlist-actions.ts::sms_send_failed",
   "lib/sms/send-appointment.ts::sms_send_failed",
   "app/cancel/[token]/actions.ts::cancellation_email_unconfirmed",
+  "lib/email/client-notice.ts::waitlist_client_email_not_sent",
   "lib/email/notify-appointment-moved.ts::appointment_move_notification_failed",
   "lib/google-calendar/sync/reconcile-heartbeat.ts::DEAD_ROW_EVENT",
   "lib/notifications/practitioner-notifications.ts::input.event",
+  "lib/sms/campaign-binding-sync.ts::sms_campaign_binding_check_failed",
+  "lib/sms/campaign-binding-sync.ts::sms_number_needs_hone",
+  "lib/sms/sender-account.ts::sms_sender_account_mismatch",
+  "lib/sms/sender-account.ts::sms_sender_account_unknown",
+  "lib/sms/studio-subaccount.ts::sms_studio_subaccount_unclear",
   "lib/waitlist/invite-to-book-adapter.ts::sms_send_failed",
 ];
 const DYNAMIC_STUDIO_DETAILS = [
@@ -148,6 +154,7 @@ describe("ops_alerts is written operator-only when it carries money or a client 
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",
       "lib/ops/alerts.ts",
+      "lib/sms/allowlist-alarm.ts",
       "lib/subscriptions/compare-alert.ts",
       "lib/subscriptions/notice-stall-alert.ts",
       "lib/waitlist/retention-health.ts",

@@ -1,7 +1,10 @@
 import { localLongDate, localTimeString12h } from "@/lib/booking/tz";
 import { GSM7_SEGMENT_UNITS, gsm7CharUnits, gsm7Units } from "./gsm7";
 
+export type AppointmentReplyPolicy = "legacy" | "managed";
+
 export type BookingConfirmationSmsInput = {
+  replyPolicy?: AppointmentReplyPolicy;
   studioName: string;
   startsAt: Date;
   timezone: string;
@@ -10,6 +13,7 @@ export type BookingConfirmationSmsInput = {
 };
 
 export type ReminderSmsInput = {
+  replyPolicy?: AppointmentReplyPolicy;
   studioName: string;
   startsAt: Date;
   timezone: string;
@@ -33,6 +37,10 @@ function joinParts(parts: ReadonlyArray<string | null>): string {
 
 const REPLY_DISCLOSURE = "Do not reply here except STOP to opt out.";
 
+function appointmentReplies(policy: AppointmentReplyPolicy = "legacy"): string {
+  return policy === "managed" ? "Reply STOP to opt out or HELP for help." : REPLY_DISCLOSURE;
+}
+
 export function buildBookingConfirmationSms(
   p: BookingConfirmationSmsInput,
 ): string {
@@ -41,7 +49,7 @@ export function buildBookingConfirmationSms(
   const intake = p.intakeUrl ? `Intake: ${p.intakeUrl}` : null;
   const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
   const body = joinParts([head, intake, manage]);
-  return `${body}. ${REPLY_DISCLOSURE}`;
+  return `${body}. ${appointmentReplies(p.replyPolicy)}`;
 }
 
 export function build24hReminderSms(p: ReminderSmsInput): string {
@@ -52,7 +60,7 @@ export function build24hReminderSms(p: ReminderSmsInput): string {
     : null;
   const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
   const body = joinParts([head, intake, manage]);
-  return `${body}. ${REPLY_DISCLOSURE}`;
+  return `${body}. ${appointmentReplies(p.replyPolicy)}`;
 }
 
 export function build2hReminderSms(p: ReminderSmsInput): string {
@@ -64,7 +72,7 @@ export function build2hReminderSms(p: ReminderSmsInput): string {
     : null;
   const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
   const body = joinParts([head, intake, manage]);
-  return `${body}. ${REPLY_DISCLOSURE}`;
+  return `${body}. ${appointmentReplies(p.replyPolicy)}`;
 }
 
 export type WaitlistInvitationSmsInput = {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EARLIER_PRIVACY_PATH } from "@/lib/legal/policy-dates";
 import { NextRequest } from "next/server";
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: { getClaims: async () => ({ data: null, error: null }) } }) }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => false }));
@@ -8,7 +9,7 @@ const ORIGIN = "https://hone.example.test";
 const req = (pathAndQuery: string) => new NextRequest(new URL(pathAndQuery, ORIGIN));
 beforeEach(() => vi.clearAllMocks());
 describe("signed-out redirect", () => {
-  it.each(["/terms/2026-11-22", "/privacy/2026-11-22", "/terms/2026-11-22-corrected", "/privacy/2026-11-22-corrected"])("%s opens without signing in", async (path) => {
+  it.each(["/terms/2026-11-22", "/privacy/2026-11-22", "/terms/2026-11-22-corrected", "/privacy/2026-11-22-corrected", "/sms-terms/2026-11-22", EARLIER_PRIVACY_PATH])("%s opens without signing in", async (path) => {
     expect((await updateSession(req(path))).status).toBe(200);
   });
   it.each(["/terms/other", "/privacy/anything", "/terms/2026-11-22/x", "/privacy/2026-11-222", "/terms/2026-12-26"])("%s is not opened with them", async (path) => {

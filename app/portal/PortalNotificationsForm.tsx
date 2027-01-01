@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { SuccessCheck } from "@/components/ui/success-check";
 import { SwitchRow } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 import { actionFailureMessage } from "@/lib/actions/action-result";
-import type { Choices, Reminder } from "@/lib/portal/reminder-preferences";
+import type { Choices, Reminder, SmsReminder } from "@/lib/portal/reminder-preferences";
 import { saveReminderChoice } from "./notification-actions";
 import styles from "./portal-home.module.css";
 
@@ -13,8 +14,33 @@ type Status = { key: Reminder; checked: boolean } & (
   | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; problem: string }
 );
 
-export function PortalNotificationsForm({ clientId, choices, offered, smsNotice }: {
-  clientId: string; choices: Choices; offered: Choices; smsNotice: string;
+function WithdrawReminder({ clientId, reminder, saved }: { clientId: string; reminder: SmsReminder; saved: boolean }) {
+  const [state, setState] = useState<"saving" | "saved" | "failed" | null>(null);
+  const label = reminder === "sms_24h" ? "24-hour" : "2-hour";
+  async function withdraw() {
+    if (state === "saving" || state === "saved") return;
+    setState("saving");
+    try {
+      const result = await saveReminderChoice(clientId, reminder, false);
+      setState(result.ok ? "saved" : "failed");
+    } catch {
+      setState("failed");
+    }
+  }
+  if (state === "saved") return <p role="status">Your {label} text reminder preference is off.</p>;
+  return (
+    <div className="mt-3">
+      <Button pending={state === "saving"} busyLabel="Saving…" onClick={withdraw}>
+        {saved ? `Turn off my saved ${label} text reminder` : `Keep my ${label} text reminder off`}
+      </Button>
+      {state === "failed" && <p role="alert">We couldn’t confirm the change. Try again or reload to check.</p>}
+    </div>
+  );
+}
+
+export function PortalNotificationsForm({ clientId, choices, offered, smsNotice, renewal, availabilityNote, withdrawOnly, savedSms }: {
+  clientId: string; choices: Choices; offered: Choices; smsNotice: string; renewal?: ReactNode;
+  availabilityNote?: string | null; withdrawOnly?: SmsReminder[]; savedSms?: SmsReminder[];
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const saving = status?.phase === "saving";
@@ -68,8 +94,10 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
           {option("email_rebooking", "Email when it’s time to rebook", "A reminder to book your next visit if you haven’t yet.")}
         </section>
       )}
+      {renewal}
       <section className={styles.paper}>
         <h2>Text reminders</h2>
+        {availabilityNote && <p className="mb-2 text-sm">{availabilityNote}</p>}
         {smsNotice ? <p className="text-sm text-[#605e57]">{smsNotice}</p> : (
           <>
             {option("sms_24h", "SMS reminder · 24 hours before", "Receive a text the day before your visit.")}
@@ -77,6 +105,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
             <p className="text-sm text-[#605e57]">Text STOP to opt out. Message and data rates may apply. Quiet hours can change when a text arrives.</p>
           </>
         )}
+        {withdrawOnly?.map((key) => <WithdrawReminder key={key} clientId={clientId} reminder={key} saved={savedSms?.includes(key) ?? true} />)}
       </section>
     </div>
     </OnlyOnceStarted>

@@ -7,6 +7,7 @@ import { admitBatchItem, claimItems, createBatch, previewSelection, replaceInvit
 import { runBatchChunk, type DeliveryState, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import { runRounds } from "@/lib/waitlist/over-invite-run";
+import { sendWaitlistEmailIdempotent, type IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 const LIM = { perStudio: 5, total: 5, leaseSeconds: 120 };
 const scopedClaim = (batchId: string, actorUserId: string) => claimItems(db, { ...LIM, claim: { mode: "scoped", batchId, actorUserId } });
 const bgClaim = () => claimItems(db, { ...LIM, claim: { mode: "background" } });
@@ -159,6 +160,67 @@ describe("over-invite worker against the real batch commands", () => {
       [f.studioId],
     );
     expect(live[0].c).toBe(3);
+  });
+  it("after a real refusal the owner's retry gets exactly one new delivery slot, for that person only; an unknown outcome keeps its slot", async () => {
+    const f = await seed("slot");
+    const ids = await entries(f, 3);
+    const address = async (entryId: string) => (await q(`select email_normalized e from public.new_client_waitlist_entries where id=$1`, [entryId]))[0].e as string;
+    const [refusedTo, unknownTo] = [await address(ids[0]), await address(ids[1])];
+    const admin = {
+      async rpc(name: string, args: Record<string, unknown>) {
+        const names = Object.keys(args);
+        const r = await adminQuery(`select public.${name}(${names.map((k, i) => `${k} => $${i + 1}`).join(",")}) as v`, Object.values(args));
+        return { data: r.rows[0]?.v ?? null, error: null };
+      },
+    } as never;
+    const handed: string[] = [];
+    let refuse = true;
+    const transport: IdempotentEmailTransport = { emails: { send: async ({ to }) => {
+      handed.push(to);
+      if (to === refusedTo && refuse) return { data: null, error: { name: "invalid_api_key", statusCode: 401, message: "fictional refusal" } };
+      if (to === unknownTo) return { data: null, error: { name: "application_error", statusCode: 500, message: "fictional failure" } };
+      return { data: { id: randomUUID() }, error: null };
+    } } };
+    const send = async (invitationId: string, entryId: string) => (await sendWaitlistEmailIdempotent({
+      notice: { admin, purpose: "waitlist_invitation" }, namespace: "client", studioId: f.studioId, eventScope: invitationId,
+      to: await address(entryId), subject: "Fictional", html: "<p>Fictional</p>", text: "Fictional", transport,
+    })).status;
+    const asState = { accepted: "accepted", rejected: "refused", ambiguous: "unknown" } as const;
+    const slots = (entryId: string) => q(`select waitlist_invitation_id as invitation, status from public.email_outbound_messages where waitlist_entry_id=$1 order by created_at`, [entryId]);
+
+    await batch(f, ids, { fit: 0 });
+    const out = await drain({ ...deps(() => "accepted"), deliver: async (issued, entryId) => asState[await send(issued.invitationId, entryId)] });
+    const item = out.find((o) => o.entryId === ids[0])!;
+    expect(item).toMatchObject({ status: "failed", reason: "delivery_refused" });
+    expect(out.find((o) => o.entryId === ids[1])).toMatchObject({ status: "failed", reason: "delivery_unknown" });
+    const others = [await slots(ids[1]), await slots(ids[2])];
+    expect(others.map((rows) => rows.length)).toEqual([1, 1]);
+    const [first] = await slots(ids[0]);
+    expect(first.status).toBe("refused");
+
+    refuse = false;
+    const before = handed.length;
+    expect(await send(first.invitation, ids[0]), "the refused invitation itself is never sent again").toBe("ambiguous");
+    expect(handed).toHaveLength(before);
+    const retry = () => retryDeliveries({
+      kind: "refused",
+      stillRetryable: async ({ itemId }) => {
+        const [row] = await q(`select state, reason_class, invitation_id from public.waitlist_invitation_batch_items where id=$1`, [itemId]);
+        return row.reason_class === "delivery_refused" ? { state: row.state, invitationId: row.invitation_id } : null;
+      },
+      replace: (entryId, expectedInvitationId) => replaceInvitation(db, { studioId: f.studioId, actorUserId: f.userId, entryId, expectedInvitationId }),
+      deliver: async (issued, entryId) => asState[await send(issued.invitationId, entryId)],
+      settle: (target, o, r, expected, inv) => settleItem(db, target, o, r, expected ?? null, inv ?? null),
+      sleep: async () => {},
+    }, [{ entryId: item.entryId, itemId: item.itemId, studioId: f.studioId }]);
+    const clicks = await Promise.all([retry(), retry()]);
+    expect(clicks.flat().filter((o) => o.status === "sent")).toHaveLength(1);
+    await retry();
+    expect(handed.slice(before)).toEqual([refusedTo]);
+    const after = await slots(ids[0]);
+    expect(after.map((row) => row.status)).toEqual(["refused", "accepted"]);
+    expect(after[1].invitation).not.toBe(first.invitation);
+    expect([await slots(ids[1]), await slots(ids[2])]).toEqual(others);
   });
   it("every retry outcome is recorded by the real commands: sent, refused again and unknown again, from both retry kinds", async () => {
     const f = await seed("rr");

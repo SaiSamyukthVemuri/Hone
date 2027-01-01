@@ -1,10 +1,15 @@
 import "server-only";
+import { outboundSmsFence } from "../twilio";
+import { accountCredentials, credentialsError, registrationCredentials, sendingCredentials } from "../account-credentials";
+import { forgetSubaccountKey } from "../subaccount-key";
+import type { TwilioAccount, TwilioCredentials } from "../twilio-account";
 import { isSupportedSmsDestination } from "../phone";
 import { classifyAssociation } from "./association";
 import {
   asArray,
   asBoolean,
   asE164,
+  asInstant,
   asMessagingServiceSid,
   asPhoneNumberSid,
   asRecord,
@@ -12,32 +17,35 @@ import {
   claimFriendlyName,
   providerError,
   type AvailableNumberCandidate,
+  type CampaignReading,
+  type CampaignStatusReader,
   type ClaimedResources,
   type MessagingServiceConfig,
   type OwnedNumberFacts,
   type ProviderError,
   type ProviderAck,
+  type NumberOrder,
   type ProviderResult,
   type SearchNumbersInput,
   type SmsProvisioningProvider,
+  type TollfreeInquiryStarter,
+  type CustomerProfileProvider,
+  type CustomerProfileStatus,
+  CUSTOMER_ID,
+  PROFILE_SID,
+  type TollfreeVerificationReading,
+  PROVIDER_REQUEST_TIMEOUT_MS,
+  TOLL_FREE_E164,
 } from "./types";
+
 
 const API_BASE = "https://api.twilio.com/2010-04-01";
 const MESSAGING_BASE = "https://messaging.twilio.com/v1";
-const TIMEOUT_MS = 15_000;
+const TRUSTHUB_BASE = "https://trusthub.twilio.com/v1";
 
 const SERVICE_PAGE_LIMIT = 50;
 
 const NUMBER_UNAVAILABLE_CODES = new Set<number>([21421, 21422, 21452]);
-
-type Credentials = { accountSid: string; authToken: string };
-
-function readCredentials(): Credentials | null {
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  if (!accountSid || !authToken) return null;
-  return { accountSid, authToken };
-}
 
 function httpError(status: number): ProviderError {
   if (status === 401 || status === 403) {
@@ -50,13 +58,38 @@ function httpError(status: number): ProviderError {
 
 type RawResponse = { status: number; json: unknown };
 
+// Constraint: Twilio documents no code for an empty balance, so every refused purchase is told, with its code.
+async function tellPurchaseRefused(accountSid: string, status: number, code: number | null): Promise<void> {
+  const { recordOpsAlert } = await import("@/lib/ops/alerts");
+  await recordOpsAlert({
+    severity: "critical",
+    event: "sms_number_not_bought",
+    message: "Twilio refused to sell a studio its texting number. Look at the balance of Hone's Twilio account first. Nothing was bought, and the studio can press again.",
+    route: "lib/sms/provider/twilio-provider",
+    safeDetails: { status, twilio_code: code },
+    dedupeKey: `${accountSid}:${new Date().toISOString().slice(0, 10)}`,
+  });
+}
+
+async function tellFormNotOpened(form: "toll_free" | "business_profile", accountSid: string, status: number): Promise<void> {
+  const { recordOpsAlert } = await import("@/lib/ops/alerts");
+  await recordOpsAlert({
+    severity: "critical",
+    event: "sms_form_not_opened",
+    message: "Twilio did not open the approval form for a studio's texting number. Nothing was sent to Twilio, the studio's emails go on, and its owner can press again.",
+    route: "lib/sms/provider/twilio-provider",
+    safeDetails: { form, status },
+    dedupeKey: `${form}:${accountSid}:${new Date().toISOString().slice(0, 10)}`,
+  });
+}
+
 async function request(
-  creds: Credentials,
+  creds: TwilioCredentials,
   url: string,
   init: { method: "GET" | "POST"; form?: URLSearchParams },
 ): Promise<ProviderResult<RawResponse>> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), PROVIDER_REQUEST_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       method: init.method,
@@ -72,6 +105,7 @@ async function request(
       body: init.form ? init.form.toString() : undefined,
       signal: controller.signal,
     });
+    if (res.status === 401) forgetSubaccountKey(creds.accountSid);
     let json: unknown = null;
     try {
       json = await res.json();
@@ -108,14 +142,14 @@ function parseCandidate(raw: unknown, country: string): AvailableNumberCandidate
   };
 }
 
-export const twilioProvisioningProvider: SmsProvisioningProvider = {
+export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: () => Promise<boolean>): SmsProvisioningProvider => ({
   name: "twilio",
 
   async searchAvailableNumbers(
     input: SearchNumbersInput,
   ): Promise<ProviderResult<{ candidates: AvailableNumberCandidate[] }>> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const params = new URLSearchParams();
     params.set("SmsEnabled", "true");
@@ -124,9 +158,10 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
 
     const url =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
-      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/Local.json` +
+      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/${input.numberType === "toll_free" ? "TollFree" : "Local"}.json` +
       `?${params.toString()}`;
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, url, { method: "GET" });
     if (!res.ok) return res;
     if (res.status !== 200) return httpError(res.status);
@@ -138,7 +173,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const candidates: AvailableNumberCandidate[] = [];
     for (const raw of list) {
       const candidate = parseCandidate(raw, input.country);
-      if (candidate) candidates.push(candidate);
+      if (candidate && (input.numberType === "toll_free") === TOLL_FREE_E164.test(candidate.phoneNumber)) candidates.push(candidate);
       if (candidates.length >= input.limit) break;
     }
     if (candidates.length === 0) {
@@ -151,8 +186,8 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     country: string;
     phoneNumber: string;
   }): Promise<ProviderResult<{ available: boolean }>> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const params = new URLSearchParams();
     params.set("Contains", input.phoneNumber.replace(/\D/g, ""));
@@ -161,9 +196,10 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
 
     const url =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
-      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/Local.json` +
+      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/${TOLL_FREE_E164.test(input.phoneNumber) ? "TollFree" : "Local"}.json` +
       `?${params.toString()}`;
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, url, { method: "GET" });
     if (!res.ok) return res;
     if (res.status !== 200) return httpError(res.status);
@@ -183,8 +219,8 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     phoneNumber: string;
     expectedMessagingServiceSid: string;
   }): Promise<ProviderResult<{ facts: OwnedNumberFacts }>> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const url =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
@@ -288,11 +324,27 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     };
   },
 
+  // Constraint: Hone buys nothing on the older account, and that one holds the shared numbers.
+  async accountHoldsNumber(): Promise<ProviderResult<{ holds: boolean }>> {
+    if (account.owner === "legacy") return providerError("provider_not_configured", false);
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
+    const url = `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}/IncomingPhoneNumbers.json?PageSize=1`;
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
+    const res = await request(creds, url, { method: "GET" });
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+    const body = asRecord(res.json);
+    const numbers = asArray(body?.incoming_phone_numbers);
+    if (!numbers || (!numbers.length && body?.next_page_uri !== null)) return providerError("provider_response_unparseable", false);
+    return { ok: true, holds: numbers.length > 0 };
+  },
+
   async readMessagingServiceConfig(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ config: MessagingServiceConfig }>> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const res = await request(
       creds,
@@ -316,8 +368,8 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
   async lookupResourcesByClaim(
     claimKey: string,
   ): Promise<ProviderResult<{ found: ClaimedResources }>> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const tag = claimFriendlyName(claimKey);
     const found: ClaimedResources = {
@@ -329,6 +381,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const numbersUrl =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
       `/IncomingPhoneNumbers.json?FriendlyName=${encodeURIComponent(tag)}&PageSize=2`;
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const numbersRes = await request(creds, numbersUrl, { method: "GET" });
     if (!numbersRes.ok) return numbersRes;
     if (numbersRes.status !== 200) return httpError(numbersRes.status);
@@ -339,11 +392,15 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     if (numbers.length > 1) {
       return providerError("provider_resource_mismatch", false);
     }
+    if (numbersBody?.next_page_uri !== null) return providerError("provider_response_unparseable", false);
     if (numbers.length === 1) {
       const rec = asRecord(numbers[0]);
       const sid = rec ? asPhoneNumberSid(rec.sid) : null;
       const num = rec ? asE164(rec.phone_number) : null;
       if (!sid || !num) return providerError("provider_response_unparseable", false);
+      if (rec?.account_sid !== creds.accountSid || rec.friendly_name !== tag) {
+        return providerError("provider_resource_mismatch", false);
+      }
       found.phoneNumberSid = sid;
       found.phoneNumber = num;
     }
@@ -358,6 +415,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       }
       pagesFetched += 1;
 
+      if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
       const servicesRes: ProviderResult<RawResponse> = await request(
         creds,
         nextUrl,
@@ -372,7 +430,11 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
 
       for (const raw of services) {
         const rec = asRecord(raw);
-        if (rec !== null && asString(rec.friendly_name) === tag) matches.push(rec);
+        if (!rec || !asString(rec.friendly_name) || !asMessagingServiceSid(rec.sid)) {
+          return providerError("provider_response_unparseable", false);
+        }
+        if (rec.account_sid !== creds.accountSid) return providerError("provider_resource_mismatch", false);
+        if (rec.friendly_name === tag) matches.push(rec);
       }
 
       const meta = servicesBody ? asRecord(servicesBody.meta) : null;
@@ -408,12 +470,13 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     claimKey: string;
     serviceLabel: string;
   }): Promise<ProviderResult<{ messagingServiceSid: string }>> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await registrationCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const form = new URLSearchParams();
     form.set("FriendlyName", claimFriendlyName(input.claimKey));
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, `${MESSAGING_BASE}/Services`, {
       method: "POST",
       form,
@@ -421,22 +484,25 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     if (!res.ok) return res;
     if (res.status !== 201 && res.status !== 200) return httpError(res.status);
 
-    const sid = asMessagingServiceSid(asRecord(res.json)?.sid);
+    const body = asRecord(res.json);
+    const sid = asMessagingServiceSid(body?.sid);
     if (!sid) return providerError("provider_response_unparseable", false);
+    if (body?.account_sid !== creds.accountSid || body.friendly_name !== claimFriendlyName(input.claimKey)) {
+      return providerError("provider_resource_mismatch", false);
+    }
     return { ok: true, messagingServiceSid: sid };
   },
 
-  async purchaseNumber(input: {
-    claimKey: string;
-    phoneNumber: string;
-  }): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+  async purchaseNumber(input: NumberOrder): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>> {
+    const creds = await registrationCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const form = new URLSearchParams();
     form.set("PhoneNumber", input.phoneNumber);
     form.set("FriendlyName", claimFriendlyName(input.claimKey));
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
+    if ((await input.authorize()) !== true) return providerError("purchase_refused", true);
     const res = await request(
       creds,
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}/IncomingPhoneNumbers.json`,
@@ -444,14 +510,18 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     );
     if (!res.ok) return res;
 
-    if (res.status === 400 || res.status === 404) {
-      const code = asRecord(res.json)?.code;
-      const unavailable =
-        typeof code === "number" && NUMBER_UNAVAILABLE_CODES.has(code);
-      return providerError(
-        unavailable ? "number_no_longer_available" : "provider_rejected",
-        false,
-      );
+    if ([400, 402, 403, 404].includes(res.status)) {
+      const rejection = asRecord(res.json);
+      const code = rejection?.code;
+      if (input.recordRefusal) {
+        if (rejection?.status !== res.status || typeof code !== "number" || !Number.isSafeInteger(code) || code < 10000 || code > 99999) {
+          return providerError("provider_response_unparseable", false);
+        }
+        if ((await input.recordRefusal(res.status, code)) !== true) return providerError("provider_resource_mismatch", false);
+      }
+      if (typeof code === "number" && NUMBER_UNAVAILABLE_CODES.has(code)) return providerError("number_no_longer_available", false);
+      await tellPurchaseRefused(creds.accountSid, res.status, typeof code === "number" ? code : null);
+      return providerError("purchase_refused", true);
     }
     if (res.status !== 201 && res.status !== 200) return httpError(res.status);
 
@@ -459,27 +529,40 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const sid = asPhoneNumberSid(rec?.sid);
     const number = asE164(rec?.phone_number);
     if (!sid || !number) return providerError("provider_response_unparseable", false);
+    if (rec?.account_sid !== creds.accountSid || rec.friendly_name !== claimFriendlyName(input.claimKey) || number !== input.phoneNumber) {
+      return providerError("provider_resource_mismatch", false);
+    }
     return { ok: true, phoneNumberSid: sid, phoneNumber: number };
   },
 
   async attachNumberToService(input: {
     messagingServiceSid: string;
     phoneNumberSid: string;
+    phoneNumber: string;
   }): Promise<ProviderAck> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await registrationCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const form = new URLSearchParams();
     form.set("PhoneNumberSid", input.phoneNumberSid);
 
-    const res = await request(
-      creds,
-      `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/PhoneNumbers`,
-      { method: "POST", form },
-    );
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
+    const url = `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/PhoneNumbers`;
+    const res = await request(creds, url, { method: "POST", form });
     if (!res.ok) return res;
-    if (res.status === 409) return { ok: true };
-    if (res.status !== 201 && res.status !== 200) return httpError(res.status);
+    let membership = asRecord(res.json);
+    if (res.status === 409) {
+      if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
+      const read = await request(creds, `${url}/${encodeURIComponent(input.phoneNumberSid)}`, { method: "GET" });
+      if (!read.ok || read.status !== 200) return providerError("provider_resource_mismatch", false);
+      membership = asRecord(read.json);
+    } else if (res.status !== 201 && res.status !== 200) {
+      return httpError(res.status);
+    }
+    if (membership?.account_sid !== creds.accountSid || membership.service_sid !== input.messagingServiceSid
+        || membership.sid !== input.phoneNumberSid || membership.phone_number !== input.phoneNumber) {
+      return providerError("provider_resource_mismatch", false);
+    }
     return { ok: true };
   },
 
@@ -487,13 +570,14 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     messagingServiceSid: string;
     inboundWebhookUrl: string;
   }): Promise<ProviderAck> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await registrationCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const form = new URLSearchParams();
     form.set("InboundRequestUrl", input.inboundWebhookUrl);
     form.set("InboundMethod", "POST");
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(
       creds,
       `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}`,
@@ -508,12 +592,13 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     messagingServiceSid: string;
     statusCallbackUrl: string;
   }): Promise<ProviderAck> {
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await registrationCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const form = new URLSearchParams();
     form.set("StatusCallback", input.statusCallbackUrl);
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(
       creds,
       `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}`,
@@ -530,9 +615,10 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     body: string;
       fromPhoneNumber?: string;
   }): Promise<ProviderResult<{ messageSid: string; sentFrom: string | null }>> {
+    if (!outboundSmsFence().allowed) return providerError("provider_not_configured", false);
     if (!isSupportedSmsDestination(input.to)) return providerError("provider_rejected", false);
-    const creds = readCredentials();
-    if (!creds) return providerError("provider_not_configured", false);
+    const creds = await sendingCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
 
     const form = new URLSearchParams();
     form.set("MessagingServiceSid", input.messagingServiceSid);
@@ -553,4 +639,156 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     if (!sid) return providerError("provider_response_unparseable", false);
       return { ok: true, messageSid: sid, sentFrom: asE164(rec?.from) };
   },
+});
+
+export const twilioCampaignStatusReader = (account: TwilioAccount): CampaignStatusReader => ({
+  async readCampaignStatus(input: {
+    messagingServiceSid: string;
+  }): Promise<ProviderResult<{ campaign: CampaignReading }>> {
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
+
+    const res = await request(
+      creds,
+      `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/Compliance/Usa2p`,
+      { method: "GET" },
+    );
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+
+    const list = asArray(asRecord(res.json)?.compliance);
+    if (!list || list.length > 1) return providerError("provider_response_unparseable", false);
+    if (list.length === 0) return { ok: true, campaign: { campaignSid: null, status: null } };
+    const row = asRecord(list[0]);
+    if (!row) return providerError("provider_response_unparseable", false);
+    return { ok: true, campaign: { campaignSid: asString(row.sid), status: asString(row.campaign_status) } };
+  },
+
+  async readTollfreeVerification(input: {
+    phoneNumber: string;
+  }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>> {
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
+    const none: TollfreeVerificationReading = { verificationSid: null, status: null, editAllowed: false, editExpiration: null, errorCodes: [], numberOwned: true };
+
+    const owned = await request(
+      creds,
+      `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
+        `/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(input.phoneNumber)}&PageSize=2`,
+      { method: "GET" },
+    );
+    if (!owned.ok) return owned;
+    if (owned.status !== 200) return httpError(owned.status);
+    const numbers = asArray(asRecord(owned.json)?.incoming_phone_numbers);
+    if (!numbers) return providerError("provider_response_unparseable", false);
+    if (numbers.length === 0) return { ok: true, verification: { ...none, numberOwned: false } };
+    if (numbers.length > 1) return providerError("provider_resource_mismatch", false);
+    const numberRec = asRecord(numbers[0]);
+    const pnSid = numberRec ? asPhoneNumberSid(numberRec.sid) : null;
+    if (!pnSid || asE164(numberRec?.phone_number) !== input.phoneNumber) return providerError("provider_response_unparseable", false);
+
+    const res = await request(
+      creds,
+      `${MESSAGING_BASE}/Tollfree/Verifications?TollfreePhoneNumberSid=${encodeURIComponent(pnSid)}&PageSize=2`,
+      { method: "GET" },
+    );
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+    const list = asArray(asRecord(res.json)?.verifications);
+    if (!list || list.length > 1) return providerError("provider_response_unparseable", false);
+    if (list.length === 0) return { ok: true, verification: none };
+    const row = asRecord(list[0]);
+    const status = asString(row?.status);
+    if (!row || !status) return providerError("provider_response_unparseable", false);
+    const codes = [row.error_code, ...(asArray(row.rejection_reasons) ?? []).map((r) => asRecord(r)?.code)]
+      .map((c) => (typeof c === "number" ? c : typeof c === "string" && /^[0-9]{1,6}$/.test(c) ? Number(c) : null))
+      .filter((c): c is number => c !== null && Number.isInteger(c) && c > 0);
+    return {
+      ok: true,
+      verification: {
+        verificationSid: asString(row.sid),
+        status,
+        editAllowed: row.edit_allowed === true,
+        editExpiration: asInstant(row.edit_expiration),
+        errorCodes: [...new Set(codes)],
+        numberOwned: true,
+      },
+    };
+  },
+});
+
+export const twilioTollfreeInquiryStarter = (
+  account: TwilioAccount, authorize?: (stage: "filing" | "correction") => Promise<boolean>,
+): TollfreeInquiryStarter => ({
+  async startTollfreeInquiry(input) {
+    const creds = await registrationCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
+    const form = new URLSearchParams();
+    form.set("TollfreePhoneNumber", input.phoneNumber);
+    form.set("NotificationEmail", input.notificationEmail);
+    if (input.businessType === "sole_proprietor") form.set("BusinessType", "SOLE_PROPRIETOR");
+    if (input.customerProfileSid && PROFILE_SID.test(input.customerProfileSid)) form.set("CustomerProfileSid", input.customerProfileSid);
+    if (authorize && !(await authorize(input.businessType === null ? "correction" : "filing"))) return providerError("provider_not_configured", false);
+    const res = await request(creds, `${TRUSTHUB_BASE}/ComplianceInquiries/Tollfree/Initialize`, { method: "POST", form });
+    if (!res.ok) return res;
+    if (res.status === 409) return { ok: false, code: "tollfree_request_closed", retryable: false };
+    const rec = asRecord(res.json);
+    const inquiryId = asString(rec?.inquiry_id);
+    const sessionToken = asString(rec?.inquiry_session_token);
+    const opened = res.status === 200 || res.status === 201;
+    if (!opened || !inquiryId || !sessionToken) {
+      await tellFormNotOpened("toll_free", creds.accountSid, res.status);
+      return opened ? providerError("provider_response_unparseable", false) : httpError(res.status);
+    }
+    return { ok: true, session: { inquiryId, sessionToken, registrationId: asString(rec?.registration_id) } };
+  },
+});
+
+const CUSTOMER_PROFILE_STATUS: Record<string, CustomerProfileStatus> = {
+  "draft": "draft",
+  "pending-review": "pending_review",
+  "in-review": "in_review",
+  "twilio-approved": "approved",
+  "twilio-rejected": "rejected",
 };
+
+export const twilioCustomerProfileProvider = (account: TwilioAccount, authorize?: () => Promise<boolean>): CustomerProfileProvider => ({
+  async startCustomerProfileInquiry(input) {
+    const creds = await registrationCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
+    if (input.resumeCustomerId !== null && !CUSTOMER_ID.test(input.resumeCustomerId)) return providerError("provider_rejected", false);
+    const form = new URLSearchParams();
+    form.set("PrimaryProfileSid", input.primaryProfileSid);
+    form.set("NotificationEmail", input.notificationEmail);
+    const path = input.resumeCustomerId
+      ? `/ComplianceInquiries/Customers/${encodeURIComponent(input.resumeCustomerId)}/Initialize`
+      : "/ComplianceInquiries/Customers/Initialize";
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
+    const res = await request(creds, `${TRUSTHUB_BASE}${path}`, { method: "POST", form });
+    if (!res.ok) return res;
+    const rec = asRecord(res.json);
+    const inquiryId = asString(rec?.inquiry_id);
+    const sessionToken = asString(rec?.inquiry_session_token);
+    const customerId = asString(rec?.customer_id);
+    const opened = res.status === 200 || res.status === 201;
+    if (!opened || !inquiryId || !sessionToken || !customerId || !CUSTOMER_ID.test(customerId)) {
+      await tellFormNotOpened("business_profile", creds.accountSid, res.status);
+      return opened ? providerError("provider_response_unparseable", false) : httpError(res.status);
+    }
+    if (input.resumeCustomerId && customerId !== input.resumeCustomerId) return providerError("provider_resource_mismatch", false);
+    return { ok: true, session: { inquiryId, sessionToken, customerId } };
+  },
+
+  async readCustomerProfile(input) {
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
+    if (!PROFILE_SID.test(input.customerProfileSid)) return providerError("provider_rejected", false);
+    const res = await request(creds, `${TRUSTHUB_BASE}/CustomerProfiles/${encodeURIComponent(input.customerProfileSid)}`, { method: "GET" });
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+    const rec = asRecord(res.json);
+    if (!rec || asString(rec.sid) !== input.customerProfileSid) return providerError("provider_response_unparseable", false);
+    const raw = asString(rec.status);
+    return { ok: true, status: raw ? (CUSTOMER_PROFILE_STATUS[raw] ?? null) : null };
+  },
+});

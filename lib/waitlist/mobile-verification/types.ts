@@ -16,7 +16,7 @@ export const VERIFICATION_CHECK_OUTCOMES = [
 
 export type VerificationCheckOutcome = (typeof VERIFICATION_CHECK_OUTCOMES)[number];
 
-export type VerificationDestination = { e164: string };
+export type VerificationDestination = { e164: string; studioId: string };
 
 export interface MobileVerificationProvider {
   start(destination: VerificationDestination): Promise<VerificationStartOutcome>;

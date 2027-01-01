@@ -27,7 +27,7 @@ describe("a pre-owned number is owned on EVERY surface", () => {
   });
   it("purchaseNumber() REFUSES it rather than creating a duplicate", async () => {
     const p = preOwned();
-    const r = await p.purchaseNumber({ claimKey: CLAIM, phoneNumber: WILLOW });
+    const r = await p.purchaseNumber({ authorize: async () => true, claimKey: CLAIM, phoneNumber: WILLOW });
     expect(r.ok).toBe(false);
     expect(!r.ok && r.code).toBe("number_no_longer_available");
     expect(p.ownedNumbers().filter((n) => n === WILLOW)).toHaveLength(1);
@@ -43,7 +43,7 @@ describe("THE COLLISION: the three answers must agree", () => {
     expect(lookup.ok && lookup.facts.phoneNumberSid).toBe(WILLOW_PN);
     const avail = await p.isNumberAvailable({ country: "CA", phoneNumber: WILLOW });
     expect(avail.ok && avail.available).toBe(false);
-    const buy = await p.purchaseNumber({ claimKey: CLAIM, phoneNumber: WILLOW });
+    const buy = await p.purchaseNumber({ authorize: async () => true, claimKey: CLAIM, phoneNumber: WILLOW });
     expect(buy.ok).toBe(false);
   });
 });
@@ -52,7 +52,7 @@ describe("genuinely available numbers are unaffected", () => {
     const p = preOwned();
     const avail = await p.isNumberAvailable({ country: "CA", phoneNumber: FREE });
     expect(avail.ok && avail.available).toBe(true);
-    const buy = await p.purchaseNumber({ claimKey: CLAIM, phoneNumber: FREE });
+    const buy = await p.purchaseNumber({ authorize: async () => true, claimKey: CLAIM, phoneNumber: FREE });
     expect(buy.ok).toBe(true);
     expect(p.ownedNumbers()).toContain(FREE);
     const after = await p.isNumberAvailable({ country: "CA", phoneNumber: FREE });
@@ -61,7 +61,7 @@ describe("genuinely available numbers are unaffected", () => {
   it("a fake with NO preOwnedNumbers behaves exactly as before", async () => {
     const p = new FakeSmsProvisioningProvider();
     expect(p.ownedNumbers()).toEqual([]);
-    const buy = await p.purchaseNumber({ claimKey: CLAIM, phoneNumber: FREE });
+    const buy = await p.purchaseNumber({ authorize: async () => true, claimKey: CLAIM, phoneNumber: FREE });
     expect(buy.ok).toBe(true);
   });
 });

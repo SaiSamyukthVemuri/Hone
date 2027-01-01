@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { SENDER_STATUSES, type SenderApproval } from "@/lib/sms/sender-status";
+import type { SharedTextingState } from "@/lib/sms/shared-texting";
+import { textingOverview, type TextingFacts, type TextingState } from "@/lib/sms/texting-overview";
+
+const OWN = "+16045550100";
+const SHARED = "+16045550199";
+const ON: TextingFacts["switches"] = {
+  send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true, send_waitlist_invitation_sms: false,
+};
+const OFF: TextingFacts["switches"] = { ...ON, send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false };
+
+const own = (over: Partial<TextingFacts> = {}): TextingFacts => ({
+  country: "CA", sender: { status: "active", phoneNumber: OWN }, approval: "approved", carrierReason: null,
+  shared: "off", route: { kind: "own", phone: OWN }, pause: "not_paused", limit: null, delivery: "live", switches: ON, ...over,
+});
+const shared = (over: Partial<TextingFacts> = {}): TextingFacts =>
+  own({ sender: null, approval: "pending", shared: "on", route: { kind: "shared", phone: SHARED }, ...over });
+const unset = (over: Partial<TextingFacts> = {}): TextingFacts => shared({ shared: "not_open", route: { kind: "none" }, ...over });
+const APPROVALS: SenderApproval[] = ["approved", "pending", "not_filed", "needs_changes", "rejected", "suspended", "paused", "unknown"];
+const SHARED_STATES: SharedTextingState[] = ["on", "off", "no_plan", "not_open", "paused", "studio_closed", "own_number", "not_canadian", "not_available", "unreadable"];
+const SENDERS: TextingFacts["sender"][] = ["unreadable", null, ...SENDER_STATUSES.map((status) => ({ status, phoneNumber: OWN })), { status: "active", phoneNumber: "+16045550111" }];
+const ROUTES: TextingFacts["route"][] = [{ kind: "own", phone: OWN }, { kind: "shared", phone: SHARED }, { kind: "none" }, { kind: "no_plan" }, { kind: "unreadable" }];
+
+function* everyCombination(): Generator<TextingFacts> {
+  for (const sender of SENDERS) for (const approval of APPROVALS) for (const sharedState of SHARED_STATES) for (const route of ROUTES)
+    for (const pause of ["paused", "not_paused", "unknown"] as const) for (const delivery of ["live", "held_on_this_site", "not_connected"] as const)
+      for (const country of ["CA", "US", "missing", "read_failed"] as const) for (const switches of [ON, OFF])
+        yield { sender, approval, shared: sharedState, route, pause, delivery, country, switches, carrierReason: null, limit: null };
+}
+
+function everyGateOpen(f: TextingFacts): boolean {
+  if (f.pause !== "not_paused" || f.delivery !== "live" || f.switches !== ON || f.sender === "unreadable") return false;
+  if (f.route.kind === "own") return f.sender?.status === "active" && f.sender.phoneNumber === OWN && f.approval === "approved";
+  return f.route.kind === "shared" && f.shared === "on" && f.country === "CA";
+}
+
+describe("every gate combination", () => {
+  it("reads as on exactly when every gate is open, and never otherwise", () => {
+    let on = 0;
+    let total = 0;
+    const wrong: TextingFacts[] = [];
+    for (const facts of everyCombination()) {
+      total += 1;
+      const o = textingOverview(facts);
+      const claimsOn = o.state === "active" || o.delivers;
+      if (claimsOn !== everyGateOpen(facts)) wrong.push(facts);
+      if (claimsOn) on += 1;
+    }
+    expect(wrong.slice(0, 3)).toEqual([]);
+    expect(total).toBe(SENDERS.length * APPROVALS.length * SHARED_STATES.length * ROUTES.length * 3 * 3 * 4 * 2);
+    expect(on).toBeGreaterThan(0);
+  });
+
+  it.each<[string, TextingFacts, TextingState]>([
+    ["own number, all open", own(), "active"],
+    ["shared number, all open", shared(), "active"],
+    ["own number, approved, no running plan", own({ route: { kind: "no_plan" } }), "needs_plan"],
+    ["paused without a plan: the pause is said", own({ pause: "paused", route: { kind: "no_plan" } }), "paused"],
+    ["no plan while the approval is pending: the approval is said", own({ approval: "pending", route: { kind: "no_plan" } }), "waiting_for_approval"],
+    ["paused", own({ pause: "paused" }), "paused"],
+    ["pause unreadable", own({ pause: "unknown" }), "unavailable"],
+    ["sender unreadable", own({ sender: "unreadable" }), "unavailable"],
+    ["resolver unreadable", own({ route: { kind: "unreadable" } }), "unavailable"],
+    ["approval on record but the resolver refuses", own({ route: { kind: "none" } }), "not_live_yet"],
+    ["resolver and record disagree", own({ approval: "pending" }), "unavailable"],
+    ["every switch off", own({ switches: OFF }), "messages_off"],
+    ["fenced site", own({ delivery: "held_on_this_site" }), "not_live_yet"],
+    ["no provider account", own({ delivery: "not_connected" }), "not_live_yet"],
+    ["shared route for a US studio", shared({ country: "US" }), "unavailable"],
+    ["shared state unreadable", shared({ shared: "unreadable" }), "unavailable"],
+    ["shared number not installed", unset({ shared: "not_available" }), "not_set_up"],
+    ["shared number not open, switches on", unset(), "not_set_up"],
+    ["an existing studio that has not turned texts on", unset({ shared: "off" }), "can_turn_on"],
+    ["no running plan", unset({ shared: "no_plan" }), "needs_plan"],
+    ["the rule says on but no number sends", unset({ shared: "on" }), "not_live_yet"],
+    ["provisioning", unset({ sender: { status: "provisioning", phoneNumber: null } }), "setting_up"],
+    ["setup error", unset({ sender: { status: "error", phoneNumber: null } }), "setup_stopped"],
+    ["suspended", unset({ sender: { status: "suspended", phoneNumber: OWN } }), "suspended"],
+    ["not filed", unset({ sender: { status: "awaiting_verification", phoneNumber: OWN }, approval: "not_filed" }), "details_needed"],
+    ["carrier reviewing", unset({ sender: { status: "active", phoneNumber: OWN }, approval: "pending" }), "waiting_for_approval"],
+    ["carrier wants changes", unset({ sender: { status: "active", phoneNumber: OWN }, approval: "needs_changes" }), "changes_needed"],
+    ["carrier refused", unset({ sender: { status: "active", phoneNumber: OWN }, approval: "rejected" }), "changes_needed"],
+    ["released number", unset({ sender: { status: "released", phoneNumber: OWN } }), "not_set_up"],
+  ])("%s", (_name, facts, state) => {
+    expect(textingOverview(facts).state).toBe(state);
+  });
+});
+
+it("keeps the shared number on while the studio's own number is still in review", () => {
+  const o = textingOverview(shared({ sender: { status: "active", phoneNumber: OWN }, approval: "pending" }));
+  expect(o).toEqual({ state: "active", delivers: true, sendingFrom: { kind: "shared", phone: SHARED } });
+});

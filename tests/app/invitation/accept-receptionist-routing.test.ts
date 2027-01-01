@@ -1,5 +1,7 @@
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
+import { namingPolicy } from "@/tests/lib/subscriptions/helpers/saved-policy";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 const ctx = vi.hoisted(() => ({ result: {} as Record<string, unknown>, cleared: 0, flag: true }));
@@ -12,7 +14,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) } }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: async () => ({ data: ctx.result, error: null }) }),
+  createAdminClient: () => ({ rpc: namingPolicy(async () => ({ data: ctx.result, error: null })) }),
 }));
 vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => ctx.flag }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: () => undefined }));
@@ -24,7 +26,7 @@ vi.mock("@/lib/supabase/selected-studio", () => ({
 const { acceptInvitationAction } = await import("@/app/(auth)/accept-invitation/actions");
 const consented = () => {
   const f = new FormData();
-  f.set("consent", "on");
+  f.set("consent", POLICY_ACCEPTED);
   return f;
 };
 const destination = (result: Record<string, unknown>) => {

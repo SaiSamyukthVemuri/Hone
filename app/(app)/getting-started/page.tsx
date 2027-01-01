@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { TextsToTurnOn } from "@/app/(app)/settings/integrations/text-messaging/TextsToTurnOn";
 import {
   buildGettingStarted,
   checklistLinkDestination,
@@ -89,6 +90,7 @@ export default async function GettingStartedPage() {
         </p>
       </div>
 
+      {practitioner.role === "owner" ? <TextsToTurnOn studioId={studio.id} /> : null}
       {nextStep ? (
         <section
           aria-labelledby="next-step-heading"

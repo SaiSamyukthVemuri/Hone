@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
+import { namingPolicy } from "@/tests/lib/subscriptions/helpers/saved-policy";
 import { buildStatement } from "@/lib/commercial/statement";
 
 const S = "11111111-1111-4111-8111-111111111111", T = "22222222-2222-4222-8222-222222222222";
@@ -26,7 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: async (fn: string, args: Record<string, unknown>) => { h.adminCalls.push({ fn, args }); return h.accept; } }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: namingPolicy(async (fn: string, args: Record<string, unknown>) => { h.adminCalls.push({ fn, args }); return h.accept; }) }) }));
 vi.mock("@/lib/supabase/selected-studio", () => ({ clearSelectedStudioId: vi.fn(), setSelectedStudioId: async (id: string) => { h.selected.push(id); } }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: h.alerts }));
 vi.mock("@/app/(app)/dashboard/actions", () => ({ signOut: async () => undefined }));
@@ -40,7 +42,7 @@ const invite = (id: string, name: string, role = "owner") => ({ id, studio_name:
 const page = async (studio?: string) => renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ studio }) }));
 const form = (over: Record<string, string | null> = {}) => {
   const data = new FormData();
-  for (const [key, value] of Object.entries({ consent: "on", agreement_id: OFFER, studio: S, ...over })) if (value !== null) data.set(key, value);
+  for (const [key, value] of Object.entries({ consent: POLICY_ACCEPTED, agreement_id: OFFER, studio: S, ...over })) if (value !== null) data.set(key, value);
   return data;
 };
 
@@ -144,7 +146,7 @@ describe("accepting", () => {
   it("the older join command cannot go around the agreement", async () => {
     h.accept = { data: null, error: { code: "HN010", message: "agreement_required" } };
     const data = new FormData();
-    data.set("consent", "on");
+    data.set("consent", POLICY_ACCEPTED);
     data.set("invitation_id", INVITE);
     expect((await acceptChosenInvitationAction(null, data))?.error).toContain("agreement to read first");
   });

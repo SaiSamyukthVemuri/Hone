@@ -13,6 +13,7 @@ const PAGES = [
   { href: "/admin/revenue", label: "Revenue" },
   { href: "/admin/taxes", label: "Taxes" },
   { href: "/admin/terms-notice", label: "Terms notice" },
+  { href: "/admin/texting", label: "Texting" },
   { href: "/admin/ops-alerts", label: "Operations" },
   { href: "/admin/leads", label: "Leads" },
   { href: "/admin/rollouts", label: "Feature rollouts" },

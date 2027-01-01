@@ -15,6 +15,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { decidePortalAccess, portalLinkForAppointment } from "@/lib/portal/return-link";
 import { appointmentReturn } from "@/lib/portal/appointment-return";
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
+import { studioTextingName } from "@/lib/sms/shared-number-hold";
 
 const PUBLIC_MANAGE_GENERIC_ERROR =
   "This manage link can't be used right now.";
@@ -58,6 +59,7 @@ async function resolveAppointmentIdFromToken(
 
 export type ManageSummary = {
   studioName: string;
+  textingName: string | null;
   studioTimezone: string;
   serviceName: string;
   startsAt: string;
@@ -71,7 +73,7 @@ export type ManageSummary = {
 
 export type FetchManageResult =
   | { ok: true; summary: ManageSummary }
-  | { ok: false; code?: "manage_disabled"; error: string };
+  | { ok: false; code?: "manage_disabled"; error: string; textingName?: string | null };
 
 export async function fetchAppointmentForManageAction(
   token: string,
@@ -145,11 +147,13 @@ export async function fetchAppointmentForManageAction(
     return { ok: false, error: PUBLIC_MANAGE_GENERIC_ERROR };
   }
   const policy = policyRead.policy;
+  const textingName = await studioTextingName(admin, studio);
   if (!clientManagePageAllowed(policy)) {
     return {
       ok: false,
       code: "manage_disabled",
       error: clientManageDisabledMessage(studio?.name ?? null),
+      textingName,
     };
   }
 
@@ -157,6 +161,7 @@ export async function fetchAppointmentForManageAction(
     ok: true,
     summary: {
       studioName: studio?.name ?? "studio",
+      textingName,
       studioTimezone: studio?.timezone ?? "UTC",
       serviceName: service?.name ?? "Appointment",
       startsAt: row.starts_at,

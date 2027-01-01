@@ -1,6 +1,8 @@
 const cardGate = vi.hoisted(() => ({ mode: null as "test" | null, verify: vi.fn() }));
 vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: cardGate.verify }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { appointmentSmsConsentText, smsConsentShown, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { clientAppointmentText } from "@/lib/sms/client-sms-availability";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { addDays, todayInTz } from "@/lib/booking/tz";
@@ -33,6 +35,7 @@ type Read = { table: string; filters: Record<string, unknown> };
 type Rpc = { fn: string; args: Record<string, unknown> };
 const reads: Read[] = [];
 const rpcs: Rpc[] = [];
+const offers: unknown[] = [];
 const emails: Array<{ kind: string; to: string }> = [];
 const practitionerRow: { display_name: string | null; email: string } = { display_name: "Chloe", email: "chloe@studio.test" };
 const confirmationPayloads: Array<{ practitionerDisplayName: string | null; intakeUrl?: string | null }> = [];
@@ -59,6 +62,7 @@ const scenario = {
   } as Session | null,
   clientArchived: false,
   firstVisit: false,
+  firstVisitCardReady: false,
   pricingRows: [] as { studio_id: string; client_id: string; service_name: string; effective_from: string }[],
   pricingReadError: null as { code: string } | null,
   timezone: "UTC",
@@ -156,6 +160,9 @@ const SERVICE_ROWS = [
   },
 ];
 function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
+  if (table === "studio_sms_identities" && scenario.firstVisit && f.studio_id === SESSION_STUDIO) {
+    return { data: { sms_display_name: "Test Studio", sms_help_contact: "help@example.test" }, error: null };
+  }
   if (table === "clients") {
     if (scenario.clientReadError) return { data: null, error: scenario.clientReadError };
     if (f.id !== SESSION_CLIENT || f.studio_id !== SESSION_STUDIO) {
@@ -230,7 +237,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return {
       data: {
         id: HOLD_ID, studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT,
-        service_id: SERVICE_ID, practitioner_id: PRACTITIONER_ID,
+        service_id: scenario.firstVisit ? PAID_CONSULT_ID : SERVICE_ID, practitioner_id: PRACTITIONER_ID,
         starts_at: START_ISO, ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
         expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
       },
@@ -350,6 +357,12 @@ const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Record<string, unknown>) => {
     rpcs.push({ fn, args });
+    if (fn === "booking_card_requirement_met" && scenario.firstVisit &&
+        args.p_studio_id === SESSION_STUDIO && args.p_client_id === SESSION_CLIENT && args.p_hold_id === null) {
+      return { data: scenario.firstVisitCardReady, error: null };
+    }
+    if (fn === "client_sms_scope" && args.p_studio_id === SESSION_STUDIO) return { data: offers.shift() ?? "closed", error: null };
+    if (fn === "record_sms_consent") return { data: Array.isArray(args.p_purposes) ? args.p_purposes.length : 0, error: null };
     if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold_with_policy") return { data: null, error: null };
     if (scenario.commandError) return { data: null, error: scenario.commandError };
     const created = scenario.commandResult === "created";
@@ -357,6 +370,7 @@ const admin = {
       data: [
         {
           result: scenario.commandResult,
+          first_visit_sms_consent_at: created && args.p_first_visit_sms_phone ? new Date().toISOString() : null,
           appointment_id:
             created && !scenario.suppressAppointmentId ? APPOINTMENT_ID : null,
           starts_at: START_ISO,
@@ -372,6 +386,10 @@ const admin = {
 };
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => null }));
+vi.mock("@/lib/booking/first-booking-sms", () => ({
+  firstBookingSmsFingerprint: async (_db: unknown, client: { phone: string }) =>
+    client.phone === "+14155550123" ? "current-visit-phone" : null,
+}));
 vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => scenario.session,
   requirePortalSessionForAction: async (expired: string) => {
@@ -550,6 +568,7 @@ beforeEach(() => {
   practitionerRow.display_name = "Chloe";
   practitionerRow.email = "chloe@studio.test";
   rpcs.length = 0;
+  offers.length = 0;
   emails.length = 0;
   notifications.length = 0;
   slotCalls.length = 0;
@@ -569,6 +588,7 @@ beforeEach(() => {
     },
     clientArchived: false,
     firstVisit: false,
+    firstVisitCardReady: false,
     pricingRows: [],
     pricingReadError: null,
     timezone: "UTC",
@@ -1026,6 +1046,49 @@ describe("the portal confirmation follows the studio's cancel/reschedule flags",
     }
   }
 });
+describe("first-visit agreement for the signed-in client", () => {
+  const narrow = { confirmations: false, reminder_24h: true, reminder_2h: true };
+  const text = clientAppointmentText(appointmentSmsConsentText("Test Studio"), narrow, "Test Studio")!;
+  const submit = (fingerprint = "current-visit-phone") => bookAnotherAppointmentAction(form({
+    holdId: HOLD_ID, sms_phone_fingerprint: fingerprint, sms_consent_version: smsConsentShown(text),
+  }));
+  beforeEach(() => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.firstVisit = true;
+    scenario.firstVisitCardReady = true;
+    scenario.clientPhone = "+14155550123";
+    scenario.admissionMode = "open";
+    scenario.admissionSetAt = "2026-01-01T00:00:00Z";
+  });
+  it("requires the first-visit card check before the offer or appointment can be committed", async () => {
+    scenario.firstVisitCardReady = false;
+    offers.push(narrow);
+    expect(await submit()).toMatchObject({ ok: false, code: "steps_pending" });
+    expect(offers).toEqual([narrow]);
+    expect(rpcs.some(r => r.fn === "confirm_public_booking_hold_with_policy" || r.fn === "record_sms_consent")).toBe(false);
+  });
+  it("writes both reviewed intervals as one category and archives the exact named agreement", async () => {
+    offers.push(narrow, narrow);
+    expect(await submit()).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
+    expect(rpcs.filter(r => r.fn === "record_sms_consent").map(r => r.args)).toEqual([expect.objectContaining({
+      p_studio_id: SESSION_STUDIO, p_client_id: SESSION_CLIENT, p_purposes: ["appointment_reminders"],
+      p_wording_version: "appointment_sms_pilot_v1_6", p_wording_text: smsConsentWording(text), p_source: "public_booking",
+    })]);
+  });
+  it("keeps the booking but records no agreement if the studio changes its offer before the write", async () => {
+    offers.push(narrow, { ...narrow, confirmations: true });
+    expect(await submit()).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
+    expect(offers).toEqual([]);
+    expect(rpcs.some(r => r.fn === "record_sms_consent")).toBe(false);
+  });
+  it("refuses a stale phone proof before the held booking or the agreement can commit", async () => {
+    offers.push(narrow);
+    expect(await submit("old-phone")).toMatchObject({ ok: false, code: "unavailable", error: expect.stringContaining("phone") });
+    expect(offers).toEqual([]);
+    expect(rpcs.some(r => r.fn === "confirm_public_booking_hold_with_policy" || r.fn === "record_sms_consent")).toBe(false);
+  });
+});
+
 describe("booking confirmation route revalidation", () => {
   const paths = ["/portal", "/calendar", "/calendar/upcoming"];
 

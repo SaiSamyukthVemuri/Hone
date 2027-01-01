@@ -1,7 +1,7 @@
-import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBilling, price, SOLO_PRICE, STUDIO_PRICE, ENV_ON } from "./helpers/fake-billing-client";
-import { savedPolicy } from "./helpers/saved-policy";
+import { namingPolicy, savedPolicy } from "./helpers/saved-policy";
 
 // Sam (6 Dec, #1878): an existing owner chooses explicitly between opening their studio, changing its plan, or creating
 // ANOTHER studio. The third is intentional only: an explicit confirmation and a request token minted when the choice was
@@ -28,7 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: namingPolicy((fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args))) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: hooks.billing }));
@@ -51,7 +51,7 @@ const attempt = (over: Record<string, unknown> = {}) => ({
 function submit(fields: Record<string, string> = {}) {
   const form = new FormData();
   const charge_consent = chargeConsentValue(fields.plan === "studio" ? "studio" : "solo");
-  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, charge_consent, consent: POLICY_PUBLISHED_ON, country: "US", ...fields })) form.set(k, v);
+  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, charge_consent, consent: POLICY_ACCEPTED, country: "US", ...fields })) form.set(k, v);
   return beginAnotherStudioCheckout(form);
 }
 
@@ -198,7 +198,7 @@ describe("create another studio: intentional only", () => {
     const form = new FormData();
     form.set("plan", "solo");
     form.set("charge_consent", chargeConsentValue("solo"));
-    form.set("consent", POLICY_PUBLISHED_ON);
+    form.set("consent", POLICY_ACCEPTED);
     form.set("country", "US");
     await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
     expect(hooks.rpc.mock.calls[0][0]).toBe("claim_hone_signup");

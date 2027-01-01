@@ -6,12 +6,14 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/font/local", () => ({ default: () => ({ className: "", variable: "", style: { fontFamily: "x" } }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/terms" }));
 import PrivacyPolicyPage from "@/app/privacy/page";
+import EarlierPrivacyPage, { generateStaticParams } from "@/app/privacy/[version]/page";
 import PreviousPrivacyPage from "@/app/privacy/2026-11-22/page";
 import CorrectedPrivacyPage from "@/app/privacy/2026-11-22-corrected/page";
 import TermsOfServicePage from "@/app/terms/page";
+import EarlierSmsTermsPage from "@/app/sms-terms/2026-11-22/page";
 import PreviousTermsPage from "@/app/terms/2026-11-22/page";
 import CorrectedTermsPage from "@/app/terms/2026-11-22-corrected/page";
-import { POLICY_CORRECTED_ON, PREVIOUS_POLICY_PATHS } from "@/lib/legal/policy-dates";
+import { EARLIER_PRIVACY_PATH, POLICY_CORRECTED_ON, policyDates, POLICY_PUBLISHED_ON, PREVIOUS_POLICY_PATHS, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 
 const render = (page: () => React.ReactNode) => renderToStaticMarkup(createElement(page as never));
 const parsed = (page: () => React.ReactNode) => new DOMParser().parseFromString(render(page), "text/html");
@@ -33,9 +35,27 @@ describe("the earlier versions stay readable, word for word", () => {
     expect(render(page)).toContain("This is an earlier version, kept for reference.");
   });
 
+  it("the Privacy Policy of the Terms release stays readable under its own day, word for word, with a note that names both days", () => {
+    const html = render(EarlierPrivacyPage);
+    expect(generateStaticParams()).toEqual([{ version: POLICY_PUBLISHED_ON }]);
+    expect(EARLIER_PRIVACY_PATH).toBe("/privacy/" + POLICY_PUBLISHED_ON);
+    expect(createHash("sha256").update(wording(EarlierPrivacyPage).replaceAll(policyDates().published.replace(/\s/g, ""), "DAY")).digest("hex")).toBe("ad6bc651229a3f76662171fd780916da65c3cd32a4941ca41e1d58bccead700c");
+    expect(html).not.toMatch(/our rule|open these only|permission for a support request|Open client or clinical records/i);
+    const note = parsed(EarlierPrivacyPage).querySelector("aside")?.textContent.replaceAll("’", "'").replace(/\s+/g, " ");
+    expect(note).toContain(`This is an earlier version of Hone's Privacy Policy. It was updated on ${policyDates().published}. If you had a Hone account before ${policyDates(PRIVACY_PUBLISHED_ON).published}, it can still apply to you until the day named in our email about the newer version. The current version is at hone.care/privacy.`);
+  });
+
+  it("the SMS Terms from before the texting release stay readable, word for word, with a note that names the day", () => {
+    expect(createHash("sha256").update(wording(EarlierSmsTermsPage)).digest("hex")).toBe("520c0cc645a78bc9d3fa9a81b499166dc3e19551001605fa98c0f4abb6dfe2f0");
+    const note = parsed(EarlierSmsTermsPage).querySelector("aside")?.textContent.replace(/\s+/g, " ");
+    expect(note).toContain(`This is an earlier version of the SMS Terms. If you had a Hone account before ${policyDates(PRIVACY_PUBLISHED_ON).published}, it can still apply to you until the day named in our email about the newer version. The current version is at hone.care/sms-terms.`);
+  });
+
   it("the current pages link to them", () => {
     expect(render(TermsOfServicePage)).toContain(`href="${PREVIOUS_POLICY_PATHS.terms}"`);
-    expect(render(PrivacyPolicyPage)).toContain(`href="${PREVIOUS_POLICY_PATHS.privacy}"`);
+    const policy = render(PrivacyPolicyPage);
+    expect(policy).toContain(`href="${EARLIER_PRIVACY_PATH}"`);
+    if (!policyDates(PRIVACY_PUBLISHED_ON).draft) expect(policy).toContain(`href="${PREVIOUS_POLICY_PATHS.privacy}"`);
   });
 });
 

@@ -911,6 +911,10 @@ describe("the nightly JUnit timing upload", () => {
       "payment e2e (fake stripe)": "junit-nightly-playwright-payment",
       "mobile completion e2e": "junit-nightly-playwright-mobile",
       "google e2e (fake google)": "junit-nightly-playwright-google",
+      "us texting e2e (own number)": "junit-nightly-playwright-us-own-number",
+      "us texting e2e (own number, no plan)": "junit-nightly-playwright-us-no-plan",
+      "us texting e2e (sponsored)": "junit-nightly-playwright-us-sponsored",
+      "us texting e2e (sponsored booking)": "junit-nightly-playwright-us-sponsored-booking",
     });
     // The traces upload is untouched: still failure-only.
     expect(NIGHTLY_BODY).toMatch(/- name: Upload traces on failure\n\s+if: failure\(\) && matrix\.needs_browsers\n/);

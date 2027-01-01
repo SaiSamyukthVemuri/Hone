@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildTermsNoticeEmail, TERMS_NOTICE_SUBJECT } from "@/lib/email/templates/terms-notice";
 import { termsNoticePhrase } from "@/lib/legal/terms-notice-phrase";
+import { EARLIER_PRIVACY_PATH } from "@/lib/legal/policy-dates";
 import { appliesTo, EXCLUDED, isAgain, mailboxOf, noticeLabel, planTermsNotice, stillToSend, termsNoticeStop, toDecide, wrongPlace, type EarlierNotice, type AccountFact, type RecipientRules, type StudioFact } from "@/lib/legal/terms-notice";
 
 const owner = (email: string, over: Partial<AccountFact> = {}): AccountFact => ({ user_id: "u-" + email, email, role: "owner", active: true, confirmed: true, blocked: false, first_name: null, display_name: "Ana Example", accepted_on: "2026-05-01", left_out: null, ...over });
@@ -224,7 +225,7 @@ describe("the email", () => {
   it.each([mail, letter(false)])("is plain: no image, no script, no style from elsewhere, and links only to the hone.care pages it names", (mail) => {
     expect(mail.subject).toBe(TERMS_NOTICE_SUBJECT);
     expect(mail.html).not.toMatch(/<img|<script|<link|<iframe|url\(|src=/i);
-    const pages = [...(mail.text === letter(true).text ? ["https://hone.care/sms-terms"] : []), "https://hone.care/terms", "https://hone.care/privacy", "https://hone.care/terms/2026-11-22-corrected", "https://hone.care/privacy/2026-11-22-corrected"];
+    const pages = [...(mail.text === letter(true).text ? ["https://hone.care/sms-terms/2026-11-22"] : []), "https://hone.care/terms", `https://hone.care${EARLIER_PRIVACY_PATH}`, "https://hone.care/terms/2026-11-22-corrected", "https://hone.care/privacy/2026-11-22-corrected"];
     expect([...mail.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(pages);
     expect([...mail.text.matchAll(/https?:\/\/\S+/g)].map((m) => m[0])).toEqual(pages);
   });

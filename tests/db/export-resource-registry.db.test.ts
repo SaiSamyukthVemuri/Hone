@@ -644,17 +644,40 @@ describe("what is excluded, and on what grounds", () => {
     expect(dead).toEqual([]);
   });
   it("DESCOPE CONTROL D — the independent exclusion grounds include exactly the approved security resources", () => {
+    expect(EXPORT_RESOURCE_REGISTRY.sms_stop_holds).toMatchObject({
+      kind: "excluded",
+      category: "platform",
+    });
     const counts: Record<string, number> = {};
     for (const d of Object.values(EXPORT_RESOURCE_REGISTRY)) {
       if (d.kind !== "excluded") continue;
       counts[d.category] = (counts[d.category] ?? 0) + 1;
     }
     expect(counts).toEqual({
-      security: 7,
-      platform: 22,
-      derived: 11,
+      security: 9,
+      platform: 42,
+      derived: 13,
       deliberate_privacy: 3,
     });
+    for (const resource of ["canadian_texting_cohort", "us_texting_decisions", "us_texting_number_orders"]) {
+      expect(EXPORT_RESOURCE_REGISTRY[resource]).toMatchObject({
+        kind: "excluded",
+        category: "platform",
+      });
+    }
+    for (const resource of [
+      "us_sms_pilot_events",
+      "appointment_change_sms_choices",
+      "appointment_change_sms_events",
+      "appointment_change_sms_settings",
+    ]) {
+      expect(EXPORT_RESOURCE_REGISTRY[resource]).toMatchObject({
+        kind: "pending",
+        ticket: "TRUTH-01B",
+        tier: 2,
+        fieldReviewRequired: true,
+      });
+    }
     const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)
       .filter(([, d]) => d.kind === "excluded" && d.category === "security")
       .map(([resource]) => resource)
@@ -667,8 +690,15 @@ describe("what is excluded, and on what grounds", () => {
       "first_visit_card_attempts",
       "google_oauth_states",
       "payment_recovery_tokens",
+      "sms_renewal_revisions",
+      "studio_sms_sender_test_verifications",
     ]);
     expect(EXPORT_RESOURCE_REGISTRY.client_portal_signup_links).toMatchObject({ kind: "excluded", category: "security" });
+    expect(EXPORT_RESOURCE_REGISTRY.sms_renewal_revisions).toMatchObject({
+      kind: "excluded",
+      category: "security",
+      reason: expect.stringContaining("0731"),
+    });
   });
   it("DESCOPE CONTROL E — no application-source reachability analyser has returned", () => {
     expect(

@@ -6,7 +6,7 @@ export const SETTINGS_HASH_REDIRECTS: Readonly<Record<string, string>> = {
   "studio-name": "/settings/studio/details",
   "legal-entity": "/settings/studio/details",
   "email-notifications": "/settings/studio/email",
-  "sms-notifications": "/settings/studio/text-messages",
+  "sms-notifications": "/settings/integrations/text-messaging",
   "client-self-service": "/settings/studio/client-self-service",
   postcare: "/settings/forms/postcare",
   aftercare: "/settings/forms/postcare",

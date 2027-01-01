@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_ON, fakeBilling, price, SOLO_PRICE } from "./helpers/fake-billing-client";
-import { savedPolicy } from "./helpers/saved-policy";
+import { namingPolicy, savedPolicy } from "./helpers/saved-policy";
 
-const h = vi.hoisted(() => ({ rpc: vi.fn(), billing: vi.fn(), saved: vi.fn() }));
+const h = vi.hoisted(() => ({ rpc: vi.fn(), billing: vi.fn(), saved: vi.fn(), names: vi.fn() }));
 const user = { id: "00000000-0000-4000-8000-000000000001", email: "owner@example.test", email_confirmed_at: "2026-01-01" };
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
@@ -21,18 +21,19 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => { const q = { select: () => q, eq: () => q, limit: async () => ({ data: [], error: null }) }; return q; },
   }),
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc, from: (table: string) => h.saved().from(table) }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: namingPolicy((name: string, args?: unknown) => h.rpc(name, args), () => h.names()), from: (table: string) => h.saved().from(table) }) }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: h.billing }));
 vi.mock("@/lib/legal/policy-dates", async (original) => {
   const real = await original<typeof import("@/lib/legal/policy-dates")>();
-  const day = "2027-03-01";
-  return { ...real, POLICY_PUBLISHED_ON: day, policyPublished: (at: Date, publishedOn = day) => real.policyPublished(at, publishedOn) };
+  const day = "2027-03-01", PRIVACY = "2027-03-02";
+  return { ...real, POLICY_PUBLISHED_ON: day, PRIVACY_PUBLISHED_ON: PRIVACY, policyPublished: (at: Date, publishedOn = day) => real.policyPublished(at, publishedOn) };
 });
 
 import { restartSubscription } from "@/app/(app)/settings/subscription/actions";
 import { beginAnotherStudioCheckout, beginStudioCheckout, beginStudioPlanCheckout } from "@/app/(auth)/no-access/checkout-action";
-import { POLICY_PUBLISHED_ON, policyPublished } from "@/lib/legal/policy-dates";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
+import { POLICY_PUBLISHED_ON, policyPublished, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { policyInForce } from "@/lib/subscriptions/policy-consent";
 
@@ -41,7 +42,7 @@ const STUDIO = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const checkoutUrl = "https://checkout.stripe.com/c/pay/one";
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
-  for (const [name, value] of Object.entries({ plan: "solo", country: "US", charge_consent: chargeConsentValue("solo"), consent: POLICY_PUBLISHED_ON, ...fields })) data.set(name, value);
+  for (const [name, value] of Object.entries({ plan: "solo", country: "US", charge_consent: chargeConsentValue("solo"), consent: POLICY_ACCEPTED, ...fields })) data.set(name, value);
   return data;
 };
 const PATHS: [string, (fields?: Record<string, string>) => Promise<unknown>, string][] = [
@@ -51,7 +52,7 @@ const PATHS: [string, (fields?: Record<string, string>) => Promise<unknown>, str
   ["restart", (f = {}) => restartSubscription("studio-1", form(f)), "/settings/subscription?error=terms"],
 ];
 const LIVE = { HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture" };
-const midnight = Date.parse(POLICY_PUBLISHED_ON + "T05:00:00Z");
+const midnight = Date.parse(PRIVACY_PUBLISHED_ON + "T05:00:00Z");
 let stripe: ReturnType<typeof fakeBilling>;
 const commands = () => h.rpc.mock.calls.map(([name]) => name as string);
 
@@ -65,6 +66,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   h.saved.mockReturnValue(savedPolicy());
+  h.names.mockReturnValue({ terms: POLICY_PUBLISHED_ON, privacy: PRIVACY_PUBLISHED_ON });
   h.rpc.mockImplementation(async (name: string) => {
     const created = Math.floor(Date.now() / 1000);
     if (name === "claim_hone_restart") return { data: { id: "restart-1", created, attempt: "attempt-1", customer: "cus_1", plan: "solo" }, error: null };
@@ -94,14 +96,32 @@ describe.each(PATHS)("%s", (_name, buy, refusal) => {
   });
 
   it.each([
-    ["an older version of both", () => savedPolicy("2026-05-22")],
-    ["only the Terms", () => savedPolicy(POLICY_PUBLISHED_ON, ["terms"])],
-    ["only the Privacy Policy", () => savedPolicy(POLICY_PUBLISHED_ON, ["privacy"])],
+    ["an older version of both", () => savedPolicy({ terms: "2026-05-22", privacy: "2026-05-22" })],
+    ["only the Terms", () => savedPolicy({ terms: POLICY_PUBLISHED_ON })],
+    ["only the Privacy Policy", () => savedPolicy({ privacy: PRIVACY_PUBLISHED_ON })],
+    ["the Privacy Policy under the day of the Terms", () => savedPolicy({ terms: POLICY_PUBLISHED_ON, privacy: POLICY_PUBLISHED_ON })],
   ])("the database saved %s: refused, and Stripe is not asked for a Checkout", async (_case, saved) => {
     sellIn(true, midnight);
     h.saved.mockReturnValue(saved());
     await expect(buy()).rejects.toThrow("redirect " + refusal);
     expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  });
+
+  it.each([
+    ["the day of the Terms for both", { terms: POLICY_PUBLISHED_ON, privacy: POLICY_PUBLISHED_ON }],
+    ["an older version of the Terms", { terms: "2026-05-22", privacy: PRIVACY_PUBLISHED_ON }],
+  ])("the database would save %s: refused before anything is claimed", async (_case, days) => {
+    sellIn(true, midnight);
+    h.names.mockReturnValue(days);
+    await expect(buy()).rejects.toThrow("redirect " + refusal);
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  });
+
+  it("a page opened before the new Privacy Policy names only the Terms day: asked again, and nothing is claimed", async () => {
+    sellIn(true, midnight);
+    await expect(buy({ consent: POLICY_PUBLISHED_ON })).rejects.toThrow(/redirect .*consent/);
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 
   it("the box is not ticked: refused before anything is claimed", async () => {

@@ -22,6 +22,8 @@ import {
   type PortalBookableService,
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import { clientNotice } from "@/lib/email/client-notice";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
@@ -71,9 +73,16 @@ import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
+import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
+import { smsConsentTextSeen } from "@/lib/sms/shared-number-hold";
+import { confirmedPilotName, consentPurposes, matchingScopedText, readClientAvailability, smsAvailabilityStillCurrent } from "@/lib/sms/client-sms-availability";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
 import { parseReferralSource, type ReferralSourceValue } from "@/lib/booking/referral-source";
 import { bookingPolicyAcceptance } from "@/lib/booking/policy-acceptance";
+
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -144,6 +153,7 @@ type PortalBookingContext = {
   firstVisit: boolean;
   scopedFirstVisit: boolean;
   firstVisitHoldId: string | null;
+  clientSmsOptOutSource: string | null;
 };
 
 async function resolvePortalBookingContext(allowFirstVisit = false, holdId: string | null = null): Promise<
@@ -165,7 +175,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -178,6 +188,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
+    sms_opt_out_source?: string | null;
     archived_at: string | null;
     awaiting_first_booking?: boolean | null;
     pending_email?: string | null;
@@ -238,6 +249,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
       firstVisit: clientRow.awaiting_first_booking === true,
       scopedFirstVisit: scoped,
       firstVisitHoldId,
+      clientSmsOptOutSource: clientRow.sms_opt_out_source ?? null,
     },
   };
 }
@@ -503,6 +515,7 @@ export async function bookAnotherAppointmentAction(
     clientPhone,
     clientSmsConsentAt,
     clientSmsOptedOutAt,
+    clientSmsOptOutSource,
   } = resolved.ctx;
 
   const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
@@ -560,6 +573,7 @@ export async function bookAnotherAppointmentAction(
   let referralSource: ReferralSourceValue | null = null;
   let marketingConsent: boolean | null = null;
   let smsPhone: string | null = null;
+  let smsTextSeen: SmsConsentText | null = null;
   if (stepsRequired && resolved.ctx.firstVisit) {
     try {
       referralSource = parseReferralSource(formData.get("referral_source"));
@@ -571,7 +585,19 @@ export async function bookAnotherAppointmentAction(
       marketingConsent = parseMarketingConsent(marketing);
     }
     const smsFingerprint = formData.get("sms_phone_fingerprint");
+    // Security: consent counts only for a wording Hone shows; another version records nothing.
     if (smsFingerprint !== null) {
+      const availability = await readClientAvailability(admin, studio.id);
+      if (availability === "ordinary") {
+        smsTextSeen = smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
+      } else if (availability !== "closed") {
+        smsTextSeen = matchingScopedText(availability, formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await confirmedPilotName(admin, studio.id));
+      }
+    }
+    if (smsFingerprint !== null && !smsTextSeen) {
+      logRebookError("portal_rebook_sms_consent_version_mismatch", { studioId: studio.id });
+    }
+    if (smsFingerprint !== null && smsTextSeen) {
       const currentFingerprint = await firstBookingSmsFingerprint(admin, {
         phone: clientPhone,
         sms_consent_at: clientSmsConsentAt,
@@ -780,6 +806,10 @@ export async function bookAnotherAppointmentAction(
         () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
       );
 
+  const confirmationNotice = clientNotice(admin, {
+    studioId: studio.id, subjectId: createdId, clientId, startsAt: created.starts_at,
+    purpose: "appointment_confirmation",
+  });
   const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
     let status: ConfirmationEmailStatus = "disabled";
     if (studio.send_confirmation_emails && !clientEmail) {
@@ -810,7 +840,8 @@ export async function bookAnotherAppointmentAction(
         { ok: false, error: "confirmation sender threw", retryable: false },
         () =>
           sendBookingConfirmationToClient({
-        nameReader: admin,
+            nameReader: admin,
+            clientNotice: confirmationNotice,
             appointment: created,
             service: service.service,
             studio,
@@ -850,7 +881,31 @@ export async function bookAnotherAppointmentAction(
   if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
   else confirmationEmailStatus = await sendClientConfirmation();
 
-  await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
+  const firstVisitSmsConsentAt = (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? null;
+  if (smsPhone && smsTextSeen && firstVisitSmsConsentAt) {
+    const agreedPhone = smsPhone;
+    const agreedText = smsTextSeen;
+    await postCommit("portal_rebook_sms_consent_ledger_threw", undefined, async () => {
+      if (!await smsAvailabilityStillCurrent(admin, studio.id, agreedText)) return;
+      const purposes = consentPurposes(agreedText.version);
+      if (!purposes.length) return;
+      const recorded = await recordSmsConsent(admin, {
+        studioId: studio.id,
+        clientId,
+        agreedPhone: normalizePhoneForSms(agreedPhone) ?? "",
+        purposes,
+        wordingText: smsConsentWording(agreedText),
+        wordingVersion: agreedText.version,
+        source: "public_booking",
+      });
+      // Constraint: before 0409 is applied the stamped client row is the consent record, as on the booking page.
+      if (recorded.ok && (!agreedText.availability || recorded.rows === purposes.length)) return;
+      if (!recorded.ok && recorded.notApplied && !agreedText.availability) return;
+      logRebookError("portal_rebook_sms_consent_ledger_failed", { studioId: studio.id, code: recorded.ok ? null : recorded.code });
+    });
+  }
+
+  const smsResult = await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: createdId,
@@ -861,11 +916,15 @@ export async function bookAnotherAppointmentAction(
         phone: clientPhone,
         sms_consent_at: (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
+        sms_opt_out_source: clientSmsOptOutSource,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,
     }),
   );
+  if (!confirmationEmailQueued && await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, clientPhone))) {
+    confirmationEmailStatus = "sent";
+  }
 
   if (
     assignedPractitioner?.email &&

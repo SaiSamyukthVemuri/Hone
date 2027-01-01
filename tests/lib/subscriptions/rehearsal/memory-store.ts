@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import type { Ending, Owner, RehearsalStore } from "./rehearsal";
 import type { Plan } from "./scenarios";
+import { POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { savedPolicy } from "../helpers/saved-policy";
 
 type Args = Record<string, unknown>;
@@ -98,6 +99,8 @@ export class MemoryStore implements RehearsalStore {
     const attempt = this.attempts.get(String(args.p_attempt));
     const mine = attempt && attempt.user === args.p_user ? attempt : undefined;
     switch (fn) {
+      case "current_terms_version": return POLICY_PUBLISHED_ON;
+      case "current_privacy_version": return PRIVACY_PUBLISHED_ON;
       case "my_pending_invitation": return { status: "no_invitation" };
       case "claim_hone_signup": {
         const user = String(args.p_user);

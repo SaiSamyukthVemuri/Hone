@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   LEDGER_RUN_BUDGET_MS,
@@ -12,6 +13,7 @@ import {
   send2hReminderSmsToClient,
   type SendReminderInput,
 } from "@/lib/sms/send-appointment";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -27,12 +29,15 @@ const WINDOW = { startIso: "2026-10-09T16:00:00.000Z", endIso: "2026-10-09T18:00
 type ClaimAnswer = { result: string; starts_at?: string | null } | "error";
 const h: {
   claim: ClaimAnswer;
-  begin: { data: unknown; error: unknown } | "hang" | { afterMs: number };
+  begin: { data: unknown; error: unknown } | "hang" | { afterMs: number }
+    | { opened: () => void; result: Promise<{ data: string; error: null }> };
   settle: "ok" | "hang";
   attemptNumber: unknown;
   sentAt: string | null;
   laterClaim: string | null;
   recordError: boolean;
+  current: boolean | "error";
+  handoff: boolean | "error";
   readMode: "row" | "error" | "hang";
   attemptReads: Array<{ columns: string; filters: Array<[string, string]>; signal?: AbortSignal; rpcsBefore: string[] }>;
   rpcs: Array<{ fn: string; args: Record<string, unknown> }>;
@@ -40,25 +45,50 @@ const h: {
   claim: { result: "claimed", starts_at: START },
   begin: { data: LEDGER_ROW, error: null },
   settle: "ok",
-  attemptNumber: 1, sentAt: null, laterClaim: null, recordError: false, readMode: "row", attemptReads: [],
+  attemptNumber: 1, sentAt: null, laterClaim: null, recordError: false, current: true, handoff: true, readMode: "row", attemptReads: [],
   rpcs: [],
 };
+let afterLedger: "stop" | "unavailable" | "paused" | "pause_unreadable" | null = null;
+let beforeClaim: "permission" | "sender" | null = null;
 function admin(): SupabaseClient {
   return {
     rpc(fn: string, args: Record<string, unknown>) {
+      const ledgerBegun = h.rpcs.some(c => c.fn === "begin_appointment_sms_message");
+      if (fn === "studio_sms_pause_state" && ledgerBegun && afterLedger === "paused") return Promise.resolve({ data: { paused: true }, error: null });
+      if (fn === "studio_sms_pause_state" && ledgerBegun && afterLedger === "pause_unreadable") return Promise.resolve({ data: null, error: { message: "synthetic outage" } });
+      if (fn === "sms_send_permission_facts" && args.p_studio_id && ledgerBegun && (afterLedger === "stop" || afterLedger === "unavailable")) {
+        if (afterLedger === "unavailable") return Promise.resolve({ data: null, error: { message: "synthetic outage" } });
+        return Promise.resolve({ data: {
+          phone: args.p_phone, purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false,
+          keywords: [{ sender: "+16475550111", last_stop_at: "2026-12-11T00:00:00Z", last_start_at: null }],
+        }, error: null });
+      }
+      if ((beforeClaim === "permission" && fn === "sms_send_permission_facts") || (beforeClaim === "sender" && fn === "resolve_approved_studio_sms_sender")) {
+        return Promise.resolve({ data: null, error: { message: "SYNTHETIC_PRIVATE outage" } });
+      }
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
-      if (fn === "claim_reminder_sms_send") {
+      if (fn === "appointment_reminder_claim_is_current") {
+        return Promise.resolve(h.current === "error" ? { data: null, error: { message: "lost" } } : { data: h.current, error: null });
+      }
+      if (fn === "begin_appointment_reminder_handoff") {
+        return Promise.resolve(h.handoff === "error" ? { data: null, error: { message: "lost" } } : { data: h.handoff, error: null });
+      }
+      if (fn === "claim_appointment_reminder_v2") {
         return Promise.resolve(
           h.claim === "error"
             ? { data: null, error: { message: "boom" } }
-            : { data: [h.claim], error: null },
+            : { data: [claimRowV2(h.claim)], error: null },
         );
       }
-      if (fn === "record_sms_result" && h.recordError) return Promise.resolve({ data: null, error: { message: "synthetic record failure" } });
+      if (fn === "record_appointment_reminder_v2" && !h.recordError) return Promise.resolve({ data: "recorded", error: null });
+      if ((fn === "record_appointment_reminder_v2" || fn === "record_sms_result") && h.recordError) return Promise.resolve({ data: null, error: { message: "synthetic record failure" } });
       if (fn === "claim_sms_send") return Promise.resolve({ data: true, error: null });
       if (fn === "begin_appointment_sms_message") {
         const begin = h.begin;
         if (begin === "hang") return new Promise(() => undefined);
+        if ("opened" in begin) { begin.opened(); return begin.result; }
         if ("afterMs" in begin) {
           return new Promise((r) => setTimeout(() => r({ data: LEDGER_ROW, error: null }), begin.afterMs));
         }
@@ -100,6 +130,7 @@ function input(over: Partial<SendReminderInput> = {}): SendReminderInput {
   return {
     admin: admin(),
     appointmentId: "appt-1",
+    clientId: "client-1",
     window: WINDOW,
     timezone: "America/Vancouver",
     studio: {
@@ -134,12 +165,13 @@ beforeEach(() => {
   delete process.env.VERCEL_ENV;
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
-  process.env.TWILIO_FROM_NUMBER = "+15550001111";
+  process.env.TWILIO_FROM_NUMBER = "+16475550111";
   process.env.TWILIO_WEBHOOK_BASE_URL = "https://hone.care";
   h.claim = { result: "claimed", starts_at: START };
   h.begin = { data: LEDGER_ROW, error: null };
   h.settle = "ok";
-  h.rpcs = []; h.attemptNumber = 1; h.sentAt = null; h.laterClaim = null; h.recordError = false; h.readMode = "row"; h.attemptReads = [];
+  afterLedger = null; beforeClaim = null;
+  h.rpcs = []; h.attemptNumber = 1; h.sentAt = null; h.laterClaim = null; h.recordError = false; h.current = true; h.handoff = true; h.readMode = "row"; h.attemptReads = [];
   alerts.length = 0;
   manageFor.length = 0;
   fetchMock = vi.fn(() => twilioAnswer(201, { sid: SID }));
@@ -157,7 +189,8 @@ afterEach(() => {
   }
 });
 const calls = (fn: string) => h.rpcs.filter((c) => c.fn === fn);
-const recorded = () => calls("record_sms_result").map((c) => c.args.p_success);
+// SMS-03: reminders record through record_appointment_reminder_v2; booking confirmations still use record_sms_result.
+const recorded = () => h.rpcs.filter((c) => c.fn === "record_appointment_reminder_v2" || c.fn === "record_sms_result").map((c) => c.args.p_success);
 const settled = () => calls("settle_sms_message").map((c) => c.args);
 const sentForm = () => new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -261,9 +294,10 @@ describe("missing consent, opt-out and the studio switch: no claim at all", () =
 describe("cancellation and moves before the send", () => {
   it("the claim receives this cron window and the reminder type", async () => {
     await send24hReminderSmsToClient(input());
-    expect(calls("claim_reminder_sms_send")[0]?.args).toEqual({
+    expect(calls("claim_appointment_reminder_v2")[0]?.args).toEqual({
       p_appointment_id: "appt-1",
-      p_sms_type: "reminder_24h",
+      p_channel: "sms",
+      p_kind: "reminder_24h",
       p_window_start: WINDOW.startIso,
       p_window_end: WINDOW.endIso,
     });
@@ -341,9 +375,14 @@ describe("the slot is recorded before the ledger is settled", () => {
   it("in order: claim, ledger row, provider, slot record, ledger settle", async () => {
     await send24hReminderSmsToClient(input());
     expect(h.rpcs.map((c) => c.fn)).toEqual([
-      "claim_reminder_sms_send",
+      "sms_destination_blocked",
+      "claim_appointment_reminder_v2",
       "begin_appointment_sms_message",
-      "record_sms_result",
+      "note_sms_send_destination",
+      "appointment_reminder_claim_is_current",
+      "sms_destination_blocked",
+      "begin_appointment_reminder_handoff",
+      "record_appointment_reminder_v2",
       "settle_sms_message",
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -363,6 +402,9 @@ describe("the slot is recorded before the ledger is settled", () => {
       await vi.waitFor(() => expect(settled()).toHaveLength(1));
       expect(recorded(), "stamped sent before the settle was even started").toEqual([true]);
       expect(settled()[0]).toMatchObject({ p_outcome: outcome });
+      expect(calls("record_appointment_reminder_v2")[0].args).toMatchObject({
+        p_handoff: true, p_uncertain: outcome === "unknown", p_success: true,
+      });
     });
   }
   it("a refusal is released before the settle as well, so it stays retryable", async () => {
@@ -392,8 +434,11 @@ describe("the slot is recorded before the ledger is settled", () => {
     });
     await vi.waitFor(() => expect(settled()).toHaveLength(1));
     expect(h.rpcs.map((c) => c.fn)).toEqual([
+      "sms_destination_blocked",
       "claim_sms_send",
       "begin_appointment_sms_message",
+      "note_sms_send_destination",
+      "sms_destination_blocked",
       "record_sms_result",
       "settle_sms_message",
     ]);
@@ -511,7 +556,7 @@ describe("one ledger budget per cron run", () => {
   it("a spent budget starts NO ledger request; the reminder is still claimed, sent and recorded", async () => {
     const r = await send24hReminderSmsToClient(input({ ledgerBudget: { remainingMs: 0 } }));
     expect(r).toEqual({ ok: true, messageSid: SID, intakeLinkIncluded: false });
-    expect(h.rpcs.map((c) => c.fn)).toEqual(["claim_reminder_sms_send", "record_sms_result"]);
+    expect(h.rpcs.map((c) => c.fn)).toEqual(["sms_destination_blocked", "claim_appointment_reminder_v2", "appointment_reminder_claim_is_current", "sms_destination_blocked", "begin_appointment_reminder_handoff", "record_appointment_reminder_v2"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentForm().has("StatusCallback")).toBe(false);
   });
@@ -548,18 +593,27 @@ describe("one ledger budget per cron run", () => {
     await vi.advanceTimersByTimeAsync(3_000);
     expect(sentForm().has("StatusCallback"), "sent before any row existed").toBe(false);
     expect(h.rpcs.map((c) => c.fn)).toEqual([
-      "claim_reminder_sms_send",
+      "sms_destination_blocked",
+      "claim_appointment_reminder_v2",
       "begin_appointment_sms_message",
-      "record_sms_result",
+      "appointment_reminder_claim_is_current",
+      "sms_destination_blocked",
+      "begin_appointment_reminder_handoff",
+      "record_appointment_reminder_v2",
     ]);
     expect(budget.remainingMs).toBe(0);
   });
   it("under a budget the record still comes before the settle", async () => {
     await send24hReminderSmsToClient(input({ ledgerBudget: createLedgerBudget() }));
     expect(h.rpcs.map((c) => c.fn)).toEqual([
-      "claim_reminder_sms_send",
+      "sms_destination_blocked",
+      "claim_appointment_reminder_v2",
       "begin_appointment_sms_message",
-      "record_sms_result",
+      "note_sms_send_destination",
+      "appointment_reminder_claim_is_current",
+      "sms_destination_blocked",
+      "begin_appointment_reminder_handoff",
+      "record_appointment_reminder_v2",
       "settle_sms_message",
     ]);
   });
@@ -582,7 +636,7 @@ describe("MSG006 production final-failure observer", () => {
     expect(read.columns).toBe(`sms_${smsType}_send_attempts, sms_${smsType}_sent_at, sms_${smsType}_claimed_at`);
     expect(read.filters).toEqual([["id", "appt-1"], ["studio_id", "studio-1"]]);
     expect(read.signal).toBeInstanceOf(AbortSignal);
-    expect(read.rpcsBefore).toEqual(["claim_reminder_sms_send", "begin_appointment_sms_message", "record_sms_result", "settle_sms_message"]);
+    expect(read.rpcsBefore).toEqual(["sms_destination_blocked", "claim_appointment_reminder_v2", "begin_appointment_sms_message", "note_sms_send_destination", "appointment_reminder_claim_is_current", "sms_destination_blocked", "begin_appointment_reminder_handoff", "record_appointment_reminder_v2", "settle_sms_message"]);
     expect(recorded()).toEqual([false]); expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it.each([2])("attempt %s remains below the existing alert threshold", async (count) => {
@@ -830,4 +884,160 @@ describe("MSG-007 success-path log privacy", () => {
       expect.objectContaining({ event: "sms_sent", smsType: "confirmation", messageSid: SID }),
     );
   });
+});
+
+describe("SMS-03: the claim must still serve the appointment's current time right before the send", () => {
+  it("checks currency after the claim and before the provider call, with the claim's generation and token", async () => {
+    await send24hReminderSmsToClient(input());
+    const order = h.rpcs.map((c) => c.fn);
+    expect(order.indexOf("appointment_reminder_claim_is_current")).toBeGreaterThan(order.indexOf("begin_appointment_sms_message"));
+    expect(calls("appointment_reminder_claim_is_current")[0]?.args).toMatchObject({
+      p_appointment_id: "appt-1", p_channel: "sms", p_kind: "reminder_24h", p_generation: 1, p_starts_at: START,
+    });
+    expect(typeof calls("appointment_reminder_claim_is_current")[0]?.args.p_claim_token).toBe("string");
+    expect(calls("record_appointment_reminder_v2")[0]?.args).toMatchObject({ p_generation: 1, p_starts_at: START, p_success: true });
+  });
+  it("a claim superseded by a move sends nothing, releases the claim as unsent and says why", async () => {
+    h.current = false;
+    const r = await send24hReminderSmsToClient(input());
+    expect(r).toEqual({ ok: false, skipped: true, reason: "reminder_superseded" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([false]);
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "reminder_superseded" })]);
+  });
+  it("does not dispatch when the appointment moves while the SMS ledger is opening", async () => {
+    const opened = Promise.withResolvers<void>();
+    const ledger = Promise.withResolvers<{ data: string; error: null }>();
+    h.begin = { opened: opened.resolve, result: ledger.promise };
+    const pending = send24hReminderSmsToClient(input());
+    await opened.promise;
+    h.current = false;
+    ledger.resolve({ data: LEDGER_ROW, error: null });
+
+    expect(await pending).toEqual({ ok: false, skipped: true, reason: "reminder_superseded" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([false]);
+    expect(settled()).toEqual([expect.objectContaining({
+      p_message_id: LEDGER_ROW, p_outcome: "skipped", p_skip_reason: "reminder_superseded",
+    })]);
+  });
+
+  it("an unreadable currency check sends nothing and is reported as unavailable, not as sent", async () => {
+    h.current = "error";
+    const r = await send2hReminderSmsToClient(input());
+    expect(r).toEqual({ ok: false, skipped: true, reason: "reminder_claim_unavailable" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([false]);
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "reminder_claim_unavailable" })]);
+  });
+  it.each([[false, "reminder_superseded"], ["error", "reminder_claim_unavailable"]] as const)(
+    "a refused or lost handoff (%s) cannot dispatch or settle a pending key", async (answer, reason) => {
+      h.handoff = answer;
+      expect(await send2hReminderSmsToClient(input())).toEqual({ ok: false, skipped: true, reason });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(calls("begin_appointment_reminder_handoff")).toHaveLength(1);
+      expect(recorded()).toEqual([false]);
+      expect(calls("record_appointment_reminder_v2")[0].args).not.toHaveProperty("p_handoff");
+      expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: reason })]);
+    },
+  );
+
+  it("a STOP landing after the first permission recheck prevents the final handoff", async () => {
+    const phoneSuppression = vi.fn(async () => ({
+      ok: true as const, suppressed: calls("appointment_reminder_claim_is_current").length > 0,
+    }));
+    expect(await send24hReminderSmsToClient(input({ phoneSuppression }))).toEqual({
+      ok: false, skipped: true, reason: "phone_opted_out",
+    });
+    expect(phoneSuppression).toHaveBeenCalledTimes(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(calls("begin_appointment_reminder_handoff")).toHaveLength(0);
+    expect(recorded()).toEqual([false]);
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "opted_out" })]);
+  });
+
+  it("defers when quiet hours start during the last handoff read and releases only this unsent key", async () => {
+    const result = await send2hReminderSmsToClient(input({
+      dispatchAllowed: () => calls("begin_appointment_reminder_handoff").length === 0,
+    }));
+    expect(result).toEqual({ ok: false, skipped: true, reason: "quiet_hours_deferred" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(calls("begin_appointment_reminder_handoff")).toHaveLength(1);
+    expect(recorded()).toEqual([false]);
+    expect(calls("record_appointment_reminder_v2")[0].args).toMatchObject({ p_handoff: true, p_uncertain: false });
+  });
+
+  it("NEGATIVE CONTROL: a current claim sends exactly once", async () => {
+    h.current = true;
+    expect((await send2hReminderSmsToClient(input())).ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("permission and the studio pause are read again after the ledger wait, right before the send", () => {
+  const confirm = () =>
+    sendBookingConfirmationSmsToClient({
+      admin: admin(),
+      appointmentId: "appt-1",
+      startsAt: new Date(START),
+      timezone: "America/Vancouver",
+      studio: { id: "studio-1", name: "Example Studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true },
+      client: { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+    });
+  const senders = [
+    ["confirmation", confirm],
+    ["24h reminder", () => send24hReminderSmsToClient(input())],
+    ["2h reminder", () => send2hReminderSmsToClient(input())],
+  ] as const;
+  const changes = [
+    ["stop", "stopped", "opted_out"],
+    ["unavailable", "permission_read_failed", "suppression_check_failed"],
+    ["paused", "no_approved_sender", "no_approved_sender"],
+    ["pause_unreadable", "sender_read_failed", "sender_read_failed"],
+  ] as const;
+  const notSentAlert = (reason: string) =>
+    expect.objectContaining({ severity: "warning", event: "sms_send_failed", studioId: "studio-1", appointmentId: "appt-1", safeDetails: { sms_type: "confirmation", reason } });
+  it.each([["permission", "permission_read_failed"], ["sender", "sender_read_failed"]] as const)("a confirmation whose %s can't be read before the claim: no claim, no text, one operator alert", async (read, reason) => {
+    beforeClaim = read;
+    expect(await confirm()).toEqual({ ok: false, skipped: true, reason });
+    expect(calls("claim_sms_send")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(alerts).toEqual([notSentAlert(reason)]);
+    expect(JSON.stringify([alerts, vi.mocked(console.error).mock.calls])).not.toMatch(/SYNTHETIC_PRIVATE|6045550199/);
+  });
+  it.each([["permission", "permission_read_failed"], ["sender", "sender_read_failed"]] as const)("a reminder whose %s can't be read before the claim spends nothing and stays quiet, because the next run tries again", async (read, reason) => {
+    beforeClaim = read;
+    expect(await send24hReminderSmsToClient(input())).toEqual({ ok: false, skipped: true, reason });
+    await flush();
+    expect(calls("claim_appointment_reminder_v2")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(alerts).toEqual([]);
+  });
+  it.each([["unavailable", "permission_read_failed"], ["pause_unreadable", "sender_read_failed"]] as const)("a reminder whose third and last try ends on %s raises the give-up alert, and sends nothing", async (change, reason) => {
+    afterLedger = change; h.attemptNumber = 3;
+    expect(await send24hReminderSmsToClient(input())).toEqual({ ok: false, skipped: true, reason });
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([false]);
+    expect(alerts).toEqual([expect.objectContaining({ event: "sms_send_failed", safeDetails: { sms_type: "reminder_24h", attempt_number: 3, retryable: true, provider_error: reason } })]);
+  });
+  for (const [label, sendText] of senders) {
+    it.each(changes)(`${label} rechecks consent after the ledger wait and before dispatch on %s: no provider call, recorded skipped, never sent`, async (change, reason, ledgerReason) => {
+      afterLedger = change;
+      expect(await sendText()).toEqual({ ok: false, skipped: true, reason });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(recorded()).toEqual([false]);
+      expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: ledgerReason })]);
+      await flush();
+      const unread = reason === "permission_read_failed" || reason === "sender_read_failed";
+      expect(alerts).toEqual(label === "confirmation" && unread ? [notSentAlert(reason)] : []);
+    });
+    it(`${label}, control: nothing changed after the first check, so it is sent once`, async () => {
+      expect(await sendText()).toMatchObject({ ok: true, messageSid: SID });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(recorded()).toEqual([true]);
+    });
+  }
 });

@@ -7,6 +7,8 @@ import {
   recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
 import { COMMERCIAL_AGREEMENT, type RowFilter } from "@/lib/subscriptions/policy-consent";
+import { CURRENT_POLICY_HEADERS } from "@/lib/legal/policy-acceptance";
+import { POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { adminQuery, adminTx, asRole, closePool, userQuery, verifyAuthUser, type UserQuery } from "./helpers/harness";
 import { databaseSavesPolicyOf } from "./helpers/launch-day-policy";
 import { EARLIER } from "./helpers/policy-version-sql";
@@ -29,13 +31,15 @@ const dbWith = (run: Run) => ({
         is: (column) => { where.push(`${column} is null`); return filter; },
         then: (done, failed) =>
           run(`select ${columns} from public.${table} where ${where.join(" and ")}`, values)
-            .then(({ rows }) => ({ data: rows as { kind: string }[], error: null })).then(done, failed),
+            .then(({ rows }) => ({ data: rows as { kind: string; text_version: string }[], error: null })).then(done, failed),
       };
       return filter;
     },
   }),
 });
-const db = dbWith(adminQuery);
+// The application's header, as PostgREST hands it to the database (0664).
+const named = async (q: UserQuery) => { await q("select set_config('request.headers', $1, true)", [JSON.stringify(CURRENT_POLICY_HEADERS)]); };
+const db = dbWith((sql, params) => adminTx(async (q) => { await named(q); return q(sql, params); }));
 async function owner(plan: "solo" | "studio" = "solo") {
   const user = randomUUID();
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
@@ -266,7 +270,7 @@ describe("0602: the consent before a Checkout", () => {
   it("keeps the Terms, the Privacy Policy and the monthly charge apart, each with its version, and the charge with its words", async () => {
     const o = await owner();
     await recordCheckoutConsents(db, o);
-    const [terms, privacy] = (await adminQuery("select public.current_terms_version() as t, public.current_privacy_version() as p")).rows.map((r) => [r.t, r.p])[0];
+    const [terms, privacy] = [POLICY_PUBLISHED_ON, PRIVACY_PUBLISHED_ON];
     const none = { plan: null, price_minor: null, price_currency: null, charge_text: null };
     const all = { request_id: null, user_id: o.user, accepted_at: expect.any(Date) };
     expect(await saved(o.attempt)).toEqual([
@@ -370,7 +374,10 @@ describe("0602: the consent before a Checkout", () => {
     await recordCheckoutConsents(db, o);
     expect((await payments(o.attempt)).map((r) => [r.checkout_id, r.subscription_id])).toEqual(Array(3).fill([null, null]));
     await bind(o, "cs_first");
-    await adminQuery("select public.record_hone_checkout_consents($1,$2,null,'solo',5900,'usd','2027-06-01','New words')", [o.attempt, o.user]);
+    await adminTx(async (q) => {
+      await named(q);
+      await q("select public.record_hone_checkout_consents($1,$2,null,'solo',5900,'usd','2027-06-01','New words')", [o.attempt, o.user]);
+    });
     expect(await bind(o, "cs_other")).toBe(false);
     expect((await payments(o.attempt)).map((r) => [r.checkout_id, r.subscription_id])).toEqual(Array(4).fill(["cs_first", null]));
     await adminQuery("select public.apply_hone_billing_invoice($1,$2,$3,'solo',$4,$5,$6,'initial_paid',now())",

@@ -303,6 +303,7 @@ export type Appointment = {
   confirmation_send_attempts: number;
   reminder_24h_send_attempts: number;
   reminder_2h_send_attempts: number;
+  reminder_generation: number;
   no_show_email_send_attempts: number;
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;
@@ -1018,7 +1019,10 @@ export type PractitionerNotificationEventType =
   | "card_added"
   | "card_replaced"
   | "waitlist_offer_declined"
-  | "waitlist_withdrawal_requested";
+  | "waitlist_withdrawal_requested"
+  | "texting_ready"
+  | "texting_needs_changes"
+  | "texting_update";
 
 export type PractitionerNotification = {
   id: string;

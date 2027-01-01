@@ -5,6 +5,8 @@ import {
   type FailResult,
   type FinalizeResult,
   type ProvisioningStore,
+  type ParkResult,
+  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import {
@@ -46,6 +48,13 @@ class TakeoverStore implements ProvisioningStore {
     this.writes.push({ call: "fail", generation: input.leaseGeneration, result });
     return result;
   }
+  async parkForVerification(): Promise<ParkResult> {
+    return "not_toll_free";
+  }
+  async releaseUnpurchased(): Promise<ReleaseResult> {
+    return "not_releasable";
+  }
+  async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
   async renewLease(): Promise<boolean> {
     this.fenceChecks += 1;
     return this.fenceChecks <= this.allowChecks;
@@ -74,6 +83,7 @@ function run(store: ProvisioningStore) {
     store,
     provider,
     studioId: STUDIO,
+    studioCreatedAt: "2026-12-23T00:00:00Z",
     actorUserId: OWNER,
     country: "CA",
     areaCode: "416",
@@ -83,11 +93,13 @@ function run(store: ProvisioningStore) {
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
   });
 }
 const PURCHASE_PATH_OPERATIONS = [
   "lookupResourcesByClaim",
   "isNumberAvailable",
+  "accountHoldsNumber",
   "purchaseNumber",
   "createMessagingService",
   "attachNumberToService",
@@ -102,13 +114,14 @@ const ADOPTION_PATH_ONLY_OPERATIONS = [
 const POINTS: Array<{ name: string; allow: number; effectsExpected: number }> = [
   { name: "before reconcile", allow: 0, effectsExpected: 0 },
   { name: "before exact number availability", allow: 1, effectsExpected: 0 },
-  { name: "before purchase", allow: 2, effectsExpected: 0 },
-  { name: "after purchase / before service create", allow: 3, effectsExpected: 1 },
-  { name: "after service create / before attach", allow: 4, effectsExpected: 2 },
-  { name: "after attach / before inbound webhook", allow: 5, effectsExpected: 3 },
-  { name: "before status callback", allow: 6, effectsExpected: 4 },
-  { name: "before provider test", allow: 7, effectsExpected: 5 },
-  { name: "after provider test / before finalize", allow: 8, effectsExpected: 6 },
+  { name: "before asking whether the account holds a number", allow: 2, effectsExpected: 0 },
+  { name: "before purchase", allow: 3, effectsExpected: 0 },
+  { name: "after purchase / before service create", allow: 4, effectsExpected: 1 },
+  { name: "after service create / before attach", allow: 5, effectsExpected: 2 },
+  { name: "after attach / before inbound webhook", allow: 6, effectsExpected: 3 },
+  { name: "before status callback", allow: 7, effectsExpected: 4 },
+  { name: "before provider test", allow: 8, effectsExpected: 5 },
+  { name: "after provider test / before finalize", allow: 9, effectsExpected: 6 },
 ];
 describe("takeover matrix: a displaced generation has ZERO authority", () => {
   it.each(POINTS)("takeover $name", async ({ allow, effectsExpected }) => {
@@ -129,7 +142,7 @@ describe("takeover matrix: a displaced generation has ZERO authority", () => {
     expect(store.writes.every((w) => w.generation === STALE)).toBe(true);
   });
   it("ADOPTED RESOURCES: a worker that stalled AFTER buying is fenced too", async () => {
-    await provider.purchaseNumber({ claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
     const boughtBefore = provider.calls.purchase;
     const ownedBefore = provider.ownedNumbers();
     const store = new TakeoverStore(0);
@@ -159,7 +172,7 @@ describe("the current worker reconciles and finishes", () => {
     expect(store.landedWrites().map((w) => w.result)).toEqual(["activated"]);
   });
   it("ADOPTS what a displaced predecessor bought, and buys nothing more", async () => {
-    await provider.purchaseNumber({ claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
     const store = new TakeoverStore(Number.MAX_SAFE_INTEGER, LIVE);
     const outcome = await run(store);
     expect(outcome).toMatchObject({ ok: true, result: "activated", adopted: true });
@@ -219,7 +232,7 @@ describe("the matrix stays exhaustive", () => {
   });
   it("counts effects, not operations: reads are fenced but cost nothing", () => {
     expect(BILLABLE_OR_MUTATING_EFFECTS).toHaveLength(6);
-    expect(PURCHASE_PATH_OPERATIONS).toHaveLength(8);
+    expect(PURCHASE_PATH_OPERATIONS).toHaveLength(9);
     const partitioned = new Set<string>([
       ...PURCHASE_PATH_OPERATIONS,
       ...ADOPTION_PATH_ONLY_OPERATIONS,

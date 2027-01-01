@@ -1,7 +1,12 @@
 import "server-only";
+import { nameInText } from "@/lib/sms/name-in-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
-import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
+import { normalizePhoneForSms, sendSmsSafely } from "@/lib/sms/twilio";
+import { isSmsDestinationBlocked, noteSmsSendDestination } from "@/lib/sms/destination-block";
+import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
+import { skipReasonForSenderRefusal, smsDestinationScope } from "@/lib/sms/studio-sender";
+import { resolveSenderWithinLimits } from "@/lib/sms/texting-limits";
 import {
   claimWaitlistJoinAckSms,
   settleOutcomeForSend,
@@ -9,12 +14,16 @@ import {
   smsStatusCallbackUrl,
   type SmsSkipReason,
 } from "@/lib/sms/delivery-ledger";
-import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
+import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import {
   lookupPhoneWideSuppression,
   type PhoneSuppressionAnswer,
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { waitlistTextChoiceReader, type WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
+import { sendWithOneRetry } from "./retry";
+import { rememberTextChoice, textChoiceSkip } from "./text-choice";
+
 
 export type WaitlistJoinAckSmsOutcome =
   | { state: "accepted" }
@@ -22,21 +31,16 @@ export type WaitlistJoinAckSmsOutcome =
   | { state: "skipped"; reason: SmsSkipReason }
   | { state: "not_claimed"; reason: string };
 
-export const WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS = 750;
-
 function eligibilitySkip(target: {
   smsOptedOutAt: string | null;
   mobileVerifiedAt: string | null;
   smsConsentAt: string | null;
 }): SmsSkipReason | null {
-  const record = {
+  return waitlistSmsEligibilitySkip({
     sms_opted_out_at: target.smsOptedOutAt,
     mobile_verified_at: target.mobileVerifiedAt,
     sms_consent_at: target.smsConsentAt,
-  };
-  if (prospectMayReceiveSms(record)) return null;
-  if (record.sms_opted_out_at) return "opted_out";
-  return "no_consent";
+  });
 }
 
 function log(fields: Record<string, unknown>): void {
@@ -51,6 +55,7 @@ export async function sendWaitlistJoinAckSms(args: {
   entryId: string;
   sleep?: (ms: number) => Promise<void>;
   phoneSuppression?: (phone: string) => Promise<PhoneSuppressionAnswer>;
+  textChoice?: () => Promise<WaitlistTextChoice>;
 }): Promise<WaitlistJoinAckSmsOutcome> {
 
   const claim = await claimWaitlistJoinAckSms(args.admin, {
@@ -62,23 +67,56 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
+  const choice = rememberTextChoice(args.textChoice ?? waitlistTextChoiceReader(args.admin, { studioId: args.studio.id, entryId: args.entryId }));
   const skip =
     eligibilitySkip(claim.target) ??
-    (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
+    (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null) ??
+    (await textChoiceSkip(choice.read));
   if (skip) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: skip });
     log({ outcome: "skipped", reason: skip });
     return { state: "skipped", reason: skip };
   }
 
+  const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
+  const textName = sender.ok ? await nameInText(args.admin, sender.account, args.studio) : null;
+  if (!sender.ok || textName === null) {
+    const noSender = sender.ok ? "no_approved_sender" : skipReasonForSenderRefusal(sender.reason);
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
+    log({ outcome: "skipped", reason: noSender });
+    return { state: "skipped", reason: noSender };
+  }
+  const agreementSkip = choice.senderSkip(sender.senderE164);
+  if (agreementSkip) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: agreementSkip });
+    log({ outcome: "skipped", reason: agreementSkip });
+    return { state: "skipped", reason: agreementSkip };
+  }
+
   const phone = claim.target.phone as string;
-  const suppression = await (args.phoneSuppression ??
-    ((p: string) => lookupPhoneWideSuppression(args.admin, p)))(phone);
-  const suppressionSkip: SmsSkipReason | null = !suppression.ok
-    ? "suppression_check_failed"
-    : suppression.suppressed
-      ? "opted_out"
-      : null;
+  const to = normalizePhoneForSms(phone) as string;
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to, senderE164: sender.senderE164 })) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "destination_blocked" });
+    log({ outcome: "skipped", reason: "destination_blocked" });
+    return { state: "skipped", reason: "destination_blocked" };
+  }
+  const mayProceed = await noteSmsSendDestination(args.admin, {
+    messageId: claim.messageId, to, senderE164: sender.senderE164, account: sender.account,
+  });
+
+  const readSuppressionSkip = async (): Promise<SmsSkipReason | null> => {
+    const suppression = await (args.phoneSuppression ??
+      ((p: string) =>
+        lookupPhoneWideSuppression(args.admin, p, {
+          scope: "waitlist_send",
+          sender: sender.senderE164,
+          account: sender.account,
+          entryStamp: claim.target.smsOptedOutAt,
+        })))(phone);
+    if (!suppression.ok) return "suppression_check_failed";
+    return suppression.suppressed ? "opted_out" : null;
+  };
+  const suppressionSkip = mayProceed ? await readSuppressionSkip() : "suppression_check_failed";
   if (suppressionSkip) {
     await settleSmsMessage(args.admin, claim.messageId, {
       outcome: "skipped",
@@ -88,17 +126,25 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "skipped", reason: suppressionSkip };
   }
 
-  const to = normalizePhoneForSms(phone) as string;
-  const body = buildWaitlistJoinAckSms({ studioName: args.studio.name ?? "" });
+  const body = buildWaitlistJoinAckSms({ studioName: textName });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
-  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl });
-  if (!result.ok && result.attempt === "refused" && result.retryable) {
-    await (args.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(
-      WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS,
-    );
-    result = await sendSmsSafely({ to, body, statusCallbackUrl });
+  const attempt = await sendWithOneRetry({
+    admin: args.admin,
+    studioId: args.studio.id,
+    sender,
+    sleep: args.sleep,
+    send: () => sendSmsSafely({ account: sender.account, to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) }),
+    recipientSkip: async () =>
+      (await textChoiceSkip(choice.read)) ?? choice.senderSkip(sender.senderE164) ?? (await readSuppressionSkip()),
+  });
+  if (attempt.skip !== null) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: attempt.skip });
+    log({ outcome: "skipped", reason: attempt.skip });
+    return { state: "skipped", reason: attempt.skip };
   }
+  const result = attempt.result;
+  await noteProviderOptOut(args.admin, to, result, sender.senderE164);
 
   const settle = settleOutcomeForSend(result);
   log({

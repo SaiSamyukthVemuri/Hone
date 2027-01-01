@@ -169,6 +169,14 @@ export const BROWSER_GROUPS = {
     specs: [
       "books-acceptance.spec.ts",
       "cancellation-fee-rules.spec.ts",
+      "us-toll-free-signup.spec.ts",
+      "canadian-texting.spec.ts",
+      "canadian-texting-journey.spec.ts",
+      "appointment-change-sms.spec.ts",
+      "appointment-consent-email.spec.ts",
+      "appointment-consent-renewal.spec.ts",
+      "canadian-enrollment.spec.ts",
+      "text-delivery-history.spec.ts",
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",
@@ -287,6 +295,8 @@ const SHARED_PATTERNS = [
 export const PUBLIC_BOOKING_SPECS = [
   "appointment-token-hash.spec.ts",
   "book-next-available-fast.spec.ts",
+  "canadian-texting-journey.spec.ts",
+  "canadian-texting.spec.ts",
   "core-memory-loop.spec.ts",
   "dashboard-treatment-memory-inline.spec.ts",
   "hon124-nav-booking-mobile.spec.ts",

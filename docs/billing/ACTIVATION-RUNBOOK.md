@@ -80,7 +80,7 @@ Proof: `tests/db/platform-fee-refusal-stop.db.test.ts` compares the count with t
 node scripts/launch-readiness.mjs --target production --database <host of the Supabase address> --ask
 ```
 
-It only reads. Without `--target`, or when the settings belong to another site, it stops before it asks anybody. Without `--database` it leaves the database alone and says so. It prints PASS, FAIL or NOT CONFIGURED for each of thirteen points, then the switches, and never a value. Run it in a terminal with the environment of the site; `--ask` asks for each secret that is not there and hides it. Run it before step 9 and again before step 12. It cannot see what only a person sees: that the webhook secret belongs to this webhook, that a restricted key may write, and in Supabase the hook, the email text, the limits and Attack Protection.
+It only reads. Without `--target`, or when the settings belong to another site, it stops before it asks anybody. Without `--database` it leaves the database alone and says so. It prints PASS, FAIL or NOT CONFIGURED for each of fourteen points, then the switches, and never a value. Run it in a terminal with the environment of the site; `--ask` asks for each secret that is not there and hides it. Run it before step 9 and again before step 12. It cannot see what only a person sees: that the webhook secret belongs to this webhook, that a restricted key may write, and in Supabase the hook, the email text, the limits and Attack Protection.
 
 ## The webhook
 

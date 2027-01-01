@@ -44,6 +44,7 @@ import { getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "
 import { appointmentReturn } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
+import { ClientEmailProblemNotice } from "@/components/appointment/client-email-problem-notice";
 import { PostcareSection } from "@/components/appointment/postcare-section";
 import { BookingHistory } from "@/components/appointment/booking-attribution";
 import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
@@ -72,6 +73,8 @@ import type {
   Session,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { mayNeedNoticeSender, readClientEmailFailing, readLandlineNotice, readOwnerNoticeSender, readOwnerSmsDeliveryFailures, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 type ClientBriefing = Pick<
   Client,
@@ -79,6 +82,8 @@ type ClientBriefing = Pick<
   | "name"
   | "email"
   | "phone"
+  | "sms_consent_at"
+  | "sms_opted_out_at"
   | "pronouns"
   | "allergies"
   | "fitzpatrick_type"
@@ -115,6 +120,7 @@ export default async function AppointmentDetailPage({
     from?: string | string[];
     ahead?: string | string[];
     cancelled?: string | string[];
+    client_email?: string | string[];
   }>;
 }) {
   const { id } = await params;
@@ -128,7 +134,7 @@ export default async function AppointmentDetailPage({
     supabase
       .from("appointments")
       .select(
-        `*, client:clients(id, name, ${preferredNameColumn(includePreferred)}email, phone, pronouns, allergies, fitzpatrick_type, skin_notes), service:services(id, name, default_duration_minutes, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
+        `*, client:clients(id, name, ${preferredNameColumn(includePreferred)}email, phone, sms_consent_at, sms_opted_out_at, pronouns, allergies, fitzpatrick_type, skin_notes), service:services(id, name, default_duration_minutes, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
       )
       .eq("id", id)
       .eq("studio_id", studio.id)
@@ -142,6 +148,9 @@ export default async function AppointmentDetailPage({
     data.client = { ...rest, name: clientDisplayName({ name: rest.name, preferred_name: preferredName }) };
   }
 
+  const smsFailuresRead = readOwnerSmsDeliveryFailures(supabase, { studioId: studio.id, isOwner });
+  const noticeSenderRead = mayNeedNoticeSender(data.client) ? readOwnerNoticeSender(studio.id, isOwner) : Promise.resolve(null);
+  const landlineRead = readLandlineNotice({ studioId: studio.id, phone: data.client?.phone, isOwner });
   const isCancelled = data.status === "cancelled";
   const clientWave = data.client
     ? (() => {
@@ -324,6 +333,9 @@ export default async function AppointmentDetailPage({
 
   const bookingAttribution = await bookingAttributionTask;
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
+  const smsFailure = (await landlineRead) ?? (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ studio, client: data.client ?? null, isOwner, sender: await noticeSenderRead });
+  // Constraint: read only when a line about texts is shown, so most visits ask once.
+  const emailFailing = smsFailure !== null && data.client ? await readClientEmailFailing({ studioId: studio.id, clientId: data.client.id, isOwner }) : false;
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
   const visitAftercare = data.client?.email?.trim()
@@ -346,6 +358,7 @@ export default async function AppointmentDetailPage({
           Appointment cancelled.
         </p>
       ) : null}
+      <ClientEmailProblemNotice value={(await searchParams).client_email} />
 
       <StatusHeader
         serviceName={data.service?.name ?? "Appointment"}
@@ -354,6 +367,8 @@ export default async function AppointmentDetailPage({
         practitioner={data.practitioner}
         displayStatus={displayStatus}
       />
+
+      <SmsDeliveryNotice failure={smsFailure} emailFailing={emailFailing} />
 
       {data.client && data.service && (
         <div>

@@ -64,6 +64,10 @@ const PAYMENT_STATE_ERROR =
 const PRACTITIONER_UNAVAILABLE_ERROR =
   "This appointment can't be changed online right now. Please contact the studio and they'll help you reschedule.";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import { clientNotice } from "@/lib/email/client-notice";
+import { shouldSendRescheduleConfirmation } from "@/lib/sms/appointment-change";
+import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
@@ -81,6 +85,7 @@ type RescheduleClientRow = {
   phone: string | null;
   sms_consent_at: string | null;
   sms_opted_out_at: string | null;
+  sms_opt_out_source?: string | null;
 };
 
 const PUBLIC_RESCHEDULE_GENERIC_ERROR =
@@ -449,6 +454,7 @@ export async function fetchRescheduleSlotsAction(params: {
   }
 }
 
+
 const MAX_NEXT_AVAILABLE_SCAN_DAYS = maxPublicBookingHorizonDays() + 14;
 
 export async function fetchNextAvailableDateForRescheduleAction(params: {
@@ -572,7 +578,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name, email, pending_email, first_visit_isolated_at, phone, sms_consent_at, sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}name, email, pending_email, first_visit_isolated_at, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
       .eq("id", asserted.original.client_id)
       .eq("studio_id", asserted.original.studio_id)
       .maybeSingle(),
@@ -815,6 +821,10 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
+  const confirmationNotice = clientNotice(admin, {
+    studioId, subjectId: created.id, clientId: asserted.original.client_id, startsAt: created.starts_at,
+    purpose: "appointment_confirmation",
+  });
   let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
   if (studioRow.send_confirmation_emails) {
     const result = await attempt<{ ok: boolean; error?: string; retryable?: boolean }>(
@@ -822,7 +832,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       { ok: false, error: "confirmation sender threw", retryable: false },
       async () =>
         sendBookingConfirmationToClient({
-      nameReader: admin,
+          nameReader: admin,
+          clientNotice: confirmationNotice,
           appointment: created,
           service: serviceRow,
           studio: studioRow,
@@ -852,8 +863,10 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     }
   }
 
-  await attempt("public_reschedule_sms_failed", undefined, () =>
-    sendBookingConfirmationSmsToClient({
+  await attempt("public_reschedule_sms_failed", undefined, async () => {
+    scheduleAppointmentChangeSms(admin, studioId, created.id);
+    if (!await shouldSendRescheduleConfirmation(admin, studioId, created.id)) return;
+    const smsResult = await sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: created.id,
       startsAt: new Date(created.starts_at),
@@ -863,11 +876,15 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         phone: clientRow.phone,
         sms_consent_at: clientRow.sms_consent_at ?? null,
         sms_opted_out_at: clientRow.sms_opted_out_at ?? null,
+        sms_opt_out_source: clientRow.sms_opt_out_source ?? null,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,
-    }),
-  );
+    });
+    if (await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, clientRow.phone))) {
+      confirmationEmailStatus = "sent";
+    }
+  });
 
   const notificationName = notificationClientName(clientRow);
   await attempt("public_reschedule_notification_failed", undefined, () => {
@@ -896,6 +913,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     confirmationEmailStatus,
   };
 }
+
 
 const REQUIRED_SUCCESS_FIELDS = [
   "new_appointment_id",

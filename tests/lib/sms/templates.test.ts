@@ -66,3 +66,32 @@ describe("timezone behavior is preserved (only the display format changed)", () 
     expect(conf(TORONTO)).not.toContain("2026");
   });
 });
+
+describe("appointment reply instructions", () => {
+  const startsAt = new Date("2027-01-12T19:00:00Z");
+  const visit = { studioName: "Maple Studio", startsAt, timezone: TORONTO };
+  const existing = "Do not reply here except STOP to opt out.";
+  const managed = "Reply STOP to opt out or HELP for help.";
+  const forms = [
+    { kind: "confirmation", render: buildBookingConfirmationSms },
+    { kind: "24h", render: build24hReminderSms },
+    { kind: "2h", render: build2hReminderSms },
+  ];
+  for (const { kind, render } of forms) {
+    it.each([
+      { intakeUrl: null, manageUrl: null },
+      { intakeUrl: "https://example.test/i", manageUrl: null },
+      { intakeUrl: null, manageUrl: "https://example.test/m" },
+      { intakeUrl: "https://example.test/i", manageUrl: "https://example.test/m" },
+    ])(kind + " offers HELP on the managed path and leaves the existing text intact, case %#", (links) => {
+      const input = { ...visit, ...links };
+      const prior = render(input);
+      expect(prior.endsWith(existing)).toBe(true);
+      expect(render({ ...input, replyPolicy: "legacy" })).toEqual(prior);
+      const current = render({ ...input, replyPolicy: "managed" });
+      expect(current).toEqual(prior.slice(0, -existing.length) + managed);
+      expect(current.split(managed)).toHaveLength(2);
+      expect(current).not.toContain("Do not reply here");
+    });
+  }
+});

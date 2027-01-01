@@ -14,6 +14,8 @@ import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
 import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { CLIENT_EMAIL_PROBLEM_COPY } from "@/lib/email/client-email-problem";
+import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
@@ -413,9 +415,11 @@ export async function moveAppointmentAction(input: {
         ? "moved_and_reassigned"
         : "moved";
 
+  if (resultKind !== "reassigned") scheduleAppointmentChangeSms(admin, studio.id, appointmentId);
   const notificationStatus = await notifyAppointmentMoved(admin, {
     appointmentId,
     studioId: studio.id,
+    committed: { clientId: appt.client_id, startsAt: row.new_starts_at },
     appOrigin,
     resultKind,
   });
@@ -440,8 +444,8 @@ export async function moveAppointmentAction(input: {
     resultKind,
     notificationStatus,
     message:
-      notificationStatus === "degraded"
-        ? `Appointment ${verb}, but the client notification could not be delivered.`
-        : `Appointment ${verb}.`,
+      notificationStatus === "sent"
+        ? `Appointment ${verb}.`
+        : `Appointment ${verb}. ${CLIENT_EMAIL_PROBLEM_COPY[notificationStatus === "degraded" ? "unconfirmed" : notificationStatus]}`,
   };
 }

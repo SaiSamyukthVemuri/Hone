@@ -10,6 +10,7 @@ import {
 export type MobileVerificationTarget = {
   entryId: string;
   storedPhone: string | null;
+  studioId: string;
 };
 
 export const VERIFICATION_REFUSALS = [
@@ -50,7 +51,7 @@ export async function startMobileVerification(
   if (suppression.suppressed) return { ok: false, code: "opted_out" };
 
   try {
-    const outcome = await provider.start({ e164 });
+    const outcome = await provider.start({ e164, studioId: target.studioId });
     switch (outcome) {
       case "started":
         return { ok: true };
@@ -68,9 +69,12 @@ export async function startMobileVerification(
   }
 }
 
+export type MobileVerificationPromote = (target: Omit<MobileVerificationTarget, "studioId">) => Promise<"verified" | "refused" | "unavailable">;
+
 export async function checkMobileVerification(
   target: MobileVerificationTarget & { code: string },
   provider: MobileVerificationProvider = resolveMobileVerificationProvider(),
+  promote?: MobileVerificationPromote,
 ): Promise<CheckOutcome> {
   const e164 = destinationFor(target.storedPhone);
   if (!e164) return { ok: false, code: "no_destination" };
@@ -80,7 +84,7 @@ export async function checkMobileVerification(
 
   let outcome;
   try {
-    outcome = await provider.check({ e164 }, target.code.trim());
+    outcome = await provider.check({ e164, studioId: target.studioId }, target.code.trim());
   } catch {
     return { ok: false, code: "unavailable" };
   }
@@ -103,6 +107,16 @@ export async function checkMobileVerification(
     normalizePhoneForMatch(e164).length === 0
   ) {
     return { ok: false, code: "no_destination" };
+  }
+
+  if (promote) {
+    try {
+      const promoted = await promote({ entryId: target.entryId, storedPhone: target.storedPhone });
+      if (promoted === "verified") return { ok: true, verified: true };
+      return { ok: false, code: promoted === "refused" ? "no_destination" : "unavailable" };
+    } catch {
+      return { ok: false, code: "unavailable" };
+    }
   }
 
   try {

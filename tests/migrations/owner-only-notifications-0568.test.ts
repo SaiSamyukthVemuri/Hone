@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { countVersion, fileForVersion, migrationFiles } from "./helpers/migration-state";
-import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES } from "@/lib/notifications/owner-only-events";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0568")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0568_owner_only_notifications.down.sql", "utf8");
@@ -16,7 +15,7 @@ const policy = (src: string, name: string) => {
 };
 const READ = "practitioner_notifications_member_read";
 const UPDATE = "practitioner_notifications_member_update";
-const DATABASE_TYPES = [...new Set([...OWNER_ONLY_NOTIFICATION_EVENT_TYPES, "appointment_handed_over"])].sort();
+const DATABASE_TYPES = ["appointment_handed_over", "card_added", "card_replaced", "waitlist_offer_declined", "waitlist_withdrawal_requested"];
 const OWNER_ONLY = `event_type not in (${DATABASE_TYPES.map((t) => `'${t}'`).join(", ")})`;
 
 describe("0568 owner-only notification types under row-level security", () => {
@@ -32,9 +31,6 @@ describe("0568 owner-only notification types under row-level security", () => {
     }
   });
   it("the read and mark-read policies refuse a non-owner every type the bell hides from them, plus the handover type, and nothing else", () => {
-    expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toEqual(
-      expect.arrayContaining(["card_added", "card_replaced", "waitlist_offer_declined", "waitlist_withdrawal_requested"]),
-    );
     const guard = `public.is_studio_member(studio_id) and (${OWNER_ONLY} or public.is_studio_owner(studio_id))`;
     expect(policy(UP, READ)).toBe(
       `create policy ${READ} on public.practitioner_notifications for select to authenticated using ( ${guard} );`,
@@ -48,8 +44,8 @@ describe("0568 owner-only notification types under row-level security", () => {
     expect(code.match(/create policy /g)).toHaveLength(2);
     expect(code).not.toMatch(/create (or replace )?(function|table|index|trigger|view)|alter table|grant |revoke |insert |update public|delete /);
   });
-  it("no other migration touches the policies of this table, whatever its number", () => {
-    for (const f of migrationFiles().filter((x) => !/^(0070|0568)_/.test(x))) {
+  it("only 0720 writes the policies of this table again (its test compares them with the application)", () => {
+    for (const f of migrationFiles().filter((x) => !/^(0070|0568|0720)_/.test(x))) {
       expect(squash(readFileSync(`supabase/migrations/${f}`, "utf8")), f).not.toMatch(/(create|alter|drop) policy [^;]*\bon (public\.)?practitioner_notifications\b/);
     }
   });

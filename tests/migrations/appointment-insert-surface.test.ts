@@ -34,7 +34,14 @@ describe("the real migrations", () => {
   });
 
   it("nothing is unreadable, unmatched, renamed or dynamic: there is no UNKNOWN inserter", () => {
-    expect(unknownInserters(census)).toEqual([]);
+    // 0738 keeps the 0423 STOP/START writer under a private name and puts a wrapper in front of it. Neither inserts an appointment.
+    expect(unknownInserters(census)).toEqual([
+      "rename: 0738_inbound_sms_stop_receipts.sql: alter function public.record_sms_keyword(text, text, text, text, jsonb, text, text[]) rename to record_sms_keyword_0423",
+    ]);
+    const wrapper = [...census.functions.values()].find((f) => f.name === "record_sms_keyword" && f.file.startsWith("0738_"));
+    const before = buildCensus(files.filter((f) => f.name < "0738_"));
+    const writer = [...before.functions.values()].find((f) => f.name === "record_sms_keyword");
+    expect([wrapper && insertsAppointment(wrapper), writer && insertsAppointment(writer)]).toEqual([false, false]);
   });
 
   it("no two live definitions share a name and arity (a real overload must be named here; today there is none)", () => {

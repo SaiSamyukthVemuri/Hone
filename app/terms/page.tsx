@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import {
   H2,
@@ -153,9 +154,9 @@ export default function TermsOfServicePage() {
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}
-        <a className="underline" href="/privacy#appointment-text-messages">
+        <Link className="underline" href="/privacy#appointment-text-messages">
           Privacy Policy
-        </a>
+        </Link>
         . Appointment texts go only to clients who opted in, for example on that
         studio&rsquo;s booking form, and cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them. Waitlist texts are
@@ -387,9 +388,9 @@ export default function TermsOfServicePage() {
         review permanent-deletion requests sent to{" "}
         <strong>privacy@hone.care</strong> by hand and respond based on what can be deleted, subject to applicable
         legal and professional record-retention requirements. Section 9 of the{" "}
-        <a href="/privacy#data-retention" className="underline">
+        <Link href="/privacy#data-retention" className="underline">
           Privacy Policy
-        </a>{" "}
+        </Link>{" "}
         describes the same process.
       </P>
 
@@ -428,9 +429,9 @@ export default function TermsOfServicePage() {
         </li>
         <li>
           Hone sends only minimal conversion data to such a provider. Section 7.2 of the{" "}
-          <a href="/privacy#studio-marketing-integrations" className="underline">
+          <Link href="/privacy#studio-marketing-integrations" className="underline">
             Privacy Policy
-          </a>{" "}
+          </Link>{" "}
           lists it. Hone does not send clinical information, intake answers,
           treatment or appointment notes, photos, body areas, or the type of treatment or
           service.
@@ -441,9 +442,9 @@ export default function TermsOfServicePage() {
       <P>
         Client Data is stored and processed in the United States, including for
         studios in Canada. Section 5 of the{" "}
-        <a href="/privacy#where-we-store-data" className="underline">
+        <Link href="/privacy#where-we-store-data" className="underline">
           Privacy Policy
-        </a>{" "}
+        </Link>{" "}
         says where.
       </P>
 
@@ -1104,7 +1105,7 @@ export default function TermsOfServicePage() {
         erasure or for the expiry of backup copies; we review permanent-deletion
         requests and respond based on what can be deleted, subject to applicable
         legal and professional record-retention requirements. Section 5 of
-        our <a href="/privacy#where-we-store-data" className="underline">Privacy Policy</a>{" "}
+        our <Link href="/privacy#where-we-store-data" className="underline">Privacy Policy</Link>{" "}
         says which backups we keep. This is a limit of
         the present product. It is not a decision to keep Your Data for ever.
       </P>

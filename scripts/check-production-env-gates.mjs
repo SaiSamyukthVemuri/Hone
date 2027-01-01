@@ -99,7 +99,81 @@ function googleCalendarConfigGate() {
   return { pass: problems.length === 0, dormant: false, problems };
 }
 
-function main() {
+// Constraint: an unset shared-number allowlist silences every studio on it, so production must set it.
+const SMS_STUDIO_ALLOWLIST_ENV = "HONE_SMS_STUDIO_ALLOWLIST";
+const SMS_SHARED_SENDER_COUNTRIES_ENV = "HONE_SMS_SHARED_SENDER_COUNTRIES";
+const STUDIO_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Constraint: literal E.164 +1 NANP, the same rule as SHARED_CA_FROM in lib/sms/studio-sender.ts.
+const SHARED_CA_FROM_RE = /^\+1[0-9]{10}$/;
+
+function sharedSmsNumberGate() {
+  const problems = [];
+  const raw = process.env[SMS_STUDIO_ALLOWLIST_ENV];
+  let studios = 0;
+  if (raw === undefined || raw.trim() === "") {
+    problems.push(`${SMS_STUDIO_ALLOWLIST_ENV} (unset or empty: no studio would text from the shared number)`);
+  } else {
+    const ids = raw.split(",").map((part) => part.trim().toLowerCase());
+    if (ids.some((id) => !STUDIO_UUID_RE.test(id))) problems.push(`${SMS_STUDIO_ALLOWLIST_ENV} (malformed: must be comma-separated studio UUIDs)`);
+    else studios = new Set(ids).size;
+  }
+  const from = process.env.TWILIO_FROM_NUMBER;
+  if (from === undefined) {
+    problems.push("TWILIO_FROM_NUMBER (unset: Hone could not tell its shared number from a studio's own number)");
+  } else if (!SHARED_CA_FROM_RE.test(from)) {
+    problems.push("TWILIO_FROM_NUMBER (not a literal +1 E.164 number such as +16045550100: the runtime would refuse every shared-number text)");
+  }
+  const countries = process.env[SMS_SHARED_SENDER_COUNTRIES_ENV];
+  if (countries !== undefined && countries.trim() !== "") {
+    const parts = countries.split(",").map((part) => part.trim().toUpperCase());
+    if (parts.some((part) => part !== "CA" && part !== "US")) problems.push(`${SMS_SHARED_SENDER_COUNTRIES_ENV} (malformed: only CA and US)`);
+    else if (!parts.includes("CA")) problems.push(`${SMS_SHARED_SENDER_COUNTRIES_ENV} (without CA: the shared number would send nothing)`);
+  }
+  return { pass: problems.length === 0, studios, problems };
+}
+
+const SMS_SHARED_NUMBER_HOLD_ENV = "HONE_SMS_SHARED_NUMBER_HOLD_UNTIL";
+
+async function sharedNumberHoldGate() {
+  const day = process.env[SMS_SHARED_NUMBER_HOLD_ENV]?.trim() ?? "";
+  if (day === "") return { pass: true, unset: true };
+  const at = new Date(`${day}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== day) {
+    return { pass: false, problem: "not a real day written YYYY-MM-DD" };
+  }
+  // Constraint: studios were promised notice, so this day follows the publish day of the SMS Terms.
+  const { existingAccountsDay, PRIVACY_PUBLISHED_ON } = await import("../lib/legal/policy-dates.ts");
+  const earliest = existingAccountsDay(PRIVACY_PUBLISHED_ON);
+  if (earliest === null) return { pass: false, problem: "set while the SMS Terms have no publish day" };
+  if (day < earliest) return { pass: false, problem: `earlier than ${earliest}, when the new SMS Terms start for existing accounts` };
+  return { pass: true, unset: false };
+}
+
+const SMS_PHONE_HASH_ENV = ["SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY"];
+
+const SMS_PHONE_HASH_PROBLEM = {
+  keyring_missing: "one of the two holds only spaces",
+  keyring_malformed: "SMS_PHONE_HASH_KEYS must be a JSON map of key id to 32 random bytes in base64",
+  active_key_unknown: "SMS_PHONE_HASH_ACTIVE_KEY is not a key id in SMS_PHONE_HASH_KEYS",
+  test_key_refused: "SMS_PHONE_HASH_KEYS holds a published test key",
+};
+
+async function smsPhoneHashGate() {
+  const unset = SMS_PHONE_HASH_ENV.filter(isMissing);
+  if (unset.length === SMS_PHONE_HASH_ENV.length) {
+    // Security: only the known test site may build without the keys. An unknown project counts as the live site.
+    const { deploySite } = await import("../lib/deploy-site.ts");
+    return deploySite() === "kappa" ? { pass: true, dormant: true } : { pass: false, problem: `${SMS_PHONE_HASH_ENV.join(" and ")} are both unset` };
+  }
+  if (unset.length > 0) return { pass: false, problem: `${unset[0]} is unset while the other is set` };
+  // Constraint: the runtime's own parser decides, so this check cannot drift from what a send accepts.
+  await import("./register-ts-imports.mjs");
+  const { loadPhoneHashKeyring } = await import("../lib/sms/phone-hash-core.ts");
+  const loaded = loadPhoneHashKeyring(process.env);
+  return loaded.ok ? { pass: true, dormant: false } : { pass: false, problem: SMS_PHONE_HASH_PROBLEM[loaded.reason] };
+}
+
+async function main() {
   if (!isProductionDeploy()) {
     process.stdout.write(
       `SKIP public-rate-limit-env: not a production deploy ` +
@@ -141,6 +215,56 @@ function main() {
         `GOOGLE_TOKEN_ENCRYPTION_KEY fails closed at runtime and a missing key version breaks ` +
         `rotation. Fix: set ALL of ${Object.values(GOOGLE_CALENDAR_ENV).join(", ")} correctly, ` +
         `or unset them all to keep the feature dormant.\n`,
+    );
+  }
+
+  const sms = sharedSmsNumberGate();
+  if (sms.pass) {
+    process.stdout.write(
+      `PASS shared-sms-number-env: ${SMS_STUDIO_ALLOWLIST_ENV} names ${sms.studios} ` +
+        `studio${sms.studios === 1 ? "" : "s"} for the shared notification number` +
+        (isMissing(SMS_SHARED_SENDER_COUNTRIES_ENV) ? ` (countries: default CA).\n` : ` (${SMS_SHARED_SENDER_COUNTRIES_ENV} well-formed).\n`),
+    );
+  } else {
+    failed = true;
+    process.stderr.write(
+      `FAIL shared-sms-number-env: ${sms.problems.join("; ")}.\n` +
+        `The shared notification number fails closed (HON-93): without a well-formed allowlist and a literal E.164 From no studio texts from it, ` +
+        `which would silence the studios that text from it today. Fix: set ${SMS_STUDIO_ALLOWLIST_ENV} in the Vercel ` +
+        `Production environment to the studios approved for the shared number (docs/runbooks/sms-p0-activation.md), and TWILIO_FROM_NUMBER to the ` +
+        `shared number written exactly as +1 and ten digits, then redeploy.\n`,
+    );
+  }
+
+  const hold = await sharedNumberHoldGate();
+  if (hold.pass) {
+    process.stdout.write(
+      `PASS shared-sms-number-hold-env: ${SMS_SHARED_NUMBER_HOLD_ENV} ` +
+        (hold.unset ? `is unset, so today's rules for the shared number stay on and the public pages name no day.\n` : `is a usable day.\n`),
+    );
+  } else {
+    failed = true;
+    process.stderr.write(
+      `FAIL shared-sms-number-hold-env: ${SMS_SHARED_NUMBER_HOLD_ENV} is ${hold.problem}.\n` +
+        `Until that day a STOP to Hone's shared number stops texts from every studio, as its studios were told. Fix: set it in the Vercel ` +
+        `Production environment to the day in the notice to those studios (docs/runbooks/sms-p0-activation.md), or unset it, then redeploy.\n`,
+    );
+  }
+
+  const phoneHash = await smsPhoneHashGate();
+  if (phoneHash.pass) {
+    process.stdout.write(
+      phoneHash.dormant
+        ? `PASS sms-phone-hash-env: ${SMS_PHONE_HASH_ENV.join(" and ")} are both unset, which only the test site may do.\n`
+        : `PASS sms-phone-hash-env: ${SMS_PHONE_HASH_ENV.join(" and ")} are set and usable.\n`,
+    );
+  } else {
+    failed = true;
+    process.stderr.write(
+      `FAIL sms-phone-hash-env: ${phoneHash.problem}.\n` +
+        `Without usable keys no STOP or START is recorded. A STOP is at most held on the client and waitlist rows with that phone, without its message id, ` +
+        `and a phone with no such row gets no block at all. Fix: set both ${SMS_PHONE_HASH_ENV.join(" and ")} correctly ` +
+        `in the Vercel Production environment (docs/10_DEPLOYMENT_AND_ENV.md), then redeploy.\n`,
     );
   }
 
@@ -227,4 +351,4 @@ function main() {
   process.exit(failed ? 1 : 0);
 }
 
-main();
+await main();

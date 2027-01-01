@@ -7,6 +7,7 @@ import {
   liveMobileVerificationArmed,
   resolveMobileVerificationProvider,
 } from "@/lib/waitlist/mobile-verification";
+const STUDIO = "22222222-2222-4222-8222-222222222222";
 const KEYS = [
   "HONE_MOBILE_VERIFICATION_LIVE",
   "TWILIO_ACCOUNT_SID",
@@ -103,8 +104,8 @@ describe("resolveMobileVerificationProvider", () => {
   it("the UNARMED provider proves nothing, end to end", async () => {
     set({});
     const p = resolveMobileVerificationProvider();
-    expect(await p.start({ e164: "+15555550123" })).toBe("unavailable");
-    expect(await p.check({ e164: "+15555550123" }, "000000")).toBe("unavailable");
+    expect(await p.start({ e164: "+15555550123", studioId: STUDIO })).toBe("unavailable");
+    expect(await p.check({ e164: "+15555550123", studioId: STUDIO }, "000000")).toBe("unavailable");
   });
 });
 describe("THE ADAPTER ENFORCES THE FLAG ITSELF (P1 at b6cecbb0)", () => {
@@ -127,8 +128,8 @@ describe("THE ADAPTER ENFORCES THE FLAG ITSELF (P1 at b6cecbb0)", () => {
     });
     const calls = watchFetch();
     const provider = new TwilioVerifyProvider();
-    expect(await provider.start({ e164: "+15555550123" })).toBe("unavailable");
-    expect(await provider.check({ e164: "+15555550123" }, "123456")).toBe("unavailable");
+    expect(await provider.start({ e164: "+15555550123", studioId: STUDIO })).toBe("unavailable");
+    expect(await provider.check({ e164: "+15555550123", studioId: STUDIO }, "123456")).toBe("unavailable");
     vi.unstubAllGlobals();
     expect(calls, "an unarmed adapter reached the network").toEqual([]);
   });
@@ -138,7 +139,7 @@ describe("THE ADAPTER ENFORCES THE FLAG ITSELF (P1 at b6cecbb0)", () => {
     expect(held).toBeInstanceOf(TwilioVerifyProvider);
     delete process.env.HONE_MOBILE_VERIFICATION_LIVE;
     const calls = watchFetch();
-    expect(await held.start({ e164: "+15555550123" })).toBe("unavailable");
+    expect(await held.start({ e164: "+15555550123", studioId: STUDIO })).toBe("unavailable");
     vi.unstubAllGlobals();
     expect(calls, "a held provider ignored the rollback").toEqual([]);
   });
@@ -157,7 +158,7 @@ describe("THE ADAPTER ENFORCES THE FLAG ITSELF (P1 at b6cecbb0)", () => {
       );
       const calls = watchFetch();
       expect(
-        await new TwilioVerifyProvider().start({ e164: "+15555550123" }),
+        await new TwilioVerifyProvider().start({ e164: "+15555550123", studioId: STUDIO }),
         `adapter acted without ${missing}`,
       ).toBe("unavailable");
       vi.unstubAllGlobals();

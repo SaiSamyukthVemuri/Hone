@@ -1,5 +1,7 @@
 import "server-only";
 
+
+
 export const PROVIDER_ERROR_CODES = [
   "provider_not_configured",
   "provider_timeout",
@@ -12,6 +14,7 @@ export const PROVIDER_ERROR_CODES = [
   "provider_response_unparseable",
   "provider_resource_mismatch",
   "provider_rejected",
+  "purchase_refused",
   "provider_error_unspecified",
   "lease_lost",
 ] as const;
@@ -34,6 +37,7 @@ export function providerError(
 ): ProviderError {
   return { ok: false, code, retryable };
 }
+
 
 export type AvailableNumberCandidate = {
   phoneNumber: string;
@@ -75,13 +79,71 @@ export type MessagingServiceConfig = {
   statusCallbackUrl: string | null;
 };
 
+
+export type CampaignReading = { campaignSid: string | null; status: string | null };
+
+export const PROVIDER_REQUEST_TIMEOUT_MS = 15_000;
+
+export type TollfreeVerificationReading = {
+  verificationSid: string | null;
+  status: string | null;
+  editAllowed: boolean;
+  editExpiration: string | null;
+  errorCodes: number[];
+  numberOwned: boolean;
+};
+
+export interface CampaignStatusReader {
+  readCampaignStatus(input: { messagingServiceSid: string }): Promise<ProviderResult<{ campaign: CampaignReading }>>;
+  readTollfreeVerification(input: { phoneNumber: string }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>>;
+}
+
+export type TollfreeBusinessType = "sole_proprietor" | "business";
+
+export type TollfreeInquirySession = { inquiryId: string; sessionToken: string; registrationId: string | null };
+
+// Constraint: Twilio's 409 is an answer, not an outage: this request takes no changes now, so it is never retried.
+export type TollfreeRequestClosed = { ok: false; code: "tollfree_request_closed"; retryable: false };
+
+export interface TollfreeInquiryStarter {
+  startTollfreeInquiry(input: {
+    phoneNumber: string;
+    notificationEmail: string;
+    businessType: TollfreeBusinessType | null;
+    customerProfileSid?: string | null;
+  }): Promise<ProviderResult<{ session: TollfreeInquirySession }> | TollfreeRequestClosed>;
+}
+
+export const CUSTOMER_ID = /^[A-Za-z0-9._-]{1,160}\.customer\.BU[0-9a-fA-F]{32}$/;
+export const ACCOUNT_SID = /^AC[0-9a-fA-F]{32}$/;
+export const AUTH_TOKEN = /^[0-9a-fA-F]{32}$/;
+export const PROFILE_SID = /^BU[0-9a-fA-F]{32}$/;
+
+export type CustomerProfileStatus = "draft" | "pending_review" | "in_review" | "approved" | "rejected";
+
+export type CustomerProfileSession = { inquiryId: string; sessionToken: string; customerId: string };
+
+export interface CustomerProfileProvider {
+  startCustomerProfileInquiry(input: {
+    primaryProfileSid: string;
+    notificationEmail: string;
+    resumeCustomerId: string | null;
+  }): Promise<ProviderResult<{ session: CustomerProfileSession }>>;
+  readCustomerProfile(input: { customerProfileSid: string }): Promise<ProviderResult<{ status: CustomerProfileStatus | null }>>;
+}
+
+export type SenderNumberType = "local" | "toll_free";
+
 export type SearchNumbersInput = {
   country: string;
   areaCode?: string | null;
   limit: number;
+  numberType?: SenderNumberType;
 };
 
-export const SEARCH_LIMITS = { min: 3, max: 10 } as const;
+export const TOLL_FREE_E164 = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
+
+export const SEARCH_LIMITS = { min: 3, max: 25 } as const;
 
 export type ProvisionInput = {
   claimKey: string;
@@ -89,6 +151,12 @@ export type ProvisionInput = {
   serviceLabel: string;
   inboundWebhookUrl: string;
   statusCallbackUrl: string;
+};
+
+export type NumberOrder = Pick<ProvisionInput, "claimKey" | "phoneNumber"> & {
+  // Constraint: authorize once after preparation, immediately before ordering.
+  authorize: () => Promise<boolean>;
+  recordRefusal?: (httpStatus: number, refusalCode: number) => Promise<boolean>;
 };
 
 export interface SmsProvisioningProvider {
@@ -112,6 +180,8 @@ export interface SmsProvisioningProvider {
     expectedMessagingServiceSid: string;
   }): Promise<ProviderResult<{ facts: OwnedNumberFacts }>>;
 
+  accountHoldsNumber(): Promise<ProviderResult<{ holds: boolean }>>;
+
   readMessagingServiceConfig(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ config: MessagingServiceConfig }>>;
@@ -121,12 +191,13 @@ export interface SmsProvisioningProvider {
   ): Promise<ProviderResult<{ messagingServiceSid: string }>>;
 
   purchaseNumber(
-    input: Pick<ProvisionInput, "claimKey" | "phoneNumber">,
+    input: NumberOrder,
   ): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>>;
 
   attachNumberToService(input: {
     messagingServiceSid: string;
     phoneNumberSid: string;
+    phoneNumber: string;
   }): Promise<ProviderAck>;
 
   configureInboundWebhook(input: {
@@ -150,8 +221,14 @@ export interface SmsProvisioningProvider {
   }>>;
 }
 
+
 export function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export function asInstant(value: unknown): string | null {
+  const at = Date.parse(asString(value) ?? "");
+  return Number.isNaN(at) ? null : new Date(at).toISOString();
 }
 
 export function asBoolean(value: unknown): boolean {

@@ -200,6 +200,7 @@ export function createFakeResendTransport(): MinimalEmailTransport {
         }
         if (mode === "reject") {
           return {
+            data: null,
             error: {
               message: "fake resend rejected",
               name: "validation_error",
