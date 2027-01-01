@@ -4,8 +4,8 @@ import { admitBatchItem, claimItems, replaceInvitation, settleItem } from "@/lib
 import { deliverIssued } from "@/lib/waitlist/over-invite-deliver";
 import type { Reader } from "@/lib/waitlist/over-invite-shown";
 import { RETRY_CLICK_MAX } from "@/lib/waitlist/over-invite-progress";
-import type { ClaimMode, ClaimedItem } from "@/lib/waitlist/over-invite-port";
-import { DEFAULT_LIMITS, ITEM_BUDGET_MS, SPACING_MS, runBatchChunk, type DeliveryState, type ItemOutcome, type SendCheck, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
+import type { ClaimMode } from "@/lib/waitlist/over-invite-port";
+import { DEFAULT_LIMITS, ITEM_BUDGET_MS, SPACING_MS, runBatchChunk, type DeliveryState, type ItemOutcome, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import { retryDeliveries, type RetryKind, type RetryOutcome } from "@/lib/waitlist/over-invite-retry";
 import { OPENING_CHECK_BUDGET_MS, checkOpening } from "@/lib/waitlist/batch-send-check";
 import { liveOpeningIo } from "@/lib/waitlist/batch-send-check-live";
@@ -29,24 +29,12 @@ export { RETRY_CLICK_MAX };
 export function liveWorkerDeps(sleep: (ms: number) => Promise<void>, mode: ClaimMode["mode"]): WorkerDeps {
   const db = createAdminClient();
   const io = liveOpeningIo();
-  const openings = new Map<string, Promise<SendCheck>>();
-  const opening = (item: ClaimedItem): Promise<SendCheck> => {
-    const key = [item.studioId, item.serviceId, item.startDate, item.endDate, (item.allowedWeekdays ?? []).join(",")].join("|");
-    const known = openings.get(key);
-    if (known) return known;
-    const p = checkOpening(item, mode, io).then((v) => {
-      if (v === "read_failed") openings.delete(key);
-      return v;
-    });
-    openings.set(key, p);
-    return p;
-  };
   return {
     claim: (limits, claim) => claimItems(db, { ...limits, claim }),
     admit: (item) => admitBatchItem(db, item, null),
     settle: (target, outcome, reason, expected, invitationId) => settleItem(db, target, outcome, reason, expected ?? null, invitationId ?? null),
     deliver: (issued, entryId, item) => withItemBudget(deliverIssued(item.studioId, issued, entryId)),
-    mayStillSend: opening,
+    mayStillSend: (item) => checkOpening(item, mode, io),
     sleep,
   };
 }
