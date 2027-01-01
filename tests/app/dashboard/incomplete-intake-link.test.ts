@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
@@ -22,7 +23,8 @@ it("an incomplete intake opens that client's intake, and the name still opens th
     todo: { items: [], hasItems: false, moreCount: 0 },
   });
   const html = renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs }));
-  const links = [...html.matchAll(/<a href="([^"]+)">(.*?)<\/a>/g)].map(([, href, inner]) => [href, inner.replace(/<[^>]+>/g, "")]);
+  const page = new DOMParser().parseFromString(html, "text/html");
+  const links = [...page.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent]);
 
   expect(links).toEqual([
     ["/clients/c1", "Example One"],
