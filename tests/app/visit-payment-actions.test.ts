@@ -10,6 +10,7 @@ const S = vi.hoisted(() => ({
   stripeCalls: 0,
   executeCalls: 0,
   executeResult: null as null | Record<string, unknown>,
+  storedAfter: null as null | string,
   sessions: [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }] as Array<{ id: string; deleted_at: string | null; created_at: string }>,
   prior: null as null | Record<string, unknown>,
   refundCalls: [] as unknown[],
@@ -48,7 +49,7 @@ vi.mock("@/lib/billing/session-payment-eligibility", () => ({
   }),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
-  executeSessionPaymentChargeAction: async () => { S.executeCalls += 1; return S.executeResult ?? { ok: true, outcome: "succeeded", stripePaymentIntentId: "pi", stripeChargeId: "ch" }; },
+  executeSessionPaymentChargeAction: async () => { S.executeCalls += 1; if (S.storedAfter) S.prior = { ...S.prior, status: S.storedAfter }; return S.executeResult ?? { ok: true, outcome: "succeeded", stripePaymentIntentId: "pi", stripeChargeId: "ch" }; },
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -84,7 +85,7 @@ beforeEach(() => {
   S.steps = [];
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false; S.switchUnreadable = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
-  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
+  S.executeResult = null; S.storedAfter = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
 });
 describe("who may act", () => {
@@ -211,6 +212,15 @@ describe("a card for reserved money never reaches Stripe", () => {
     expect(S.inserts[0]).toMatchObject({ amount_cents: 7500, submission_id: SUB, status: "ready", currency: "cad", charge_reason: "session_payment" });
     expect(S.stripeCalls).toBe(0);
   });
+  it("a finished payment answers again only to a screen that has not seen it; a screen that shows the balance after it pays anew", async () => {
+    S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: APPT, status: "succeeded" };
+    const from = (shown_collectable_cents: string) => prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "75.00", expected_currency: "cad", submission_id: SUB, shown_collectable_cents }));
+    expect(await from("30000")).toMatchObject({ ok: true, attemptId: "first-attempt" });
+    expect(await from("22500")).toMatchObject({ ok: false, code: "submission_reused" });
+    S.prior = { ...S.prior, status: "pending_stripe" };
+    expect(await from("22500")).toMatchObject({ ok: true, attemptId: "first-attempt" });
+    expect(S.inserts).toEqual([]);
+  });
   it("a repeated prepare (same submission, same amount) returns the first attempt and inserts nothing", async () => {
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: APPT, status: "ready" };
     const out = await prep();
@@ -277,10 +287,16 @@ describe("a refused re-check is not proof of 'not charged' while Stripe may have
     S.executeResult = { ok: false, outcome, error: "refused" };
     expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "failed" });
   });
-  it("a terminal 'failed' from the executor is definite either way", async () => {
+  it("a decline stored on the payment is definite", async () => {
     S.prior = { id: "a", status: "pending_stripe", currency: "cad" };
     S.executeResult = { ok: false, outcome: "failed", error: "declined" };
-    expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "failed" });
+    S.storedAfter = "failed";
+    expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "failed", message: "declined" });
+  });
+  it.each(["ready", "pending_stripe"])("a 'failed' the stored payment does not confirm (still %s) stays UNKNOWN: no second charge is offered", async (status) => {
+    S.prior = { id: "a", status, currency: "cad" };
+    S.executeResult = { ok: false, outcome: "failed", error: "We could not start the charge. Please try again." };
+    expect((await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).outcome).toBe("unknown");
   });
 });
 describe("partial card refund", () => {
