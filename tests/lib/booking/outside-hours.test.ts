@@ -1,32 +1,37 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { checkOutsideHours } from "@/lib/booking/outside-hours";
+import { checkOutsideHours, OUTSIDE_HOURS_CHECK_LIMIT_MS, type SavedDays } from "@/lib/booking/outside-hours";
 
 type Row = Record<string, unknown>;
 const ME = "me", OTHER = "other";
 
 // Applies the filters it is given, so a missing filter shows up as a wrong list.
-function db(tables: Record<string, Row[]>, failing?: string) {
+// beforePage runs just before each appointments page is answered, as a change by someone else would.
+function db(tables: Record<string, Row[]>, failing?: string, beforePage: (page: number) => void = () => {}) {
   const reads: string[] = [];
+  let pages = 0;
   const from = (table: string) => {
     reads.push(table);
-    let rows = [...(tables[table] ?? [])];
+    const filters: ((r: Row) => boolean)[] = [];
     let window: [number, number] | null = null;
     const orders: string[] = [];
     const key = (r: Row) => orders.map((c) => String(r[c])).join("|");
-    const sorted = () => [...rows].sort((a, b) => (key(a) < key(b) ? -1 : 1));
-    const keep = (f: (r: Row) => boolean) => { rows = rows.filter(f); return q; };
+    const sorted = () => (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).sort((a, b) => (key(a) < key(b) ? -1 : 1));
+    const keep = (f: (r: Row) => boolean) => { filters.push(f); return q; };
     const q: Record<string, unknown> = {
       select: () => q,
       eq: (c: string, v: unknown) => keep((r) => r[c] === v),
       is: (c: string, v: unknown) => keep((r) => r[c] === v),
       gt: (c: string, v: string) => keep((r) => String(r[c]) > v),
       gte: (c: string, v: string) => keep((r) => String(r[c]) >= v),
+      lt: (c: string, v: string) => keep((r) => String(r[c]) < v),
       lte: (c: string, v: string) => keep((r) => String(r[c]) <= v),
       order: (c: string) => { orders.push(c); return q; },
       range: (a: number, b: number) => { window = [a, b]; return q; },
-      then: (ok: (v: unknown) => unknown) =>
-        Promise.resolve(table === failing ? { data: null, error: { code: "57014" } } : { data: window ? sorted().slice(window[0], window[1] + 1) : sorted(), error: null }).then(ok),
+      then: (ok: (v: unknown) => unknown) => {
+        if (table === "appointments") beforePage(++pages);
+        return Promise.resolve(table === failing ? { data: null, error: { code: "57014" } } : { data: window ? sorted().slice(window[0], window[1] + 1) : sorted(), error: null }).then(ok);
+      },
     };
     return q;
   };
@@ -43,13 +48,13 @@ const date = (effective_date: string, practitioner_id: string | null, open: stri
   ({ studio_id: "s", practitioner_id, effective_date, is_open: open !== null, open_time: open, close_time: close, note: null });
 
 const studio = { id: "s", timezone: "UTC", practitioner_capacity_enabled: true, time_format_preference: "12h" as const };
-const run = async (tables: { visits: Row[]; hours?: Row[]; dates?: Row[] }, scope: string | null = ME, over: Partial<typeof studio> = {}) => {
+const run = async (tables: { visits: Row[]; hours?: Row[]; dates?: Row[] }, scope: string | null = ME, over: Partial<typeof studio> = {}, saved: SavedDays = "week") => {
   const { client } = db({
     appointments: tables.visits,
     studio_availability_default: tables.hours ?? week(null, "09:00:00", "17:00:00"),
     studio_availability_overrides: tables.dates ?? [],
   });
-  const result = await checkOutsideHours(client, { ...studio, ...over }, scope);
+  const result = await checkOutsideHours(client, { ...studio, ...over }, scope, saved);
   if (!result.checked) throw new Error("not checked");
   return result.visits;
 };
@@ -130,17 +135,72 @@ describe("studio time", () => {
   });
 });
 
+describe("only the days the save touched", () => {
+  const late = (id: string, day: string, over: Row = {}) => visit(id, `${day}T18:00:00Z`, `${day}T19:00:00Z`, over);
+  const visits = [late("tue", "2027-01-05"), late("wed", "2027-01-06"), late("next-tue", "2027-01-12"), late("tue-colleague", "2027-01-05", { practitioner_id: OTHER })];
+  it("one date lists that date only", async () => {
+    expect(ids(await run({ visits }, ME, {}, { date: "2027-01-05" }))).toEqual(["tue"]);
+    expect(ids(await run({ visits }, null, {}, { date: "2027-01-05" }))).toEqual(["tue", "tue-colleague"]);
+  });
+  it("one weekday lists that weekday in every week", async () => {
+    expect(ids(await run({ visits }, ME, {}, { weekday: 2 }))).toEqual(["tue", "next-tue"]);
+  });
+  it("a week lists every day", async () => {
+    expect(ids(await run({ visits }, ME, {}, "week"))).toEqual(["tue", "wed", "next-tue"]);
+  });
+  it.each([["Pacific/Kiritimati", "+14:00"], ["Pacific/Pago_Pago", "-11:00"]])("takes the whole date, first minute to last, on the studio's clock: %s", async (timezone, offset) => {
+    const at = (id: string, from: string, to: string) => visit(id, new Date(from + offset).toISOString(), new Date(to + offset).toISOString());
+    const edges = [at("day-before", "2027-01-19T23:30", "2027-01-19T23:45"), at("first", "2027-01-20T00:00", "2027-01-20T00:30"), at("last", "2027-01-20T23:30", "2027-01-20T23:59"), at("day-after", "2027-01-21T00:00", "2027-01-21T00:30")];
+    expect(ids(await run({ visits: edges }, ME, { timezone }, { date: "2027-01-20" }))).toEqual(["first", "last"]);
+    expect(ids(await run({ visits: edges }, ME, { timezone }, { weekday: 3 }))).toEqual(["first", "last"]);
+  });
+  it("reads only the rows around one date", async () => {
+    const far = Array.from({ length: 1100 }, (_, i) => late(`far-${i}`, "2027-03-01"));
+    const { client, reads } = db({ appointments: [...visits, ...far], studio_availability_default: week(null, "09:00:00", "17:00:00") });
+    await checkOutsideHours(client, studio, ME, { date: "2027-01-05" });
+    expect(reads.filter((t) => t === "appointments")).toHaveLength(1);
+  });
+});
+
+describe("rows that change between pages", () => {
+  const many = () => Array.from({ length: 1100 }, (_, i) => visit(`v-${String(i).padStart(4, "0")}`, "2027-01-05T18:00:00Z", "2027-01-05T19:00:00Z"));
+  const check = async (change: (rows: Row[]) => void) => {
+    const rows = many();
+    const { client } = db({ appointments: rows, studio_availability_default: week(null, "09:00:00", "17:00:00") }, undefined, (page) => { if (page === 2) change(rows); });
+    const result = await checkOutsideHours(client, studio, ME, "week");
+    if (!result.checked) throw new Error("not checked");
+    return ids(result.visits);
+  };
+  it("three cancelled after the first page: every visit still booked is listed", async () => {
+    const list = await check((rows) => { for (const r of rows.slice(0, 3)) r.status = "cancelled"; });
+    expect(list).toEqual(many().map((r) => r.id));
+  });
+  it("three added earlier after the first page: nothing is listed twice", async () => {
+    const list = await check((rows) => { for (const n of [1, 2, 3]) rows.push(visit(`a-${n}`, "2027-01-04T18:00:00Z", "2027-01-04T19:00:00Z")); });
+    expect(list).toEqual(many().map((r) => r.id));
+  });
+});
+
 describe("when the check cannot be made", () => {
   it.each(["appointments", "studio_availability_default", "studio_availability_overrides"])("a failed read of %s is reported, never an empty list", async (table) => {
     const { client } = db({ appointments: [visit("v", "2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z")], studio_availability_default: week(null, "09:00:00", "17:00:00") }, table);
-    expect(await checkOutsideHours(client, studio, ME)).toEqual({ checked: false });
+    expect(await checkOutsideHours(client, studio, ME, "week")).toEqual({ checked: false });
   });
   it("a connection that cannot be made is reported the same way", async () => {
-    expect(await checkOutsideHours(Promise.reject(new Error("no session")), studio, ME)).toEqual({ checked: false });
+    expect(await checkOutsideHours(Promise.reject(new Error("no session")), studio, ME, "week")).toEqual({ checked: false });
+  });
+  it("a read that never answers stops at the time limit", async () => {
+    vi.useFakeTimers({ now: new Date("2027-01-04T08:00:00Z") });
+    const settled = vi.fn();
+    void checkOutsideHours(new Promise<never>(() => {}), studio, ME, "week").then(settled);
+    await vi.advanceTimersByTimeAsync(OUTSIDE_HOURS_CHECK_LIMIT_MS - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith({ checked: false });
   });
   it("reads no hours when nothing is booked", async () => {
     const { client, reads } = db({});
-    expect(await checkOutsideHours(client, studio, null)).toEqual({ checked: true, visits: [] });
+    expect(await checkOutsideHours(client, studio, null, "week")).toEqual({ checked: true, visits: [] });
     expect(reads).toEqual(["appointments"]);
   });
 });

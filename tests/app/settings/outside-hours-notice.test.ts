@@ -55,18 +55,36 @@ it("lists each visit with its time, client, person and a way to open it", async 
   await saveMonday();
   const [notice] = notices();
   expect(notice.querySelector('[role="alert"]')!.textContent).toBe("2 booked appointments are outside working hours.");
-  expect(notice.textContent).toContain("They are still booked. Nothing was moved or cancelled. Open any you want to move, or leave them as they are.");
+  expect(notice.textContent).toContain("Nothing was moved or cancelled. Open any you want to move.");
   expect([...notice.querySelectorAll("a")].map((l) => [l.getAttribute("href"), l.textContent])).toEqual([
-    ["/calendar/v1", "Tuesday, January 5, 4:30 PM to 5:30 PM, Sky Sample with Mia"],
-    ["/calendar/v2", "Wednesday, January 6, 10:00 AM to 11:00 AM, Ana Sample"],
+    ["/calendar/v1", "Tuesday, January 5, 4:30 PM to 5:30 PM, Sky Sample with Mia (opens in a new tab)"],
+    ["/calendar/v2", "Wednesday, January 6, 10:00 AM to 11:00 AM, Ana Sample (opens in a new tab)"],
   ]);
+});
+
+it("opens a visit in a new tab, so this list stays", async () => {
+  a.upsertDayDefaultAction.mockResolvedValue(found());
+  render(studioScreen);
+  await saveMonday();
+  expect([...notices()[0].querySelectorAll("a")].map((l) => [l.target, l.rel])).toEqual([["_blank", "noopener noreferrer"], ["_blank", "noopener noreferrer"]]);
+});
+
+it.each([["visits outside", () => found()], ["a check that could not be made", () => ({ ok: true, outsideHours: { checked: false } })]])("a second save with the same result is announced again: %s", async (_n, answer) => {
+  a.upsertDayDefaultAction.mockImplementation(async () => answer());
+  render(studioScreen);
+  await saveMonday();
+  const first = host.querySelector('[role="alert"]');
+  await saveMonday();
+  const second = host.querySelector('[role="alert"]');
+  expect(second!.textContent).toBe(first!.textContent);
+  expect(second).not.toBe(first);
 });
 
 it("uses the singular for one visit", async () => {
   a.upsertDayDefaultAction.mockResolvedValue(found(visits.slice(0, 1)));
   render(studioScreen);
   await saveMonday();
-  expect(notices()[0].textContent).toContain("1 booked appointment is outside working hours.It is still booked. Nothing was moved or cancelled. Open it if you want to move it, or leave it as it is.");
+  expect(notices()[0].textContent).toContain("1 booked appointment is outside working hours.Nothing was moved or cancelled. Open it if you want to move it.");
 });
 
 it("says the save counted and the check did not, and a later clear check removes it", async () => {
@@ -91,6 +109,7 @@ it("removing special hours shows the list beside special hours, once", async () 
   a.deleteOverrideAction.mockResolvedValue(found());
   render(studioScreen);
   await click("Remove");
+  expect(Object.fromEntries(a.deleteOverrideAction.mock.calls[0][0])).toEqual({ id: "sp", effective_date: "2027-01-06" });
   expect(notices()).toHaveLength(1);
   expect(host.querySelector("#special-hours")!.closest("section")!.contains(notices()[0])).toBe(true);
 });
