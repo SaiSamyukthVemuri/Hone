@@ -87,6 +87,14 @@ beforeEach(() => {
 });
 
 const OPTS_OUT = [
+  "Please stop texting me, email appointment reminders are fine",
+  "Stop texting me. E-mail reminders are fine",
+  "Stop texting me, reminders are fine by email",
+  "No more texts please, emailed reminders are ok",
+  "You don't remove me from your list",
+  "Why don't you remove me from your list",
+  "I don't want these, remove me from your list",
+  "Je ne veux plus de textos, désabonnez-moi",
   "please stop texting me",
   "Please stop texting me",
   "PLEASE STOP TEXTING ME!!!",
@@ -203,6 +211,19 @@ const SENT_BY_HONE = (() => {
 })();
 
 const KEEPS_TEXTS = [
+  "Please don't remove me from your list",
+  "Do not delete my number",
+  "Don't take me off your list",
+  "I don't want you to remove me from your list",
+  "I don't want to be removed from your list",
+  "I didn't ask you to delete my number",
+  "Please don't turn off my reminders",
+  "Don't revoke my consent",
+  "Ne me désabonnez pas",
+  "Je ne veux pas me désabonner",
+  "Ne cessez pas les messages",
+  "Stop the email, texts are fine",
+  "No more texts about sales please, appointment reminders are fine",
   "I'll stop by at 3",
   "can you stop by",
   "can you stop by?",

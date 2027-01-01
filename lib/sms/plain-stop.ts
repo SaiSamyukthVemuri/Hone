@@ -45,6 +45,10 @@ const REQUESTS = [
 ].map((source) => new RegExp(source));
 
 const NOT_A_REQUEST = [
+  /(?<!\b(?:you|u) )\b(?:dont|do not|never|not to) (?:ever |please )?(?:remove|delete|lose|take|turn off|revoke|cease)\b/,
+  /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:be )?(?:remove|removed|delete|deleted|lose|take|taken|turn off|revoke|cease)\b/,
+  /\bne (?:(?:me|pas|veux|souhaite|desire|etre) ){0,4}(?:desabonn|desinscri)/,
+  /\bne cesse[rz]? pas\b/,
   /\b(?:dont|do not|never|not to|ne) (?:ever |please )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\b(?:dont|do not|didnt|did not|never) (?:want|ask|asked|say|said|mean|meant|need|tell|told) (?:(?:you|u|them|it|for|that) ){0,3}(?:to )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
   /\bdid (?:you|u|they|it|we|i) (?:guys |all )?(?:stop|quit|cancel|end|unsubscribe|opt)\b/,
@@ -54,13 +58,16 @@ const NOT_A_REQUEST = [
   /\bstop to opt out\b/,
 ];
 
-const STILL_WANTS_TEXTS = /(?<!\bemail )\b(?:texts|messages|reminders) are (?:still )?(?:fine|ok|okay|good)\b/;
+const OTHER_CHANNEL = "(?:e ?mail|emailed|whatsapp|voice|phone)";
+const STILL_WANTS_TEXTS = new RegExp(
+  `(?<!\\b${OTHER_CHANNEL} (?:(?:appointment|booking|visit|calendar|confirmation) )*)` +
+    `\\b(?:(?:appointment|booking|visit|calendar|confirmation) )*(?:texts|messages|reminders) are (?:still )?(?:fine|ok|okay|good)\\b` +
+    `(?! (?:by|via|through|over|on) ${OTHER_CHANNEL}\\b)`,
+);
 
 // Constraint: a phone's reaction quotes Hone's own "Reply STOP to opt out" back, and that is not a request.
 export function isFreeTextOptOut(body: string): boolean {
-  if (STILL_WANTS_TEXTS.test(plainWords(body))) return false;
-  return body
-    .split(CLAUSE_BREAKS)
-    .map(plainWords)
-    .some((clause) => REQUESTS.some((r) => r.test(clause)) && !NOT_A_REQUEST.some((r) => r.test(clause)));
+  const clauses = body.split(CLAUSE_BREAKS).map(plainWords);
+  if (clauses.some((clause) => STILL_WANTS_TEXTS.test(clause))) return false;
+  return clauses.some((clause) => REQUESTS.some((r) => r.test(clause)) && !NOT_A_REQUEST.some((r) => r.test(clause)));
 }
