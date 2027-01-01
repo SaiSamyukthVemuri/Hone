@@ -88,6 +88,16 @@ beforeEach(() => {
 });
 
 const OPTS_OUT = [
+  "Please don't text. Email is fine.",
+  "wrong person. dont text again",
+  "Please do not message anymore",
+  "Please take my number off your system",
+  "take this number out of your database",
+  "Would you mind not texting me anymore?",
+  "Could you please not text me",
+  "You have the wrong number please stop",
+  "STOP - wrong person",
+  "wrong number stop",
   "No I don't\nStop",
   "I never signed up\nStop texting me",
   "I don't want texts\nplease stop",
@@ -227,6 +237,19 @@ const SENT_BY_HONE = (() => {
 })();
 
 const KEEPS_TEXTS = [
+  "I'm driving, will stop texting",
+  "Driving so will stop texting",
+  "gotta stop texting, see you at 3",
+  "Did you remove my number?",
+  "Did you take my number off your system?",
+  "Take my number off the waitlist",
+  "Please don't text and drive",
+  "Please don't text before 9am",
+  "Would you mind not texting me so early",
+  "You have the wrong number on file",
+  "stop - I mean start",
+  "Don't text me - before 9am",
+  "stop texting me at night",
   "I told you don't stop the reminders",
   "Please don't\nstop texting me",
   "Do not\r\nunsubscribe me",
