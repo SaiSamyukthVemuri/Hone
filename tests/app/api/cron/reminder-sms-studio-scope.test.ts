@@ -112,7 +112,8 @@ const h = vi.hoisted(() => {
   return { state, admin };
 });
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
+  const { withSmallScanLimits } = await import("../../../lib/cron/helpers/small-scan-limits");
+  const actual = withSmallScanLimits(await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>());
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
     acquire: async () => "offline-fixture",
     rotation: async () => structuredClone(h.state.rotation),

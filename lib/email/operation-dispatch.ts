@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { MinimalEmailTransport } from "./e2e-fake-resend";
+import { awaitEmailSendSlot } from "./send-gate";
 import { classifyEmailOperationObservation, isClosedEmailOperationPayload, type EmailOperationObservation, parseEmailOperationRender, type EmailOperationRender } from "./operation-state";
 
 export const OBSERVATION_PERSIST_BOUND_MS = 5_000;
@@ -74,6 +75,7 @@ export function createEmailOperationDispatchAdapter(ports: {
       if (!grant || grant.consumed) return { kind: "held" };
       grant.consumed = true;
       if (requests.get(requestHandle) !== grant.request) return { kind: "held" };
+      await awaitEmailSendSlot();
       const settle = async (observation: EmailOperationObservation): Promise<Result> => {
         try {
           await ports.observe(grant.binding, grant.capability, observation);

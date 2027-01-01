@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runReminderScanBatch, type ReminderScanCursor, type ReminderScanPass } from "@/lib/cron/reminder-scan-coordinator";
+import { SMALL_SCAN_LIMITS } from "./helpers/small-scan-limits";
 import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { passesConsentGate } from "@/lib/sms/consent-gate";
@@ -38,6 +39,7 @@ describe("email passes keep their checkpoints; SMS passes start fresh every run"
       const seen = new Set<ReminderScanPass>();
       await runReminderScanBatch({
         coordinator,
+        limits: SMALL_SCAN_LIMITS,
         now: () => now,
         fresh: new Set<ReminderScanPass>(["sms24h", "sms2h"]),
         readPage: async (pass, q) => {

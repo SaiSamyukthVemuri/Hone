@@ -484,7 +484,13 @@ export const LEDGER_STEP_BOUND_MS = 5_000;
 
 export const LEDGER_RUN_BUDGET_MS = 5_000;
 
-export type LedgerBudget = { remainingMs: number };
+// Constraint: the budget is wall time with any ledger step in flight, so concurrent reminders share one budget.
+export type LedgerBudget = { remainingMs: number; inFlight?: number; lastMs?: number };
+
+function chargeLedgerBudget(budget: LedgerBudget, nowMs: number): void {
+  if ((budget.inFlight ?? 0) > 0) budget.remainingMs = Math.max(0, budget.remainingMs - (nowMs - (budget.lastMs ?? nowMs)));
+  budget.lastMs = nowMs;
+}
 
 export function createLedgerBudget(): LedgerBudget {
   return { remainingMs: LEDGER_RUN_BUDGET_MS };
@@ -496,6 +502,7 @@ async function boundedLedgerStep<T>(
   onTimeout: T,
   budget?: LedgerBudget,
 ): Promise<T> {
+  if (budget) chargeLedgerBudget(budget, Date.now());
   if (budget && budget.remainingMs <= 0) {
     console.error(
       JSON.stringify({
@@ -508,7 +515,7 @@ async function boundedLedgerStep<T>(
     return onTimeout;
   }
   const boundMs = budget ? Math.min(LEDGER_STEP_BOUND_MS, budget.remainingMs) : LEDGER_STEP_BOUND_MS;
-  const startedAt = Date.now();
+  if (budget) budget.inFlight = (budget.inFlight ?? 0) + 1;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<T>((resolve) => {
@@ -530,9 +537,9 @@ async function boundedLedgerStep<T>(
   } finally {
     clearTimeout(timer);
     if (budget) {
-      budget.remainingMs = timedOut
-        ? 0
-        : Math.max(0, budget.remainingMs - (Date.now() - startedAt));
+      chargeLedgerBudget(budget, Date.now());
+      budget.inFlight = Math.max(0, (budget.inFlight ?? 1) - 1);
+      if (timedOut) budget.remainingMs = 0;
     }
   }
 }
