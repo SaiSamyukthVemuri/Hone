@@ -1,5 +1,6 @@
 import { BookingAttributionLine } from "@/components/appointment/booking-attribution";
 import { PendingLink } from "@/components/pending-link";
+import { EditAppointmentButton } from "@/app/(app)/calendar/EditAppointmentButton";
 
 import { buttonClasses } from "@/components/ui/button";
 import { FormattedDateTime } from "@/components/formatted-date-time";
@@ -38,10 +39,12 @@ export function ClientAppointmentTimeline({
   clientId,
   rows,
   attribution = null,
+  canEdit = false,
 }: {
   clientId: string;
   rows: ReadonlyArray<ClientAppointmentTimelineRow>;
   attribution?: ReadonlyMap<string, AppointmentAttribution> | null;
+  canEdit?: boolean;
 }) {
   const nowMs = Date.now();
   const groups: Group[] = [
@@ -94,6 +97,7 @@ export function ClientAppointmentTimeline({
             clientId={clientId}
             nowMs={nowMs}
             attribution={attribution}
+            canEdit={canEdit}
           />
         ))
       )}
@@ -106,8 +110,10 @@ function TimelineGroup({
   clientId,
   nowMs,
   attribution,
+  canEdit,
 }: {
   group: Group;
+  canEdit: boolean;
   clientId: string;
   nowMs: number;
   attribution: ReadonlyMap<string, AppointmentAttribution> | null;
@@ -122,6 +128,7 @@ function TimelineGroup({
           clientId={clientId}
           nowMs={nowMs}
           attribution={attribution?.get(row.id)}
+          canEdit={canEdit}
         />
       ))}
     </ul>
@@ -160,12 +167,14 @@ function TimelineRow({
   clientId,
   nowMs,
   attribution,
+  canEdit,
 }: {
   row: ClientAppointmentTimelineRow;
   bucket: Bucket;
   clientId: string;
   nowMs: number;
   attribution: AppointmentAttribution | undefined;
+  canEdit: boolean;
 }) {
   const serviceLabel = row.service_name ?? "Appointment";
   const modalitySuffix = row.service_modality ? ` · ${row.service_modality}` : "";
@@ -220,7 +229,7 @@ function TimelineRow({
           </p>
         )}
       </div>
-      <TimelineActions row={row} bucket={bucket} clientId={clientId} />
+      <TimelineActions row={row} bucket={bucket} clientId={clientId} canEdit={canEdit} />
     </li>
   );
 }
@@ -294,10 +303,12 @@ function TimelineActions({
   row,
   bucket,
   clientId,
+  canEdit,
 }: {
   row: ClientAppointmentTimelineRow;
   bucket: Bucket;
   clientId: string;
+  canEdit: boolean;
 }) {
   if (bucket === "cancelled" || bucket === "noShow") {
     return (
@@ -357,12 +368,15 @@ function TimelineActions({
     );
   }
   return (
-    <PendingLink
-      href={`/calendar/${row.id}`}
-      prefetch={false}
-      className={buttonClasses({ variant: "primary", size: "sm" })}
-    >
-      Open appointment
-    </PendingLink>
+    <div className="flex flex-wrap gap-2">
+      <PendingLink
+        href={`/calendar/${row.id}`}
+        prefetch={false}
+        className={buttonClasses({ variant: "primary", size: "sm" })}
+      >
+        Open appointment
+      </PendingLink>
+      {canEdit && bucket === "upcoming" && <EditAppointmentButton appointmentId={row.id} size="sm" showPrices />}
+    </div>
   );
 }

@@ -54,7 +54,7 @@ function visit(id: string, start: string, end: string, status: string, over: Par
     workflow, pinnedNotes: null, intakeStatus: "reviewed", linkedSession: null, paymentState: "no_session", billed: false, refundReviewedNote: null,
     isOwner: true, prepSummary: { hasTreatment: true, unavailable: false, compactSummary: "Oct 7 · chin · 30 min", remember: null, rememberSource: null },
     cardOnFile: "no_card", portalEnabled: true, namesPractitioner: true, historyAsked: true, isCurrent: Date.parse(at(start)) <= NOW.getTime() && NOW.getTime() < Date.parse(at(end)) && status === "confirmed",
-    hasEnded: Date.parse(at(end)) <= NOW.getTime(), tz: "UTC", timeFormat: "12h", ...rest,
+    hasEnded: Date.parse(at(end)) <= NOW.getTime(), canEdit: false, tz: "UTC", timeFormat: "12h", ...rest,
   } as AppointmentRowProps;
 }
 

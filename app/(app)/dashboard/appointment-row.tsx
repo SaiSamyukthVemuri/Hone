@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EditAppointmentButton } from "@/app/(app)/calendar/EditAppointmentButton";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import { PaymentBadge } from "@/components/payment-badge";
 import { PendingContainerLink, PendingLink } from "@/components/pending-link";
@@ -62,6 +63,7 @@ export type AppointmentRowProps = {
   historyAsked: boolean;
   isCurrent: boolean;
   hasEnded: boolean;
+  canEdit: boolean;
   cardOnFile: CardOnFileStatus | null;
   portalEnabled: boolean;
   namesPractitioner: boolean;
@@ -117,7 +119,7 @@ export function todayRowOf({ appt, isCurrent, viewerId }: AppointmentRowProps, n
 }
 
 export function AppointmentRow(row: AppointmentRowProps) {
-  const { appt, viewerId, todayBirthdayIds, rebookHref, nextVisit, workflow, pinnedNotes, intakeStatus, linkedSession, paymentState, billed, refundReviewedNote, isOwner, prepSummary, cardOnFile, portalEnabled, namesPractitioner, hasEnded, tz, timeFormat } = row;
+  const { appt, viewerId, todayBirthdayIds, rebookHref, nextVisit, workflow, pinnedNotes, intakeStatus, linkedSession, paymentState, billed, refundReviewedNote, isOwner, prepSummary, cardOnFile, portalEnabled, namesPractitioner, hasEnded, canEdit, tz, timeFormat } = row;
   const nextAction = nextActionOf(row);
   const history = readableHistory(row);
   const intakeAction = resolveTodayIntakeAction({
@@ -318,6 +320,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
             }}
             intake={intakeAction}
           >
+            {canEdit && <EditAppointmentButton appointmentId={appt.id} label="Edit" size="sm" />}
             {offerPortalLink && (
               <TodayPortalLinkButton
                 clientId={appt.client_id}

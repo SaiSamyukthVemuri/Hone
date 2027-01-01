@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 385,
-    "last": "0710_notification_text_is_fixed.sql",
-    "sha256": "5053782c147d5983bca4ddd3139ba0e00451c812e9e6bda247b2f57a1c506a97"
+    "count": 386,
+    "last": "0745_edit_appointment.sql",
+    "sha256": "4f3c43a11ef57341cd28640c01fe14b6038a93711ce0e1c03ed5ca0ce432de12"
   },
   "public": {
     "tables": [
@@ -440,6 +440,7 @@
       "discard_client_note_draft",
       "discard_studio_draft",
       "dismiss_attention_item",
+      "edit_appointment",
       "edit_client_pinned_note",
       "edit_session_started_at",
       "edit_studio_portal_presentation",
