@@ -239,3 +239,30 @@ describe("the core returns typed reasons the caller can branch on", () => {
     expect(res.ok === true && res.templateVersion).toBe(1);
   });
 });
+
+describe("archived forms and archived clients cannot be signed (OBS-P24-01)", () => {
+  it("refuses an archived template and records nothing", async () => {
+    seed("treatment_consent");
+    db.consent_form_templates[0].status = "archived";
+    db.consent_form_templates[0].is_live = false;
+    const res = await call();
+    expect(res.ok === false && res.reason).toBe("template_unavailable");
+    expect(db.client_consent_signatures).toHaveLength(0);
+  });
+
+  it("refuses an archived template even if it is still flagged live", async () => {
+    seed("treatment_consent");
+    db.consent_form_templates[0].status = "archived";
+    const res = await call();
+    expect(res.ok === false && res.reason).toBe("template_unavailable");
+    expect(db.client_consent_signatures).toHaveLength(0);
+  });
+
+  it("refuses an archived client and records nothing", async () => {
+    seed("treatment_consent");
+    db.clients[0].archived_at = "2026-12-01T00:00:00.000Z";
+    const res = await call();
+    expect(res.ok === false && res.reason).toBe("client_unavailable");
+    expect(db.client_consent_signatures).toHaveLength(0);
+  });
+});
