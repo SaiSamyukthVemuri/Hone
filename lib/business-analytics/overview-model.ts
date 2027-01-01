@@ -30,7 +30,7 @@ import { bucketUnit, bucketsOf, statementsClaim, type PeriodWindow, type Resolve
 import { reconcileWithStatement } from "./reconcile";
 import { buildSourcesTable, type SourcesTable } from "./sources-model";
 import { serviceValueToCollected, type CompletedVisitMoney, type ReconciliationLine } from "./reconciliation-line";
-import { PRICE_EVIDENCE_CLASSES, resolveVisits, serviceValue, type PriceCandidate, type PriceEvidenceClass } from "./service-value";
+import { PRICE_EVIDENCE_CLASSES, pricesRecordedAtVisit, resolveVisits, serviceValue, type PriceEvidenceClass } from "./service-value";
 import {
   activeClientIds,
   beyondUsualInterval,
@@ -275,7 +275,7 @@ function computeWindow(data: WindowData, w: PeriodWindow, o: Pick<OverviewInput,
   const readClasses = o.classesRead.filter((c) => SUPPLIED_EVIDENCE_CLASSES.includes(c));
   const pv = treatment.map((v) => ({
     appointmentId: v.appointmentId,
-    candidates: readClasses.includes("recorded_at_visit") ? v.feeCandidates.filter((c) => c.source === "settlement_quote").map((c): PriceCandidate => ({ evidence: "recorded_at_visit", cents: c.cents })) : [],
+    candidates: readClasses.includes("recorded_at_visit") ? pricesRecordedAtVisit(v.feeCandidates) : [],
   }));
   const sv = serviceValue(pv);
   const resolved = resolveVisits(pv);

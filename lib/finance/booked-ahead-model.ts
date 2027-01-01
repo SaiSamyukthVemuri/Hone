@@ -17,7 +17,7 @@ export function aheadPrice(service: AuthoritativeServiceInput, minutes: number |
 }
 
 // Constraint: a visit without a price is counted and named, never added as zero.
-export function sumOf(list: readonly AheadVisit[]): AheadSum {
+export function sumOf(list: readonly Pick<AheadVisit, "price" | "minutes">[]): AheadSum {
   const priced = list.flatMap((v) => (v.price.known ? [v.price.cents] : []));
   const cents = priced.reduce((sum, n) => {
     if (n < 0 || !Number.isSafeInteger(n) || !Number.isSafeInteger(sum + n)) throw new Error("Invalid projected value");
