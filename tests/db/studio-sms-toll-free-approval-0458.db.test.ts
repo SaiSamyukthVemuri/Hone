@@ -332,6 +332,22 @@ describe("a STOP on the shared number carries over to a toll-free number in its 
       expect(await t.blocked()).toBe(true);
     });
   });
+  it("a toll-free number approved before the shared number is registered takes its STOPs over at the registration, once", async () => {
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      await q(`set local session_replication_role = replica`);
+      await q(`delete from public.sms_platform_numbers`);
+      await q(`set local session_replication_role = origin`);
+      await t.registerAs("approved");
+      expect(await t.carried()).toBe(0);
+      const registered = (await q(`select public.register_sms_platform_number($1, null, 'ops-handle') as r`, [t.shared])).rows[0]!.r;
+      expect(registered).toMatchObject({ result: "registered", added: ["phone"] });
+      expect(await t.carried()).toBe(1);
+      expect(await t.blocked()).toBe(true);
+      await t.registerAs("approved");
+      expect(await t.carried()).toBe(1);
+    });
+  });
   it("while a pre-stack STOP has no sender, a toll-free approval refuses (the order #1997 enforces), and nothing is approved", async () => {
     await inTx(async (q) => {
       const t = await setUp(q);

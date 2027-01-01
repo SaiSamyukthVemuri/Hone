@@ -299,6 +299,12 @@ begin
     raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
       using errcode = '55000', hint = 'legacy_stops_unattributed';
   end if;
+  -- Until Hone's shared number is listed there is nothing to read, so the move is not marked as done: register_sms_platform_number runs
+  -- it. The lock makes an approval and a registration at the same moment wait for each other, so one of the two always does the copy.
+  lock table public.sms_platform_numbers in share mode;
+  if not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 is not null) then
+    return 0;
+  end if;
   -- 0427's once-per-sender marker, kept: the move happens once per sender and number, so a later refresh carries nothing.
   insert into public.sms_shared_stop_carries (sender_id, sender_e164) values (p_sender_id, v_phone) on conflict do nothing;
   if not found then
