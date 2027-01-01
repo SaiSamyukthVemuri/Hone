@@ -156,7 +156,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string; 
     .sort((a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100) || a.name.localeCompare(b.name))
     .map((s) => ({
       id: s.id,
-      name: s.name,
+      name: s.staff_booking === "enabled" ? `${s.name} · Staff only` : s.name,
       defaultDurationMinutes: s.default_duration_minutes,
       priceCents: withPrices ? s.price_cents : null,
       practitionerIds: links ? links.filter((l) => l.service_id === s.id).map((l) => l.practitioner_id) : null,
