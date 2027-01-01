@@ -22,10 +22,10 @@ The December 28 production read-back recorded 383 applied versions through `0710
 | Field | Value |
 |---|---|
 | **Hosted (production) migration max** | **0710**, declared in `docs/production/migration-state.json` after the notification and waitlist changes. |
-| **Repo migration max** | **0710** (`0710_notification_text_is_fixed.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Repo migration max** | **0731** (`0731_personal_sms_renewal.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
 | **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
-| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. |
-| **Next free number** | Next free number is **0711** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. The eleven texting-consent files `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0449`, `0458`, `0650`, `0730` and `0731` are in this tree and NOT applied. They create the private records of text agreements and STOP messages and the commands that let a client renew an agreement. They go as one package, in number order, and `0409` to `0650` need `--include-all` because they sit below the hosted maximum. `0409`, `0410`, `0449`, `0650`, `0730` and `0731` must be applied before any application change that uses them. Applying them sends no text, turns on no studio and changes no appointment text. It does change two things in the running application: an invitation text to a waitlist client whose permission the studio recorded goes by email instead (`0410`), and setting up a new texting number is refused until the studio has its own provider account (`0650`). Each apply needs its own approval. The reserved numbers `0711` to `0729` are claimed by other open work. |
+| **Next free number** | Next free number is **0732** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
 | **Project ref** | Canonical Hone production project. |
 
 ### December 28 notification and waitlist read-back
