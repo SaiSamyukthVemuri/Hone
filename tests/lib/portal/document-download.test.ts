@@ -6,12 +6,12 @@ import { wrapReceiptText } from "@/lib/billing/receipt-pdf";
 import { formPdf, intakeLines } from "@/lib/portal/form-pdf";
 import { GET } from "@/app/portal/documents/[kind]/[id]/route";
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), identity: vi.fn(), from: vi.fn(), eq: vi.fn(), query: vi.fn(),
+  auth: vi.fn(), identity: vi.fn(), from: vi.fn(), eq: vi.fn(), query: vi.fn(), rpc: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: mocks.auth }));
 vi.mock("@/lib/portal/queries", () => ({ getPortalIdentity: mocks.identity }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: mocks.from }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: mocks.from, rpc: mocks.rpc }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -25,19 +25,27 @@ beforeEach(() => {
   mocks.from.mockReturnValue({ select: vi.fn().mockReturnThis(), eq: mocks.eq.mockReturnThis(),
     in: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), maybeSingle: mocks.query });
   mocks.query.mockResolvedValue({data:null});
+  mocks.rpc.mockResolvedValue({data:[],error:null});
 });
 
-it.each(["consent","intake","receipt"])("scopes %s to session and record",async kind=>{
+it.each(["consent","intake"])("scopes %s to session and record",async kind=>{
   expect((await get(kind)).status).toBe(404);
   expect(mocks.eq).toHaveBeenCalledWith("studio_id","studio");
   expect(mocks.eq).toHaveBeenCalledWith("client_id","client");
   expect(mocks.eq).toHaveBeenCalledWith("id",id);
+});
+it("scopes a receipt to session and record",async()=>{
+  expect((await get("receipt")).status).toBe(404);
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("issue_client_payment_receipts", expect.objectContaining({
+    p_studio_id: "studio", p_client_id: "client", p_payment_ids: [id],
+  }));
 });
 it("rejects missing sessions and malformed ids before reading documents",async()=>{
   mocks.auth.mockResolvedValue({ok:false});
   for(const kind of ["intake","receipt","consent"]) expect((await get(kind)).status).toBe(404);
   expect((await get("intake","bad")).status).toBe(404);
   expect(mocks.from).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
 });
 it("prints known questions only and refuses unknown snapshots",()=>{
   const rows = JSON.stringify(intakeLines(intake));
