@@ -5,6 +5,9 @@ import Link from "next/link";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
+import { InsuredVisitNote } from "@/components/insured-visit-note";
+import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
+import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { useChartingView } from "@/components/charting-view-context";
 import { useKeyboardInset } from "@/components/use-keyboard-inset";
 import { useVisitDraftSummary } from "@/components/charting-visit-draft";
@@ -87,6 +90,19 @@ export function ChartCheckoutButton() {
       </svg>
       Checkout
     </button>
+  );
+}
+
+export function ChartInsuranceNote({ insurance, currency }: { insurance: VisitInsurance; currency: PaymentCurrency | null }) {
+  const open = useContext(OpenCheckout);
+  return (
+    <InsuredVisitNote insurance={insurance} currency={currency}>
+      {open && insurance !== "unreadable" && (
+        <button type="button" onClick={open} className={cx("mt-2 inline-flex min-h-11 items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800", FOCUS_RING)}>
+          Take the client&apos;s part
+        </button>
+      )}
+    </InsuredVisitNote>
   );
 }
 

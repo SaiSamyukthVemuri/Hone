@@ -316,6 +316,10 @@ describe("0670: undo", () => {
     const undone = new Error("undone");
     await expect(adminTx(async (q) => {
       const before = (await q(NOW)).rows[0];
+      await q(inTransaction("supabase/rollbacks/0672_insurance_open_claims.down.sql"));
+      await q("set local hone.insurance_rollback_confirmed = 'yes'");
+      await q(inTransaction("supabase/rollbacks/0671_insurance_claims.down.sql"));
+      await q("set local hone.insurance_rollback_confirmed = ''");
       await q("savepoint a");
       await expect(q(inTransaction("supabase/rollbacks/0670_insurance_records.down.sql"))).rejects.toThrow(/insurance records exist/);
       await q("rollback to savepoint a");
@@ -323,6 +327,8 @@ describe("0670: undo", () => {
       await q(inTransaction("supabase/rollbacks/0670_insurance_records.down.sql"));
       expect((await q(NOW)).rows[0]).toEqual({ commands: 0, tables: 0, policies: 0, rollouts: 0 });
       await q(inTransaction("supabase/migrations/0670_insurance_records.sql"));
+      await q(inTransaction("supabase/migrations/0671_insurance_claims.sql"));
+      await q(inTransaction("supabase/migrations/0672_insurance_open_claims.sql"));
       expect((await q(NOW)).rows[0]).toEqual(before);
       throw undone;
     })).rejects.toBe(undone);

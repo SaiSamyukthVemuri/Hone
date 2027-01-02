@@ -1,8 +1,11 @@
 import Link from "next/link";
 
 import { StatusPill } from "@/components/ui/status-pill";
+import { claimLabel } from "@/lib/insurance/claims";
+import { loadVisitClaims } from "@/lib/insurance/claims-server";
 import { insuranceAccess, loadClientInsurance, loadVisits, type Approval, type InsuranceCase, type Payer } from "@/lib/insurance/server";
 import { UNIT } from "@/lib/insurance/words";
+import { PrepareClaim } from "./claim-forms";
 import { More } from "./save-form";
 import { VisitInsuranceForm } from "./visit-form";
 
@@ -10,8 +13,12 @@ export const caseLabel = (c: InsuranceCase, payers: Payer[]) => `${payers.find((
 export const approvalLabel = (a: Approval) => [a.number ? `Approval ${a.number}` : "Approval", a.ends_on ? `ends ${a.ends_on}` : null].filter(Boolean).join(", ");
 
 export async function VisitInsurance({ studioId, visitId, clientId, day }: { studioId: string; visitId: string; clientId: string | null; day: string }) {
-  if (!clientId || !(await insuranceAccess(studioId)).enabled) return null;
-  const [[v], data] = await Promise.all([loadVisits(studioId, { from: day, to: day, visit: visitId }), loadClientInsurance(studioId, clientId)]);
+  if (!clientId) return null;
+  const access = await insuranceAccess(studioId);
+  if (!access.enabled) return null;
+  const owner = access.role === "owner";
+  const [[v], data, claims] = await Promise.all([loadVisits(studioId, { from: day, to: day, visit: visitId }), loadClientInsurance(studioId, clientId), owner ? loadVisitClaims(studioId, visitId) : []]);
+  const unclaimed = owner && v?.status === "completed" && v.coverage === "insurance" && v.case && !claims.some((c) => c.case_id === v.case?.id) ? v.case.id : null;
   if (!v && data.cases.length === 0) return null;
   const usable = data.cases.filter((c) => !c.archived_at || c.id === v?.case?.id || c.id === v?.second_case_id);
   return (
@@ -23,6 +30,11 @@ export async function VisitInsurance({ studioId, visitId, clientId, day }: { stu
       </div>
       {v && <p className="text-fg-muted">{[v.case?.payer, v.state.why].filter(Boolean).join(". ")}</p>}
       {v?.approval?.approved ? <p className="text-fg-muted">{`${v.approval.used} of ${v.approval.approved} ${UNIT[v.approval.unit]} used, ${v.approval.booked} booked.`}</p> : null}
+      {claims.map((c) => {
+        const label = claimLabel(c, c.split);
+        return <p key={c.id} className="flex flex-wrap items-center gap-3"><Link href={`/insurance/claims/${c.id}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">{`Claim ${c.number}`}</Link><StatusPill tone={label.tone}>{label.word}</StatusPill></p>;
+      })}
+      {unclaimed && <div><PrepareClaim visit={visitId} day={day} caseId={unclaimed} /></div>}
       <More label="Change for this visit">
         <VisitInsuranceForm key={v?.revision ?? 0} visit={visitId} revision={v?.revision ?? null} cases={usable.map((c) => ({ id: c.id, label: caseLabel(c, data.payers) }))}
           approvals={data.approvals.filter((a) => !a.archived_at || a.id === v?.approval?.id).map((a) => ({ id: a.id, case_id: a.case_id, label: approvalLabel(a) }))} unit={v?.approval ? UNIT[v.approval.unit] : null}

@@ -955,6 +955,20 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     removeDocumentAction: "staff",
   },
   "app/(app)/insurance/documents/[id]/route.ts": { GET: "staff" },
+  // Claims and insurer payments are the owner's alone.
+  "app/(app)/insurance/claim-actions.ts": {
+    claimStepAction: "owner(self)",
+    editClaimAction: "owner(self)",
+    listSentAction: "owner(self)",
+    makeListAction: "owner(self)",
+    playInsurerAction: "owner(self)",
+    prepareClaimAction: "owner(self)",
+    prepareClaimsAction: "owner(self)",
+    recordInsurancePaymentAction: "owner(self)",
+    reviewCreditAction: "owner(self)",
+    takeBackPaymentAction: "owner(self)",
+  },
+  "app/(app)/insurance/month-end/worksheet.csv/route.ts": { GET: "owner(self)" },
 };
 export const RPC_NAMES: readonly string[] = [
   "accept_studio_platform_fee",
@@ -1353,6 +1367,18 @@ export const RPC_NAMES: readonly string[] = [
   "insurance_document_remove",
   "insurance_note_use",
   "insurance_document_ready",
+  // 0671. Owner only, from auth.uid(); insurance_visit_copay and visit_takes_bill_payments are for the server only.
+  "insurance_batch_sent",
+  "insurance_claim_act",
+  "insurance_make_batch",
+  "insurance_prepare_claim",
+  "insurance_record_payment",
+  "insurance_reverse_payment",
+  "insurance_review_credit",
+  "insurance_waiting_visits",
+  "insurance_visit_money",
+  "insurance_visit_copay",
+  "visit_takes_bill_payments",
   // Commission tracking (0620, 0621). Every command and the owner's reader take the owner from auth.uid(). commission_own_source is for the server only.
   "commission_access",
   "commission_source",
@@ -1768,8 +1794,21 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   insurance_document_remove: "-u-D",
   insurance_note_use: "-u-D",
   insurance_document_ready: "--sD",
+  insurance_batch_sent: "-u-D",
+  insurance_claim_act: "-u-D",
+  insurance_make_batch: "-u-D",
+  insurance_prepare_claim: "-u-D",
+  insurance_record_payment: "-u-D",
+  insurance_reverse_payment: "-u-D",
+  insurance_review_credit: "-u-D",
+  insurance_waiting_visits: "-usD",
+  insurance_visit_money: "-u-D",
+  insurance_visit_copay: "--sD",
+  visit_takes_bill_payments: "--sD",
 };
 export const DYNAMIC_RPC_FILES: readonly string[] = [
+  // Read: playInsurerAction runs insurance_claim_act or insurance_record_payment (0671), both named above. Both are -u-D and take the owner from auth.uid().
+  "app/(app)/insurance/claim-actions.ts",
   // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
   "app/(app)/settings/support-access/actions.ts",
   // Read: runCommand runs request_support_access and stop_support_access (0606, --sD) and the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,

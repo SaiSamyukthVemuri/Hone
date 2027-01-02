@@ -37,7 +37,7 @@ export default async function InsuranceSettingsPage() {
   const [payers, providers] = on ? await Promise.all([loadPayers(studio.id), loadProviders(studio.id)]) : [[], []];
   return (
     <section className="flex flex-col gap-8">
-      <SettingsViewHeading title="Insurance">Keep client insurance, eligibility checks, approvals and private documents. Hone doesn&apos;t decide coverage.</SettingsViewHeading>
+      <SettingsViewHeading title="Insurance">Keep client insurance, prepare claims and record what insurers pay. Hone doesn&apos;t decide coverage and doesn&apos;t send claims.</SettingsViewHeading>
       {on && <div><Link href={INSURANCE_PATH} className={buttonClasses()}>Open insurance</Link></div>}
       <InsuranceSettingsForm key={settings?.revision ?? 0} initial={settings} country={place.country} services={services.map((s) => ({ id: s.id, name: s.name }))} />
       {on && (
@@ -50,7 +50,7 @@ export default async function InsuranceSettingsPage() {
       )}
       {on && (
         <div className="flex flex-col gap-3">
-          <h3 className="text-lg font-medium text-fg">Practitioner numbers</h3>
+          <h3 className="text-lg font-medium text-fg">Practitioner details for claims</h3>
           {(team.data ?? []).map((p) => {
             const row = providers.find((x) => x.practitioner_id === p.id);
             return <More key={`${p.id}${row?.revision ?? 0}`} label={p.display_name ?? "Practitioner"}><ProviderForm id={p.id} country={place.country} details={row?.details ?? {}} revision={row?.revision ?? null} /></More>;

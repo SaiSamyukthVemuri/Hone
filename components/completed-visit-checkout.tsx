@@ -29,9 +29,9 @@ export type CompletedCheckoutRoute =
   | { kind: "owed"; settlement: Settlement; settledId: string; owedCents: number }
   | { kind: "full" };
 
-export function completedCheckoutRoute(ctx: QuickCheckoutContextResult, split: { enabled: boolean; billed: boolean }): CompletedCheckoutRoute {
+export function completedCheckoutRoute(ctx: QuickCheckoutContextResult, split: { enabled: boolean; billed: boolean; insurance?: boolean }): CompletedCheckoutRoute {
   const s = ctx.settlement;
-  if (!ctx.isOwner || split.billed || !s?.canRecord || (s.quotedAmountCents ?? 0) <= 0) return { kind: "full" };
+  if (!ctx.isOwner || split.billed || split.insurance || !s?.canRecord || (s.quotedAmountCents ?? 0) <= 0) return { kind: "full" };
   if (ctx.ok && ctx.eligibility.existingAttempts.length > 0) return { kind: "full" };
   if (s.settledMethod === null) return split.enabled ? { kind: "full" } : { kind: "new", settlement: s };
   if (s.settledMethod === "still_owes" && s.settledId && (s.settledAmountCents ?? 0) > 0) {
@@ -69,10 +69,10 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
     let live = true;
     Promise.all([
       getQuickCheckoutContextAction(appointmentId),
-      getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null })),
+      getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null, insurance: "unreadable" as const })),
     ]).then(([next, split]) => {
       if (!live) return;
-      const decided = completedCheckoutRoute(next, { enabled: Boolean(split.enabled), billed: Boolean(split.state?.ledger.bill) });
+      const decided = completedCheckoutRoute(next, { enabled: Boolean(split.enabled), billed: Boolean(split.state?.ledger.bill), insurance: Boolean(split.insurance) });
       setCtx(next);
       setRoute(decided);
       if (decided.kind === "new") setDraft(createCheckoutFeeDraft(decided.settlement.quotedAmountCents ?? 0));

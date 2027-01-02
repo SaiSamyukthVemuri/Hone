@@ -14,6 +14,7 @@ export function HeaderCluster({
   canSwitchStudio,
   showWaitlist,
   commissions,
+  insurance,
 }: {
   unreadPersisted: number;
   computedUnread: number;
@@ -24,6 +25,7 @@ export function HeaderCluster({
   canSwitchStudio: boolean;
   showWaitlist: boolean;
   commissions: CommissionLink;
+  insurance: boolean;
 }) {
   return (
     <>
@@ -50,6 +52,7 @@ export function HeaderCluster({
         canSwitchStudio={canSwitchStudio}
         showWaitlist={showWaitlist}
         commissions={commissions}
+        insurance={insurance}
       />
     </div>
     </>

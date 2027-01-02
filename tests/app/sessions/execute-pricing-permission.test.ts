@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 
+vi.mock("@/lib/insurance/visit-copay", () => ({ visitCopay: async () => null }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner, studio }),
 }));

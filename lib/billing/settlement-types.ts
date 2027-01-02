@@ -1,3 +1,4 @@
+import { INSURANCE_UNREADABLE_ERROR } from "@/lib/insurance/visit-insurance";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 export const SETTLEMENT_METHODS = [
   "paid_cash",
@@ -57,7 +58,8 @@ export type SettlementResultCode =
   | "owner_only"
   | "invalid_input"
   | "tax_timezone_missing"
-  | "tax_unavailable";
+  | "tax_unavailable"
+  | "insurance_unreadable";
 
 export type AppointmentSettlement = {
   id: string;
@@ -104,4 +106,5 @@ export const SETTLEMENT_RESULT_MESSAGE: Record<SettlementResultCode, string> = {
     "That outcome could not be recorded. Check the amount, or ask the studio owner to review this service's price.",
   tax_timezone_missing: TAX_TIMEZONE_MISSING_MESSAGE,
   tax_unavailable: TAX_UNAVAILABLE_MESSAGE,
+  insurance_unreadable: INSURANCE_UNREADABLE_ERROR,
 };

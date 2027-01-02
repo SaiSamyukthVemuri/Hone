@@ -19,6 +19,7 @@ const S = vi.hoisted(() => ({
   attemptReadable: true,
   injectAttempt: false,
   switchUnreadable: false,
+  insurance: null as unknown,
   liveDeployment: false,
   steps: [] as unknown[],
 }));
@@ -35,6 +36,7 @@ vi.mock("@/lib/billing/visit-payments", () => ({
     const l = S.ledger as { cards: unknown[] };
     return { ok: true, ledger: S.injectAttempt && S.attemptReadable ? { ...l, cards: [...l.cards, { kind: "card", id: "44444444-4444-4444-8444-444444444444", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: S.attemptMode !== true }] } : S.ledger };
   },
+  visitCopay: async () => S.insurance,
   readRefundRow: async (studioId: string, id: string) => ({ id, studioId, attemptId: "44444444-4444-4444-8444-444444444444", amountCents: 4000, status: "pending_stripe", source: "hone" }),
   callCommand: async (fn: string, args: Record<string, unknown>) => { S.commandCalls.push([fn, args]); S.steps.push(fn); return S.command; },
 }));
@@ -82,7 +84,7 @@ const PAY = "44444444-4444-4444-8444-444444444444";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 beforeEach(() => {
   S.steps = [];
-  S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false; S.switchUnreadable = false;
+  S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false; S.switchUnreadable = false; S.insurance = null;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
   S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
@@ -476,6 +478,14 @@ describe("rollout off keeps an existing bill reachable", () => {
     S.enabled = false;
     S.ledger = { bill: null, cards: [], externals: [], refunds: [] };
     expect(await getSplitStateAction(APPT)).toEqual({ enabled: false, state: null });
+  });
+  it("the switch could not be read: insurance is still named, so checkout fills in no amount", async () => {
+    S.enabled = false;
+    S.ledger = { bill: null, cards: [], externals: [], refunds: [] };
+    S.insurance = "unreadable";
+    expect(await getSplitStateAction(APPT)).toEqual({ enabled: false, state: null, insurance: "unreadable" });
+    S.insurance = { copayCents: 3000 };
+    expect(await getSplitStateAction(APPT)).toEqual({ enabled: false, state: null, insurance: { copayCents: 3000 } });
   });
   it("the recovery actions do not consult the rollout switch in the app: confirm still reaches the command with the rollout off", async () => {
     S.enabled = false;

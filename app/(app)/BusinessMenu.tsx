@@ -8,7 +8,7 @@ import { cx, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS } from "@/components/ui/control-bas
 import { businessMenuItems, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/nav/business-menu";
 import { isCurrentSection } from "./PrimaryNavLink";
 
-export function BusinessMenu({ commissions = false }: { commissions?: boolean }) {
+export function BusinessMenu({ commissions = false, insurance = false }: { commissions?: boolean; insurance?: boolean }) {
   const pathname = usePathname();
   const [openedOn, setOpenedOn] = useState<string | null | undefined>(undefined);
   const [seenPath, setSeenPath] = useState(pathname);
@@ -88,7 +88,7 @@ export function BusinessMenu({ commissions = false }: { commissions?: boolean })
             data-motion-from="top-left"
             className="absolute left-0 z-40 mt-2 flex w-56 flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
           >
-            {businessMenuItems(commissions).map((item) => {
+            {businessMenuItems(commissions, insurance).map((item) => {
               const here = isCurrentSection(pathname, item.href, item.match);
               return (
                 <PendingLink

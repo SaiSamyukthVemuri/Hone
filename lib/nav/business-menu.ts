@@ -12,10 +12,13 @@ export const COMMISSIONS_MENU_ITEM = { href: "/financials/commissions", label: "
 export type CommissionLink = "studio" | "own" | null;
 export const MY_EARNINGS_ITEM = { href: "/earnings", label: "My earnings" } as const;
 
-export const businessMenuItems = (commissions: boolean) => (commissions ? [...BUSINESS_MENU_ITEMS, COMMISSIONS_MENU_ITEM] : BUSINESS_MENU_ITEMS);
+export const INSURANCE_MENU_ITEM = { href: "/insurance", label: "Insurance", testId: "nav-business-insurance", match: "section" } as const;
+
+export const businessMenuItems = (commissions: boolean, insurance = false) =>
+  commissions || insurance ? [...BUSINESS_MENU_ITEMS, ...(commissions ? [COMMISSIONS_MENU_ITEM] : []), ...(insurance ? [INSURANCE_MENU_ITEM] : [])] : BUSINESS_MENU_ITEMS;
 
 export function isBusinessPath(pathname: string | null): boolean {
   if (!pathname) return false;
   const p = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  return p === "/dashboard/capacity" || p.startsWith("/dashboard/capacity/") || businessMenuItems(true).some((i) => p === i.href || (i.match === "section" && p.startsWith(`${i.href}/`)));
+  return p === "/dashboard/capacity" || p.startsWith("/dashboard/capacity/") || businessMenuItems(true, true).some((i) => p === i.href || (i.match === "section" && p.startsWith(`${i.href}/`)));
 }

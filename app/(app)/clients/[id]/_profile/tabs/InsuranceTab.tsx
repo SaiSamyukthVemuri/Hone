@@ -30,6 +30,7 @@ export async function InsuranceTab({ studio, clientId, access, names }: { studio
   }
   return (
     <div className="flex flex-col gap-4" data-testid="insurance-tab">
+      {access.role === "owner" && data.cases.length > 0 && <p className="text-sm"><Link className={LINK} href={`/insurance/superbill/${clientId}`}>Superbill</Link></p>}
       {next && next.state.step !== "none" && <p role="status" className="rounded-lg border border-line bg-warning-surface px-4 py-3 text-sm text-warning-fg">{`Next visit, ${formatLocalDateLabel(next.on)}: ${next.state.why}`}</p>}
       {live.map((c) => {
         const last = data.checks.find((k) => k.case_id === c.id);

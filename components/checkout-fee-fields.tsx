@@ -19,6 +19,9 @@ export function createCheckoutFeeDraft(referenceCents: number): CheckoutFeeDraft
   return { referenceCents, finalFee: centsToAmountInputValue(referenceCents), received: null, reason: "" };
 }
 
+// Constraint: the booked price stays, but on an insured visit nobody is assumed to have paid all of it.
+const receivedEmpty = (draft: CheckoutFeeDraft): CheckoutFeeDraft => (draft.received === null ? { ...draft, received: "" } : draft);
+
 export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCents: number, purpose = "splitting this payment"):
   | { ok: true; fields: { reference_fee_cents: string; final_amount_dollars?: string; adjustment_reason?: string } }
   | { ok: false; message: string } {
@@ -59,11 +62,11 @@ export function isReceivedMethod(method: CheckoutMethod | null | undefined) {
   return method === "paid_cash" || method === "paid_e_transfer" || method === "paid_other_external";
 }
 
-export function useCheckoutFeeDraft(referenceCents: number | null, initial?: CheckoutFeeDraft) {
-  const [edited, setDraft] = useState(initial);
+export function useCheckoutFeeDraft(referenceCents: number | null, initial?: CheckoutFeeDraft, startEmpty = false) {
+  const [edited, setDraft] = useState(initial && startEmpty ? receivedEmpty(initial) : initial);
   const draft = referenceCents === null || referenceCents <= 0 ? undefined
     : edited?.referenceCents === referenceCents ? edited
-    : createCheckoutFeeDraft(referenceCents);
+    : startEmpty ? receivedEmpty(createCheckoutFeeDraft(referenceCents)) : createCheckoutFeeDraft(referenceCents);
   return [draft, setDraft] as const;
 }
 

@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 type Rows = Record<string, unknown[]>;
-const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], eqs: [] as string[], ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
+const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], eqs: [] as string[], insurer: { data: null, error: { code: "PGRST202" } } as { data: unknown; error: unknown }, ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
 // The studio-live probe runs on the service role: serve it the same fixture client the user client uses.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __uaClient?: unknown }).__uaClient }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => (((globalThis as { __uaClient?: unknown }).__uaClient = {
+    rpc: async () => db.insurer,
     from(table: string) {
       db.queried.push(table);
       const b: Record<string, unknown> = {};
@@ -43,6 +44,7 @@ const appt = (id: string, over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   db.errors.clear();
   db.queried = [];
+  db.insurer = { data: null, error: { code: "PGRST202" } };
   db.eqs = [];
   db.ins = [];
   juris.value = { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
@@ -55,6 +57,20 @@ beforeEach(() => {
     services: [{ id: "svc", name: "Facial", price_cents: 10000 }],
     client_pricing: [],
   };
+});
+
+describe("a visit that waits for its insurer", () => {
+  it("is left off the list", async () => {
+    db.insurer = { data: ["a1"], error: null };
+    expect(await loadUnpaidAttention(base)).toMatchObject({ ok: true, items: [] });
+  });
+  it("makes the list unavailable when it cannot be read, so nobody is asked for the insurer's part", async () => {
+    db.insurer = { data: null, error: { code: "57014" } };
+    expect(await loadUnpaidAttention(base)).toEqual({ ok: false });
+  });
+  it("changes nothing where the database has no insurance", async () => {
+    expect(await loadUnpaidAttention(base)).toMatchObject({ ok: true, items: [{ appointmentId: "a1" }] });
+  });
 });
 
 describe("0446: a taxed settlement is short of the quote plus its tax", () => {

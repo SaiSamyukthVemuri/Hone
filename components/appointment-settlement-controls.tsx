@@ -28,6 +28,7 @@ import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentS
 type Props = {
   initialMethod?: CheckoutMethod;
   initialFeeDraft?: CheckoutFeeDraft;
+  startEmpty?: boolean;
   feeDraft?: CheckoutFeeDraft;
   onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
   onWaiverSelected?: (selected: boolean) => void;
@@ -55,6 +56,7 @@ export function AppointmentSettlementControls({
   isOwner,
   initialMethod,
   initialFeeDraft,
+  startEmpty = false,
   feeDraft,
   onDraftObserved,
   onWaiverSelected,
@@ -81,13 +83,13 @@ export function AppointmentSettlementControls({
   );
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState<string>(
-    defaultAmountCents !== null && defaultAmountCents >= 0 && saleTax?.kind !== "refused"
+    !startEmpty && defaultAmountCents !== null && defaultAmountCents >= 0 && saleTax?.kind !== "refused"
       ? ((saleTax ? taxedTotalCents(defaultAmountCents, saleTax) : defaultAmountCents) / 100).toFixed(2)
       : "",
   );
   const [note, setNote] = useState("");
   const [waiverReason, setWaiverReason] = useState(initialMethod === "waived" && initialFeeDraft && checkoutDraftAmount(initialFeeDraft.finalFee) === 0 ? initialFeeDraft.reason : "");
-  const [localDraft, setLocalDraft] = useCheckoutFeeDraft(isOwner ? defaultAmountCents : null, initialFeeDraft);
+  const [localDraft, setLocalDraft] = useCheckoutFeeDraft(isOwner ? defaultAmountCents : null, initialFeeDraft, startEmpty);
   const draft = feeDraft ?? localDraft;
   useEffect(() => { onDraftObserved?.(draft); });
   const changeDraft = onFeeChange ?? setLocalDraft;
@@ -134,7 +136,7 @@ export function AppointmentSettlementControls({
           <ReceivedPaymentCorrection
             appointmentId={appointmentId}
             settledId={settledId}
-            outstandingCents={settledAmountCents}
+            outstandingCents={startEmpty ? null : settledAmountCents}
             onRecorded={onRecorded}
           />
         )}
@@ -242,7 +244,7 @@ export function AppointmentSettlementControls({
               : <p role="status" className="text-sm">The original fee could not be confirmed. Reopen checkout before waiving it.</p>
           ) : draft ? (
             <CheckoutFeeFields draft={draft} onChange={changeDraft} currency={currency}
-              showReceived={isReceivedMethod(open)} disabled={pending} saleTax={saleTax} />
+              showReceived={isReceivedMethod(open)} showDue={!startEmpty} disabled={pending} saleTax={saleTax} />
           ) : <label className="text-xs text-neutral-700 dark:text-neutral-300">
             {open === "still_owes" ? "Amount still owed" : "Amount collected"}
             <input

@@ -174,6 +174,7 @@ export const BROWSER_GROUPS = {
       "studio-country-currency.spec.ts",
       "tax-setup-guided.spec.ts",
       "commissions.spec.ts",
+      "insurance.spec.ts",
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",

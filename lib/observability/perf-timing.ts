@@ -9,6 +9,7 @@ export const PERF_SPAN_IDS = [
   "shell.support-reads",
   "shell.waitlist-nav",
   "shell.commissions-nav",
+  "shell.insurance-nav",
   "clients.identity",
   "clients.domain",
   "client-profile.identity",

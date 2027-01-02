@@ -902,6 +902,18 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Shown only while a studio uses insurance and to the people its owner allows. Global Search cannot check that, so use the dashboard link.",
   },
   {
+    route: "/insurance/claims",
+    reason: "Owner-only, and shown only while a studio uses insurance. Global Search cannot check that, so use the Insurance page's own links.",
+  },
+  {
+    route: "/insurance/month-end",
+    reason: "Owner-only, and shown only while a studio uses insurance. Global Search cannot check that, so use the Insurance page's own links.",
+  },
+  {
+    route: "/insurance/report",
+    reason: "Owner-only, and shown only while a studio uses insurance. Global Search cannot check that, so use the Insurance page's own links.",
+  },
+  {
     route: "/settings/subscription",
     reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
   },
