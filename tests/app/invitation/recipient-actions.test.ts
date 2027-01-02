@@ -1049,6 +1049,20 @@ describe("P3-A — the render gate is the authority gate", () => {
     expect((await loadInvitationAction(TOKEN)).kind).toBe("offer");
   });
 
+  it("a non-ASCII signature of the right length is refused, not thrown (HON-171)", async () => {
+    const [capability, ms] = signedCapability(TOKEN, CAPABILITY).split(".");
+    cookieJar.set("wl_proof_capability", `${capability}.${ms}.${"é".repeat(64)}`);
+    await expect(loadInvitationAction(TOKEN)).resolves.toMatchObject({ kind: "proof" });
+  });
+
+  it("a signature of the wrong length is refused (HON-171)", async () => {
+    const [capability, ms, sig] = signedCapability(TOKEN, CAPABILITY).split(".");
+    cookieJar.set("wl_proof_capability", `${capability}.${ms}.${sig.slice(0, 63)}`);
+    expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
+    cookieJar.set("wl_proof_capability", `${capability}.${ms}.${sig}0`);
+    expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
+  });
+
   it("a forged cookie cannot book either", async () => {
     cookieJar.set("wl_proof_capability", CAPABILITY);
     const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");

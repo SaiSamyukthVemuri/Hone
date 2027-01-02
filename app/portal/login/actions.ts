@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
 import {
+  clientIpFromHeaders,
   limitPortalMagicLink,
   RATE_LIMIT_MESSAGE,
 } from "@/lib/rate-limit/public";
@@ -168,17 +169,6 @@ export async function requestPortalMagicLinkAction(
   });
   await waitUntilMinimumElapsed(startedAt);
   return { ok: true, message: GENERIC_SUCCESS };
-}
-
-function clientIpFromHeaders(h: Headers): string {
-  const forwarded = h.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = h.get("x-real-ip");
-  if (realIp) return realIp.trim();
-  return "0.0.0.0";
 }
 
 function logSanitized(event: string, detail: Record<string, unknown>) {

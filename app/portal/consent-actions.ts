@@ -8,21 +8,11 @@ import { PORTAL_PAGE_CHANGED } from "@/lib/portal/page-changed";
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { refreshActiveCardAuthorizationPointersForSignature } from "@/lib/payment-methods/refresh-card-authorization-pointer";
+import { clientIpFromHeaders } from "@/lib/rate-limit/public";
 
 export type SignConsentFormResult =
   | { ok: true; signatureId: string }
   | { ok: false; error: string };
-
-function clientIpFromHeaders(h: Headers): string | null {
-  const forwarded = h.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = h.get("x-real-ip");
-  if (realIp) return realIp.trim();
-  return null;
-}
 
 export async function signConsentFormAction(
   formData: FormData,
