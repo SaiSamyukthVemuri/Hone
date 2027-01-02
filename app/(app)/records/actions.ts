@@ -16,8 +16,39 @@ export type RecordActionResult =
 
 const GENERIC_ERROR = "Couldn't save this record. Please try again.";
 
-function str(v: FormDataEntryValue | null, max = 2000): string {
+// Constraint: a limit here cuts silently, so only ids and dates take one; text uses refuseLongText.
+function str(v: FormDataEntryValue | null, max?: number): string {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
+}
+
+const TEXT_LIMITS: Readonly<Record<string, { label: string; max: number }>> = {
+  exposure_details: { label: "How the exposure occurred", max: 10_000 },
+  action_taken: { label: "Action taken", max: 10_000 },
+  notes: { label: "Notes", max: 10_000 },
+  exposed_person_full_name: { label: "Exposed person's full name", max: 200 },
+  exposed_person_address: { label: "Address", max: 400 },
+  exposed_person_phone: { label: "Phone", max: 60 },
+  staff_involved_name: { label: "Staff involved", max: 200 },
+  item_description: { label: "Item description", max: 300 },
+  manufacturer_name: { label: "Manufacturer name", max: 200 },
+  amount_purchased: { label: "Amount purchased", max: 100 },
+  lot_number: { label: "Lot #", max: 120 },
+  disinfectant_name: { label: "Disinfectant name", max: 200 },
+  concentration: { label: "Concentration", max: 100 },
+  operator_name: { label: "Operator name", max: 200 },
+};
+
+function refuseLongText(formData: FormData): { ok: false; error: string } | null {
+  for (const [field, { label, max }] of Object.entries(TEXT_LIMITS)) {
+    const length = str(formData.get(field)).replace(/\r\n/g, "\n").length;
+    if (length > max) {
+      return {
+        ok: false,
+        error: `Not saved. “${label}” is too long: ${length.toLocaleString("en-US")} characters, and the limit is ${max.toLocaleString("en-US")}. Shorten it and save again.`,
+      };
+    }
+  }
+  return null;
 }
 
 function resolveProbeKeyField(
@@ -63,7 +94,7 @@ async function resolveOperator(
   }
   return {
     operator_practitioner_id: null,
-    operator_name: str(formData.get("operator_name"), 200) || fallbackName,
+    operator_name: str(formData.get("operator_name")) || fallbackName,
   };
 }
 
@@ -78,8 +109,10 @@ export async function addSterileItemRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const datePurchased = dateStr(formData.get("date_purchased"));
-  const itemDescription = str(formData.get("item_description"), 300);
+  const itemDescription = str(formData.get("item_description"));
   if (!datePurchased || !itemDescription) {
     return {
       ok: false,
@@ -94,9 +127,9 @@ export async function addSterileItemRecordAction(
     studio_id: studioId,
     date_purchased: datePurchased,
     item_description: itemDescription,
-    manufacturer_name: str(formData.get("manufacturer_name"), 200),
-    amount_purchased: str(formData.get("amount_purchased"), 100),
-    lot_number: str(formData.get("lot_number"), 120),
+    manufacturer_name: str(formData.get("manufacturer_name")),
+    amount_purchased: str(formData.get("amount_purchased")),
+    lot_number: str(formData.get("lot_number")),
     expiry_date: expiry || null,
     date_discarded: dateStr(formData.get("date_discarded")) || null,
     notes: str(formData.get("notes")) || null,
@@ -120,8 +153,10 @@ export async function addDisinfectantRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const datePrepared = dateStr(formData.get("date_prepared"));
-  const name = str(formData.get("disinfectant_name"), 200);
+  const name = str(formData.get("disinfectant_name"));
   if (!datePrepared || !name) {
     return {
       ok: false,
@@ -143,7 +178,7 @@ export async function addDisinfectantRecordAction(
       studio_id: studioId,
       date_prepared: datePrepared,
       disinfectant_name: name,
-      concentration: str(formData.get("concentration"), 100),
+      concentration: str(formData.get("concentration")),
       discard_due_date: discardDue || null,
       date_discarded: discarded || null,
       operator_practitioner_id: operator.operator_practitioner_id,
@@ -159,7 +194,7 @@ export async function addDisinfectantRecordAction(
     discardIds.length > 0
       ? await discardPreviousDisinfectantBatches(supabase, studioId, discardIds, {
           disinfectant_name: name,
-          concentration: str(formData.get("concentration"), 100),
+          concentration: str(formData.get("concentration")),
           date_prepared: datePrepared,
         })
       : undefined;
@@ -217,8 +252,10 @@ export async function addExposureIncidentRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const incidentDate = dateStr(formData.get("incident_date"));
-  const exposedName = str(formData.get("exposed_person_full_name"), 200);
+  const exposedName = str(formData.get("exposed_person_full_name"));
   if (!incidentDate || !exposedName) {
     return {
       ok: false,
@@ -232,11 +269,11 @@ export async function addExposureIncidentRecordAction(
       studio_id: studioId,
       incident_date: incidentDate,
       exposed_person_full_name: exposedName,
-      exposed_person_address: str(formData.get("exposed_person_address"), 400),
-      exposed_person_phone: str(formData.get("exposed_person_phone"), 60),
+      exposed_person_address: str(formData.get("exposed_person_address")),
+      exposed_person_phone: str(formData.get("exposed_person_phone")),
       exposure_details: str(formData.get("exposure_details")),
       action_taken: str(formData.get("action_taken")),
-      staff_involved_name: str(formData.get("staff_involved_name"), 200),
+      staff_involved_name: str(formData.get("staff_involved_name")),
       notes: str(formData.get("notes")) || null,
       created_by_practitioner_id: practitionerId,
     });
@@ -280,9 +317,11 @@ export async function updateSterileItemRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const recordId = str(formData.get("record_id"), 60);
   const datePurchased = dateStr(formData.get("date_purchased"));
-  const itemDescription = str(formData.get("item_description"), 300);
+  const itemDescription = str(formData.get("item_description"));
   if (!recordId || !datePurchased || !itemDescription) {
     return {
       ok: false,
@@ -298,9 +337,9 @@ export async function updateSterileItemRecordAction(
     .update({
       date_purchased: datePurchased,
       item_description: itemDescription,
-      manufacturer_name: str(formData.get("manufacturer_name"), 200),
-      amount_purchased: str(formData.get("amount_purchased"), 100),
-      lot_number: str(formData.get("lot_number"), 120),
+      manufacturer_name: str(formData.get("manufacturer_name")),
+      amount_purchased: str(formData.get("amount_purchased")),
+      lot_number: str(formData.get("lot_number")),
       expiry_date: expiry || null,
       date_discarded: dateStr(formData.get("date_discarded")) || null,
       notes: str(formData.get("notes")) || null,
@@ -324,9 +363,11 @@ export async function updateDisinfectantRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const recordId = str(formData.get("record_id"), 60);
   const datePrepared = dateStr(formData.get("date_prepared"));
-  const name = str(formData.get("disinfectant_name"), 200);
+  const name = str(formData.get("disinfectant_name"));
   if (!recordId || !datePrepared || !name) {
     return {
       ok: false,
@@ -347,7 +388,7 @@ export async function updateDisinfectantRecordAction(
     .update({
       date_prepared: datePrepared,
       disinfectant_name: name,
-      concentration: str(formData.get("concentration"), 100),
+      concentration: str(formData.get("concentration")),
       discard_due_date: discardDue || null,
       date_discarded: discarded || null,
       operator_practitioner_id: operator.operator_practitioner_id,
@@ -380,9 +421,11 @@ export async function updateExposureIncidentRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const recordId = str(formData.get("record_id"), 60);
   const incidentDate = dateStr(formData.get("incident_date"));
-  const exposedName = str(formData.get("exposed_person_full_name"), 200);
+  const exposedName = str(formData.get("exposed_person_full_name"));
   if (!recordId || !incidentDate || !exposedName) {
     return {
       ok: false,
@@ -395,11 +438,11 @@ export async function updateExposureIncidentRecordAction(
     .update({
       incident_date: incidentDate,
       exposed_person_full_name: exposedName,
-      exposed_person_address: str(formData.get("exposed_person_address"), 400),
-      exposed_person_phone: str(formData.get("exposed_person_phone"), 60),
+      exposed_person_address: str(formData.get("exposed_person_address")),
+      exposed_person_phone: str(formData.get("exposed_person_phone")),
       exposure_details: str(formData.get("exposure_details")),
       action_taken: str(formData.get("action_taken")),
-      staff_involved_name: str(formData.get("staff_involved_name"), 200),
+      staff_involved_name: str(formData.get("staff_involved_name")),
       notes: str(formData.get("notes")) || null,
     })
     .eq("id", recordId)
