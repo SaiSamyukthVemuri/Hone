@@ -8,10 +8,10 @@ import {
   refundPendingCents,
   type StatementDocument,
 } from "@/lib/finance/statement-document";
-import { documentVisitTone, SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
+import { SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitStateLabel } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitStatus } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 
 type StatementArgs = Parameters<typeof loadOwnerClientStatement>[0];
@@ -93,7 +93,7 @@ export function billingViewFromStatement(
 ): Extract<BillingView, { ok: true }> {
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
   const visitRows = doc.visits.map((v) => {
-    const collected = visitCollectedCents(v.lines);
+    const status = visitStatus(v, visitCollectedCents(v.lines));
     const recorded = recordedCents(v.lines);
     return {
       sort: { startsAt: v.startsAt, appointmentId: v.appointmentId },
@@ -106,8 +106,8 @@ export function billingViewFromStatement(
         localDate: v.localDate,
         dateLabel: formatLocalDate(v.localDate),
         method: methodText(v.lines),
-        status: visitStateLabel(v.state, collected),
-        tone: documentVisitTone(v.state),
+        status: status.label,
+        tone: status.tone,
         amount: recorded === null ? null : format(recorded),
       } satisfies BillingRow,
     };

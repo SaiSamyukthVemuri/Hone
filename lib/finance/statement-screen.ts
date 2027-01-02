@@ -1,7 +1,8 @@
-import { feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
+import { REFUNDED_IN_FULL_LABEL, feeBasisLabel, formatLocalDate, refundedInFull, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { foldForSearch } from "@/lib/clients/name-search";
 import { AMOUNT_KINDS } from "@/lib/finance/statement";
+import { documentVisitTone, type VisitStatus } from "@/lib/finance/statement-methods";
 import { DIRECTORY_PAGE_SIZES, type FinderClient } from "@/lib/finance/statement-directory";
 import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
 import { resolveStatementMonth, type YearMonth } from "@/lib/finance/statement-period";
@@ -84,6 +85,10 @@ export const VISIT_STATE_LABEL: Record<VisitState, string> = {
 
 export function visitStateLabel(state: VisitState, collectedCents: number | null): string {
   return state === "confirmed_unpaid" && (collectedCents ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[state];
+}
+
+export function visitStatus(v: DocumentVisit, collectedCents: number | null): VisitStatus {
+  return refundedInFull(v) ? { label: REFUNDED_IN_FULL_LABEL, tone: "neutral" } : { label: visitStateLabel(v.state, collectedCents), tone: documentVisitTone(v.state) };
 }
 
 export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {

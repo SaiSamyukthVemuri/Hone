@@ -12,7 +12,7 @@ export type PortalMagicLinkEmail = {
   text: string;
 };
 
-const TTL_DESCRIPTION = "1 hour";
+export const PORTAL_SIGN_IN_LINK_TTL = "1 hour";
 
 export function buildPortalMagicLinkEmail(
   input: PortalMagicLinkEmailInput,
@@ -24,7 +24,7 @@ export function buildPortalMagicLinkEmail(
   const text =
     `Use this secure link to sign in to your ${studio} client portal:\n\n` +
     `${link}\n\n` +
-    `This link expires in ${TTL_DESCRIPTION}. ` +
+    `This link expires in ${PORTAL_SIGN_IN_LINK_TTL}. ` +
     `If you did not request this, you can ignore this email.\n\n` +
     `${studio} via Hone\n`;
 
@@ -53,7 +53,7 @@ export function buildPortalMagicLinkEmail(
           <a href="${linkH}" style="color:#6B6B6B; text-decoration:underline;">${linkH}</a>
         </td></tr>
         <tr><td style="padding:20px 0 24px 0; border-top:1px solid #E5E2DA; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.65; color:#6B6B6B;">
-          This link expires in ${TTL_DESCRIPTION}. If you did not request this, you can ignore this email.
+          This link expires in ${PORTAL_SIGN_IN_LINK_TTL}. If you did not request this, you can ignore this email.
         </td></tr>
         <tr><td style="padding-top:24px; border-top:1px solid #E5E2DA; font-family:-apple-system, system-ui, sans-serif; font-size:11px; letter-spacing:0.15em; text-transform:uppercase; color:#6B6B6B;">
           ${studioH} via Hone

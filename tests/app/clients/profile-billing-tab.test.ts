@@ -165,6 +165,7 @@ const props = (over: Record<string, unknown> = {}) => ({
   latestSignatures: [],
   cardSetupKeyOk: true,
   pricing: [],
+  today: "2026-12-12",
   canEditPricing: true,
   deletePricingAction: async () => {},
   addPricingAction: (async () => ({ ok: true })) as never,
@@ -191,11 +192,11 @@ describe("the Billing tab matches the reference layout", () => {
     expect(metrics).toContain(">3<");
   });
 
-  it("PD-P17-01: Net collected is the primary figure, with Gross collected and Refunded beside it", () => {
+  it("PD-P17-01: Net collected is the primary figure, with Gross collected and Refunds beside it", () => {
     const out = render({ billing: { ...billingViewFromStatement(doc, fmt), netCollected: "$70.00", grossCollected: "$100.00", refunded: "$30.00" } });
     const net = out.split('data-testid="billing-net-collected"')[1]!.split('data-testid="billing-outstanding"')[0]!;
     expect(net).toMatch(/<strong[^>]*>\$70\.00<\/strong>/);
-    expect(net).toMatch(/data-testid="billing-collected-breakdown"[^>]*>Gross collected \$100\.00 · Refunded \$30\.00<\/span>/);
+    expect(net).toMatch(/data-testid="billing-collected-breakdown"[^>]*>Gross collected \$100\.00 · Refunds \$30\.00<\/span>/);
     expect(out).not.toContain("billing-total-paid");
   });
 
@@ -208,6 +209,14 @@ describe("the Billing tab matches the reference layout", () => {
     expect(aside!.indexOf("Payment method")).toBeLessThan(aside!.indexOf("Pricing"));
     expect(aside).toContain("No custom pricing. Studio defaults apply.");
     expect(aside).toContain("Add pricing");
+  });
+
+  it("warns under the prices when one service has two prices from the same date, and not for a later price", () => {
+    const price = (id: string, effective_from: string, price_cents: number) => ({ id, service_name: "Electrolysis", effective_from, price_cents, notes: null });
+    const warning = "Electrolysis has more than one price from the same date (";
+    expect(render({ pricing: [price("p1", "2026-12-01", 9000), price("p2", "2026-12-01", 7000)] })).toContain(warning);
+    expect(render({ pricing: [price("p1", "2026-12-01", 9000), price("p2", "2026-12-02", 7000)] })).not.toContain(warning);
+    expect(render({ pricing: [price("p1", "2026-12-20", 9000), price("p2", "2026-12-20", 7000)] })).not.toContain(warning);
   });
 
   it("never renders the statement's own client name", () => {
@@ -258,7 +267,7 @@ describe("a partly paid visit reads Part paid, never Not paid", () => {
 });
 
 describe("a fully refunded payment stays a recorded payment (Codex 4901505065)", () => {
-  it("counts the refunded card payment, keeps its method and its amount, and agrees with Gross collected, Refunded and Net collected", async () => {
+  it("counts the refunded card payment, keeps its method and its amount, and agrees with Gross collected, Refunds and Net collected", async () => {
     const { buildStatementDocument } = await import("@/lib/finance/statement-document");
     const r = buildStatementDocument({
       studioId: "s", identity: { studioName: "S", legalEntityName: null, address: null, contactEmail: null }, client: { id: "c", name: "C" },

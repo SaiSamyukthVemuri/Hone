@@ -72,7 +72,7 @@ describe("the visits and the card", () => {
     expect(card.indexOf("h-[7px]")).toBeLessThan(card.indexOf("<span>Card</span>"));
     expect(card).toContain("Collected by method");
     expect(out).not.toContain("How it was paid");
-    expect(card).toMatch(/<p class="sr-only">Gross collected \$180\.00( CAD)? · Refunded \$0\.00( CAD)? · Net collected \$180\.00( CAD)?<\/p>/);
+    expect(card).toMatch(/<p class="sr-only">Gross collected \$180\.00( CAD)? · Refunds \$0\.00( CAD)? · Net collected \$180\.00( CAD)?<\/p>/);
   });
   it("without a studio name the line is only the visit count", () => {
     expect(html(three())).toMatch(/>3 visits<\/p>/);
@@ -212,7 +212,7 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     const d = docFor([visit("a1", "2026-11-03", "09:00"), visit("a2", "2026-11-19", "09:00", { lines: [] })]);
     const out = paper(d);
     expect(out).toContain("Gross collected $60.00");
-    expect(out).toContain("Refunded $0.00 · Net collected $60.00");
+    expect(out).toContain("Refunds $0.00 · Net collected $60.00");
     expect(out).toMatch(/>1 visit awaiting payment confirmation</);
     expect(out).not.toMatch(/\$60\.00( CAD)? paid/);
     expect(out).toMatch(/Balance due is not shown yet/);
@@ -245,7 +245,7 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     expect(csv).not.toMatch(/latestFirst|formatClock12h/);
   });
 });
-describe("Collected / Refunded / Net on the statement and its print paper", () => {
+describe("Gross collected / Refunds / Net collected on the statement and its print paper", () => {
   const printed = (d: ReturnType<typeof docFor>) => renderToStaticMarkup(createElement(StatementPrintView as never, { document: d, offDocumentWithMoney: 0, backHref: "/x", format: fmt, timezone: "America/Toronto", currency: "cad", monthLabel: "November 2026" } as never));
   it("a legacy fully refunded card payment: Collected is what was received, Net is zero", () => {
     const out = html(docFor([visit("l1", "2026-11-17", "11:00", { lines: [{ kind: "refunded_card_session", cents: 6000, source: "card" }] })]));
@@ -261,18 +261,18 @@ describe("Collected / Refunded / Net on the statement and its print paper", () =
     expect(printed(single)).toContain("The Collected column shows the original payment when refunds appear on separate lines. A card payment listed only as a full refund contributes zero.");
     expect(printed(single)).toContain('<td class="py-1 text-right tabular-nums">N/A</td>');
   });
-  it("once the refund is confirmed: Refunded $40.00, Net $185.00, no pending line and no not-final note, on both", () => {
+  it("once the refund is confirmed: Refunds $40.00, Net collected $185.00, no pending line and no not-final note, on both", () => {
     const confirmed = docFor([visit("p1", "2026-11-17", "11:00", {
       feeCandidates: [{ source: "settlement_quote", cents: 22500 }],
       lines: [{ kind: "collected_card_session", cents: 10000, source: "card" }, { kind: "collected_cash", cents: 12500, source: "settlement" }, { kind: "refunded_partial", cents: 4000, source: "settlement" }],
     })]);
     for (const out of [html(confirmed), printed(confirmed)]) {
       expect(out).not.toContain("Refund pending");
-      expect(out).not.toContain("Not counted in Refunded or Net");
+      expect(out).not.toContain("Not counted in Refunds or Net collected");
     }
     expect(confirmed.totals.originalPaidCents).toBe(22500);
     expect(confirmed.totals.paidCents).toBe(22500);
     expect(html(confirmed)).toMatch(/data-testid="statement-money-net">\$185\.00</);
-    expect(printed(confirmed)).toContain("Refunded $40.00 · Net collected $185.00");
+    expect(printed(confirmed)).toContain("Refunds $40.00 · Net collected $185.00");
   });
 });

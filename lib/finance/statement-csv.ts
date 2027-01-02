@@ -62,7 +62,7 @@ export const STATEMENT_CSV_COLUMNS_V2: readonly string[] = fileColumns(CSV_COLUM
 function collectedRows(doc: StatementDocument, format: StatementCsvFormat): string[][] {
   if (format === "legacy") return [["Paid", decimalAmount(doc.totals.paidCents)], ["Refunded", decimalAmount(doc.totals.refundedCents)]];
   const collected = collectedFigures(doc);
-  return [["Gross collected", decimalAmount(collected.grossCents)], ["Refunded", decimalAmount(collected.refundedCents)], ["Net collected", decimalAmount(collected.netCents)]];
+  return [["Gross collected", decimalAmount(collected.grossCents)], ["Refunds", decimalAmount(collected.refundedCents)], ["Net collected", decimalAmount(collected.netCents)]];
 }
 
 export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney = 0, format: StatementCsvFormat = "legacy"): string[][] {

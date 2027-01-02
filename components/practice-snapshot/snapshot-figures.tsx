@@ -70,7 +70,7 @@ export function SnapshotFigures({ studioId }: { studioId: string }) {
           <summary className="flex min-h-11 w-fit cursor-pointer items-center underline-offset-4 hover:underline">How these are counted</summary>
           <div className="flex max-w-prose flex-col gap-1.5 pb-1">
             <p>Booked value is the price of confirmed and finished visits. Cancelled visits and no-shows are left out.</p>
-            <p>Collected is the money received for the visits of those days, with tax and fees, less refunds. It counts on the day of the visit, not the day it was paid.</p>
+            <p>Net collected is gross collected less refunds: the money received for the visits of those days, with tax and fees, minus what was returned. It counts on the day of the visit, not the day it was paid.</p>
             <p>Analytics lists part refunds beside its collected figure, so it can show more.</p>
           </div>
         </details>
@@ -88,7 +88,7 @@ function Figures({ view, loading }: { view: SnapshotView | null; loading: boolea
         <tr className="text-xs text-fg-muted">
           <th scope="col" className="w-[42%] pb-1 text-left font-normal"><span className="sr-only">Period</span></th>
           <th scope="col" className="pb-1 text-right font-normal">Booked value</th>
-          <th scope="col" className="pb-1 text-right font-normal">Collected</th>
+          <th scope="col" className="pb-1 text-right font-normal">Net collected</th>
         </tr>
       </thead>
       <tbody>

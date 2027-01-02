@@ -30,7 +30,7 @@ afterEach(() => { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(
 describe("the six figures", () => {
   it("the page's own HTML has the frame and no amount", () => {
     const html = renderToString(createElement(SnapshotFigures, { studioId: "s1" }));
-    for (const part of ["Practice snapshot", "Today", "This week", "This month", "Booked value", "Collected"]) expect(html).toContain(part);
+    for (const part of ["Practice snapshot", "Today", "This week", "This month", "Booked value", "Net collected", "gross collected less refunds"]) expect(html).toContain(part);
     expect(html).not.toMatch(/\$\d/);
   });
   it("shows three periods with their dates, each booked and collected, for this page's studio", async () => {

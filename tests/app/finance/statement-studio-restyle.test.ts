@@ -171,7 +171,7 @@ describe("nothing was removed: every breakdown label, note and the verified sent
     for (const label of ["Refunded in full: session payments", "Waived (owner-attested as forgiven)", "In another currency (not summed)", "Marked still owing (a note, not an amount)", "By practitioner", "Pat Synthetic", "Reconciliation:"]) {
       expect(out, label).toContain(label);
     }
-    expect(out.match(/Collected in total: \$1,000\.00 CAD/g)?.length).toBe(2);
+    expect(out.match(/Gross collected \$1,000\.00 CAD · Refunds \$0\.00 CAD · Net collected \$1,000\.00 CAD/g)?.length).toBe(2);
   });
 });
 describe("the chrome", () => {

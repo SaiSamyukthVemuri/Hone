@@ -1,3 +1,4 @@
+import { bucketMoneySummary } from "@/lib/finance/statement-methods";
 import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
 import { addDays } from "@/lib/booking/tz";
 import { statementCsvLine } from "@/lib/finance/statement-csv";
@@ -59,11 +60,8 @@ const PAYMENT_VIA: Partial<Record<StatementKind, MoneyVia>> = {
 export const METHOD_LABEL: Record<MoneyVia, string> = { card: "Card", cash: "Cash", e_transfer: "E-transfer", other: "Other" };
 
 export function quickbooksTotalsFromStatement(bucket: StatementBucket): { paymentsCents: number; refundsCents: number; netCents: number } {
-  const k = bucket.kinds;
-  const fullCardRefunds = k.refunded_card_session.cents + k.refunded_card_fee.cents;
-  const paymentsCents = bucket.collectedCents + fullCardRefunds;
-  const refundsCents = -(fullCardRefunds + k.refunded_partial.cents);
-  return { paymentsCents, refundsCents, netCents: paymentsCents + refundsCents };
+  const { collectedCents, refundedCents, netCents } = bucketMoneySummary(bucket);
+  return { paymentsCents: collectedCents, refundsCents: 0 - refundedCents, netCents };
 }
 
 function rowsForLine(line: StatementMoneyLine, visit: QuickbooksVisit): QuickbooksRow[] {

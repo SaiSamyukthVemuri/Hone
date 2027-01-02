@@ -1,5 +1,6 @@
 import { UNKNOWN_REASON_COPY, type StatementDocument } from "@/lib/finance/statement-document";
 import type { StatementBucket, StatementKind } from "@/lib/finance/statement";
+import { statementMoneySummary, type VisitMoneySummary } from "@/lib/billing/visit-money";
 import { STATEMENT_METHOD_LABELS } from "@/lib/finance/statement-copy";
 
 const COLLECTED: readonly StatementKind[] = ["collected_card_session", "collected_card_fee", "collected_cash", "collected_e_transfer", "collected_other_external"];
@@ -27,10 +28,30 @@ export function methodBreakdown(doc: Pick<StatementDocument, "visits" | "feeItem
   return shares.length > 0 && sum === total ? shares : null;
 }
 
-export function bucketMethodBreakdown(bucket: Pick<StatementBucket, "kinds" | "collectedCents">): MethodShare[] | null {
-  const shares = COLLECTED.filter((k) => bucket.kinds[k].cents > 0).map((k) => ({ kind: k, label: STATEMENT_METHOD_LABELS[k as keyof typeof STATEMENT_METHOD_LABELS], cents: bucket.kinds[k].cents }));
+type BucketMoney = Pick<StatementBucket, "kinds" | "collectedCents">;
+
+export function paymentsToCheck({ kinds }: Pick<StatementBucket, "kinds">): number {
+  return kinds.unresolved.count + kinds.unreadable.count + kinds.other_currency.count;
+}
+
+export const paymentsToCheckText = (n: number) => `${n} ${n === 1 ? "payment or refund" : "payments or refunds"} to check, left out`;
+
+// Constraint: collectedCents leaves out payments refunded in full, so they are added back to get gross.
+export function bucketMoneySummary({ kinds, collectedCents }: BucketMoney): VisitMoneySummary {
+  const partRefunds = kinds.refunded_partial.cents;
+  const refunds = kinds.refunded_card_session.cents + kinds.refunded_card_fee.cents + partRefunds;
+  return statementMoneySummary({ paidCents: collectedCents, refundedCents: refunds }, partRefunds, 0);
+}
+
+export function bucketMethodBreakdown(bucket: BucketMoney): MethodShare[] | null {
+  const byKind = new Map<StatementKind, number>();
+  for (const [k, { cents }] of Object.entries(bucket.kinds) as [StatementKind, { cents: number }][]) {
+    const kind = collectionMethod(k, "gross");
+    if (COLLECTED.includes(kind)) byKind.set(kind, (byKind.get(kind) ?? 0) + cents);
+  }
+  const shares = COLLECTED.filter((k) => (byKind.get(k) ?? 0) > 0).map((k) => ({ kind: k, label: STATEMENT_METHOD_LABELS[k as keyof typeof STATEMENT_METHOD_LABELS], cents: byKind.get(k) as number }));
   const sum = shares.reduce((n, x) => n + x.cents, 0);
-  return shares.length > 0 && sum === bucket.collectedCents ? shares : null;
+  return shares.length > 0 && sum === bucketMoneySummary(bucket).collectedCents ? shares : null;
 }
 
 export function visitCollectedCents(lines: readonly { kind: StatementKind; cents: number | null }[]): number | null {

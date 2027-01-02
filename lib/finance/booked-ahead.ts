@@ -14,6 +14,7 @@ import { aheadPrice, bookedMinutes, buildAhead, type Ahead } from "./booked-ahea
 import { loadPracticeMoneyFigures } from "./practice-money";
 import { quickbooksTotalsFromStatement } from "./quickbooks-export";
 import { buildStatement, type Statement } from "./statement";
+import { paymentsToCheck } from "./statement-methods";
 import { readAppointmentsKeyset, readMoneyForAppointments } from "./statement-money-read";
 
 type StudioRef = { id: string; timezone: string };
@@ -144,7 +145,7 @@ export function netCollected({ all, reconciliation }: Statement): NetCollected |
   if (![paymentsCents, refundsCents, netCents].every(Number.isSafeInteger)) return null;
   return {
     cents: netCents,
-    toCheck: all.kinds.unresolved.count + all.kinds.unreadable.count + all.kinds.other_currency.count,
+    toCheck: paymentsToCheck(all),
     ...(refundsCents < 0 ? { refunds: { paid: paymentsCents, returned: -refundsCents } } : {}),
   };
 }
