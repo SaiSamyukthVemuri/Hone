@@ -1,155 +1,88 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
-const ROOT = path.resolve(__dirname, "../..");
-const SCRIPT = path.join(ROOT, "scripts/ci/supabase-start-bind-retry.sh");
-const BIND_ERROR =
-  'failed to start docker container "supabase_inbucket_x": Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint supabase_inbucket_x (abc): failed to bind host port for 0.0.0.0:54324:172.18.0.5:8025/tcp: address already in use';
-type Attempt = { out: string; rc: number };
-function run(attempts: Attempt[], args = ["supabase", "start", "-x", "studio"]) {
-  const dir = makeTmpDir("bind-retry-");
-  const calls = path.join(dir, "calls");
-  writeFileSync(calls, "");
-  attempts.forEach((a, i) => {
-    writeFileSync(path.join(dir, `out${i + 1}`), a.out);
-    writeFileSync(path.join(dir, `rc${i + 1}`), String(a.rc));
+
+type Step = { id?: string; run?: string; uses?: string };
+const yaml = createRequire(path.resolve("package.json"))("js-yaml") as {
+  load(source: string): { jobs: Record<string, { steps: Step[] }> };
+};
+const collision = (port: number) =>
+  `failed to bind host port for 0.0.0.0:${port}:172.18.0.5:8025/tcp: address already in use`;
+
+describe.each([
+  ["nightly", "full-matrix", "start"],
+  ["restore-drill", "restore-drill", "start -x studio,realtime,edge-runtime,logflare,vector,imgproxy,mailpit,postgres-meta,supavisor"],
+])("%s Supabase startup", (file, job, args) => {
+  const source = readFileSync(`.github/workflows/${file}.yml`, "utf8");
+  const { steps } = yaml.load(source).jobs[job];
+  const index = steps.findIndex((step) => step.id === "sb_start");
+  const start = steps[index];
+  const nightly = file === "nightly";
+
+  it("uses one direct CLI call and always logs out before failure diagnostics", () => {
+    expect(steps.filter((s) => /\bsupabase\s+start\b/.test(s.run ?? ""))).toEqual([start]);
+    expect(steps[index - (nightly ? 2 : 1)].uses).toMatch(/^docker\/login-action@/);
+    expect(start).toEqual({
+      name: expect.any(String), id: "sb_start", shell: "bash",
+      ...(nightly ? { if: "matrix.needs_supabase" } : {}),
+      run: `supabase ${args} 2>&1 | tee "$RUNNER_TEMP/supabase-start.log"`,
+    });
+    expect(steps[index + 1]).toEqual({
+      name: expect.any(String), if: nightly ? "always() && matrix.needs_supabase" : "always()",
+      run: "docker logout ghcr.io",
+    });
+    expect(steps[index + 2]).toEqual({
+      name: expect.any(String),
+      if: `failure() && ${nightly ? "matrix.needs_supabase && " : ""}steps.sb_start.outcome == 'failure'`,
+      run: "ss -tan '( sport >= :54320 and sport <= :54329 )' || true\n" +
+        "docker ps -a --format '{{.Names}}\\t{{.Status}}\\t{{.Ports}}' || true\n",
+    });
   });
-  const fake = path.join(dir, "supabase");
-  writeFileSync(
-    fake,
-    `#!/usr/bin/env bash
-echo "$*" >> "${calls}"
-if [ "$1" = "stop" ]; then exit 0; fi
-n=$(grep -c '^start' "${calls}")
-cat "${dir}/out$n" 2>/dev/null
-exit "$(cat "${dir}/rc$n" 2>/dev/null || echo 0)"
-`,
-  );
-  chmodSync(fake, 0o755);
-  const docker = path.join(dir, "docker");
-  writeFileSync(docker, "#!/usr/bin/env bash\nexit 0\n");
-  chmodSync(docker, 0o755);
-  const res = spawnSync("bash", [SCRIPT, ...args], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: `${dir}:${process.env.PATH}`,
-      SUPABASE_BIND_RETRY_DELAY_SECONDS: "0",
-    },
+
+  it("cannot retry starts, resets or tests through the old wrapper", () => {
+    expect(source).not.toContain("supabase-start-bind-retry.sh");
+    expect(existsSync("scripts/ci/supabase-start-bind-retry.sh")).toBe(false);
   });
-  const log = readFileSync(calls, "utf8").trim().split("\n").filter(Boolean);
-  return {
-    rc: res.status,
-    out: `${res.stdout}${res.stderr}`,
-    starts: log.filter((l) => l.startsWith("start")).length,
-    stops: log.filter((l) => l.startsWith("stop")).length,
-  };
-}
-describe("supabase start bind-collision retry", () => {
-  it("a clean start runs once and never stops the stack", () => {
-    const r = run([{ out: "Started supabase local development setup.", rc: 0 }]);
-    expect(r).toMatchObject({ rc: 0, starts: 1, stops: 0 });
-    expect(r.out).not.toMatch(/::warning/);
-  });
-  it("a bind collision is retried exactly once, loudly, and recovers", () => {
-    const r = run([
-      { out: BIND_ERROR, rc: 1 },
-      { out: "Started supabase local development setup.", rc: 0 },
-    ]);
-    expect(r).toMatchObject({ rc: 0, starts: 2, stops: 1 });
-    expect(r.out).toMatch(/::warning title=Supabase port-bind collision \(retrying once\)::.*54324/);
-    expect(r.out).toMatch(/::warning title=Supabase port-bind collision \(recovered\)::/);
-  });
-  it("a second collision fails the step: one retry, never two", () => {
-    const r = run([
-      { out: BIND_ERROR, rc: 1 },
-      { out: BIND_ERROR, rc: 1 },
-      { out: "Started", rc: 0 },
-    ]);
-    expect(r.rc).toBe(1);
-    expect(r.starts).toBe(2);
-    expect(r.out).not.toMatch(/\(recovered\)/);
-  });
-  it("any other failure is NOT retried and keeps its own exit code", () => {
-    const r = run([
-      { out: "Applying migration 0099_x.sql...\nERROR: syntax error at or near", rc: 3 },
-      { out: "Started", rc: 0 },
-    ]);
-    expect(r).toMatchObject({ rc: 3, starts: 1, stops: 0 });
-    expect(r.out).not.toMatch(/::warning/);
-  });
-  it("an address-in-use on a non-Supabase port is NOT retried", () => {
-    const r = run([
-      { out: BIND_ERROR.replace("0.0.0.0:54324", "0.0.0.0:8080"), rc: 1 },
-      { out: "Started", rc: 0 },
-    ]);
-    expect(r).toMatchObject({ rc: 1, starts: 1, stops: 0 });
-  });
-  it("refuses to wrap anything but `supabase start`", () => {
-    expect(run([], ["supabase", "db", "reset", "--local"]).rc).toBe(2);
-    expect(run([], ["npm", "run", "test:e2e"]).rc).toBe(2);
-  });
-});
-describe("--after-failed-start: the retry decision from a prior start's log", () => {
-  function prior(text: string) {
-    const f = path.join(makeTmpDir("bind-prior-"), "start.log");
-    writeFileSync(f, text);
-    return f;
-  }
-  const args = (log: string) => ["--after-failed-start", log, "supabase", "start", "-x", "studio"];
-  it("a logged bind collision: stops the partial stack and starts exactly once more", () => {
-    const r = run([{ out: "Started supabase local development setup.", rc: 0 }], args(prior(BIND_ERROR)));
-    expect(r).toMatchObject({ rc: 0, starts: 1, stops: 1 });
-    expect(r.out).toMatch(/::warning title=Supabase port-bind collision \(retrying once\)::.*54324/);
-    expect(r.out).toMatch(/\(recovered\)/);
-  });
-  it("a second collision still fails: one retry in total, never two", () => {
-    const r = run([{ out: BIND_ERROR, rc: 1 }, { out: "Started", rc: 0 }], args(prior(BIND_ERROR)));
-    expect(r).toMatchObject({ rc: 1, starts: 1, stops: 1 });
-  });
-  it("any other logged failure is NOT retried: it fails without starting again", () => {
-    const r = run([{ out: "Started", rc: 0 }], args(prior("Error: toomanyrequests")));
-    expect(r).toMatchObject({ rc: 1, starts: 0, stops: 0 });
-    expect(r.out).toMatch(/::error title=Supabase start failed::/);
-  });
-  it("refuses a missing log or anything but `supabase start`", () => {
-    expect(run([], ["--after-failed-start", "/nonexistent/start.log", "supabase", "start"]).rc).toBe(2);
-    expect(run([], ["--after-failed-start", prior(BIND_ERROR), "supabase", "db", "reset"]).rc).toBe(2);
-  });
-});
-describe("workflow wiring", () => {
-  const workflows = [".github/workflows/ci.yml", ".github/workflows/nightly.yml"].map(
-    (f) => [f, readFileSync(path.join(ROOT, f), "utf8")] as const,
-  );
-  it("every `supabase start` is a direct logged-in call paired with ONE credential-free retry", () => {
-    const LOG = '"$RUNNER_TEMP/supabase-start.log"';
-    let direct = 0;
-    for (const [file, text] of workflows) {
-      const firsts: string[] = [];
-      const retries: string[] = [];
-      for (const line of text.split("\n")) {
-        if (line.trim().startsWith("#")) continue;
-        if (!/\bsupabase start\b/.test(line)) continue;
-        const d = line.match(/^        run: (supabase start[^|]*?) 2>&1 \| tee "\$RUNNER_TEMP\/supabase-start\.log"$/);
-        const r = line.match(/^        run: bash scripts\/ci\/supabase-start-bind-retry\.sh --after-failed-start "\$RUNNER_TEMP\/supabase-start\.log" (supabase start.*)$/);
-        expect(d || r, `${file}: ${line}`).toBeTruthy();
-        if (d) firsts.push(d[1]);
-        if (r) retries.push(r[1]);
+
+  it.each([
+    ["Started supabase local development setup.", 0],
+    [collision(54322), 42],
+    [collision(54324), 1],
+    [collision(56522), 2],
+    [collision(8080), 7],
+    ["Applying migration 0099_x.sql...\nERROR: syntax error at or near", 3],
+    ["Error: toomanyrequests", 9],
+  ] as const)("logs and preserves the first result for %s", (message, code) => {
+    const dir = makeTmpDir("start-");
+    const result = spawnSync("/bin/bash", ["-eo", "pipefail", "-c", `
+      tee() { command -p tee "$@"; }
+      supabase() {
+        echo "$*" >> calls
+        echo "$MESSAGE" >&2
+        return "$CODE"
       }
-      expect(retries, file).toEqual(firsts);
-      expect(text, file).toContain(LOG);
-      direct += firsts.length;
-    }
-    expect(direct).toBeGreaterThanOrEqual(6);
+      ${start.run}
+    `], { cwd: dir, encoding: "utf8", env: {
+      NODE_ENV: "test", PATH: dir, RUNNER_TEMP: dir, MESSAGE: message, CODE: String(code),
+    } });
+    expect(result.status).toBe(code);
+    expect(readFileSync(path.join(dir, "calls"), "utf8")).toBe(args + "\n");
+    expect(result.stdout).toBe(message + "\n");
+    expect(readFileSync(path.join(dir, "supabase-start.log"), "utf8")).toBe(result.stdout);
+    expect(start).not.toHaveProperty("continue-on-error");
   });
-  it("the wrapper wraps nothing else: no reset or test step is retried", () => {
-    for (const [file, text] of workflows) {
-      for (const line of text.split("\n")) {
-        const m = line.match(/supabase-start-bind-retry\.sh\s+(.*)$/);
-        if (m) expect(m[1], file).toMatch(/^--after-failed-start "\$RUNNER_TEMP\/supabase-start\.log" supabase start\b/);
-      }
-    }
+
+  it("fails when the log cannot be written even if the CLI succeeds", () => {
+    const dir = makeTmpDir("start-");
+    const result = spawnSync("/bin/bash", ["-eo", "pipefail", "-c", `
+      tee() { command -p tee "$@"; }
+      supabase() { echo Started; }
+      ${start.run}
+    `], { cwd: dir, encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, RUNNER_TEMP: path.join(dir, "missing") } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("supabase-start.log");
   });
 });

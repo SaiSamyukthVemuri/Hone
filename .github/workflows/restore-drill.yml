@@ -53,6 +53,30 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      - name: Reserve local Supabase ports
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=net.ipv4.ip_local_reserved_ports
+          before=$(sysctl -n "$key")
+          sudo -n sysctl -qw "$key=${before:+$before,}54320-54329,56520-56529"
+          after=$(sysctl -n "$key")
+          # Linux coalesces overlapping and adjacent ranges on readback.
+          python3 -I - "$before" "$after" <<'PYTHON'
+          import sys
+
+          def ports(value):
+              result = set()
+              for entry in value.split(",") if value else []:
+                  first, _, last = entry.partition("-")
+                  result.update(range(int(first), int(last or first) + 1))
+              return result
+
+          expected = ports(sys.argv[1]) | set(range(54320, 54330)) | set(range(56520, 56530))
+          if not expected <= ports(sys.argv[2]):
+              sys.exit("Incomplete ip_local_reserved_ports after reserving Supabase ports")
+          PYTHON
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,7 +106,6 @@ jobs:
       # them cached. Same service set as the drill's EXCLUDE list.
       - name: Start local Supabase stack (pre-pull the drill's images)
         id: sb_start
-        continue-on-error: true
         shell: bash
         run: supabase start -x studio,realtime,edge-runtime,logflare,vector,imgproxy,mailpit,postgres-meta,supavisor 2>&1 | tee "$RUNNER_TEMP/supabase-start.log"
 
@@ -90,9 +113,11 @@ jobs:
         if: always()
         run: docker logout ghcr.io
 
-      - name: Retry Supabase start once on a port-bind collision (no credential)
-        if: steps.sb_start.outcome == 'failure'
-        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start -x studio,realtime,edge-runtime,logflare,vector,imgproxy,mailpit,postgres-meta,supavisor
+      - name: Show sockets and containers after a failed Supabase start
+        if: failure() && steps.sb_start.outcome == 'failure'
+        run: |
+          ss -tan '( sport >= :54320 and sport <= :54329 )' || true
+          docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Ports}}' || true
 
       - name: Stop the pre-pull stack (its images stay cached)
         run: supabase stop --no-backup
