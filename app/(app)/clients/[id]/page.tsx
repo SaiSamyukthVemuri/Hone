@@ -1075,6 +1075,7 @@ export default async function ClientCheatSheetPage({
           latestSignatures={consentLatestSignatures}
           cardSetupKeyOk={cardSetupKeyOk}
           pricing={pricing}
+          today={today}
           canEditPricing={practitioner.role === "owner"}
           deletePricingAction={deleteClientPricingAction}
           addPricingAction={addClientPricingAction}
