@@ -82,6 +82,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
   const [currentPractitionerId, setCurrentPractitionerId] = useState<string>("");
   const [holderMustBeValid, setHolderMustBeValid] = useState(true);
   const loadReq = useRef(0);
+  const openedWith = useRef<{ practitionerId: string | null } | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -132,7 +133,8 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
         setReassignEnabled(res.reassignEnabled);
         setEligible(res.eligiblePractitioners);
         setHolderMustBeValid(res.holderMustBeValid);
-        setCurrentPractitionerId(res.currentPractitionerId ?? "");
+        openedWith.current ??= { practitionerId: res.currentPractitionerId };
+        setCurrentPractitionerId(openedWith.current.practitionerId ?? "");
         if (forTarget === null && res.reassignEnabled) {
           setTarget(res.currentPractitionerValid ? (res.currentPractitionerId ?? "") : "");
         }
@@ -160,6 +162,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     setEligible([]);
     setTarget("");
     setCurrentPractitionerId("");
+    openedWith.current = null;
     load(currentLocalDate, null);
     const t = window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus(), 0);
     return () => window.clearTimeout(t);
@@ -314,6 +317,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           mode: submitMode,
           outsideAvailabilityConfirmed: ack,
           targetPractitionerId: reassignEnabled ? target : null,
+          expectedPractitionerId: openedWith.current?.practitionerId,
           sameDayAck,
         });
       } catch {

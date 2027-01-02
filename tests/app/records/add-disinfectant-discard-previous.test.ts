@@ -57,6 +57,8 @@ function form(over: Record<string, string | string[]> = {}): FormData {
     disinfectant_name: "Synthetic Spray",
     concentration: "1:10",
     discard_due_date: "2026-12-31",
+    operator_practitioner_id: "__other__",
+    operator_name: "Member A",
     ...over,
   };
   for (const [k, v] of Object.entries(base)) {

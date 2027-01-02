@@ -237,7 +237,7 @@ function OperatorPicker({
     !!defaultPractitionerId && staff.some((s) => s.id === defaultPractitionerId);
   const initial = savedIsStaff
     ? (defaultPractitionerId as string)
-    : defaultName
+    : defaultName !== undefined
       ? OTHER_OPERATOR
       : currentPractitionerId;
   const [sel, setSel] = useState(initial);
@@ -258,6 +258,11 @@ function OperatorPicker({
               {s.id === currentPractitionerId ? " (you)" : ""}
             </option>
           ))}
+          {!isOther && !staff.some((s) => s.id === sel) && (
+            <option value={sel}>
+              {(sel === defaultPractitionerId && defaultName) || "No longer in this list"}
+            </option>
+          )}
           <option value={OTHER_OPERATOR}>Other (type a name)</option>
         </select>
       </label>

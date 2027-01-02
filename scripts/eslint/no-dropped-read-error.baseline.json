@@ -35,9 +35,6 @@
   "app/(app)/clients/new/actions.ts": [
     "createClientAction { data: winner } from(\"clients\")"
   ],
-  "app/(app)/records/actions.ts": [
-    "resolveOperator { data } from(\"practitioners\")"
-  ],
   "app/(app)/settings/availability/actions.ts": [
     "describeRecurringConflict { data } rpc(\"find_recurring_break_conflict\")",
     "describeTimedConflict { data } rpc(\"find_scoped_calendar_conflict\")"

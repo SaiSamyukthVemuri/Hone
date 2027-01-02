@@ -208,6 +208,7 @@ export async function moveAppointmentAction(input: {
   mode: MoveMode;
   outsideAvailabilityConfirmed: boolean;
   targetPractitionerId?: string | null;
+  expectedPractitionerId?: string | null;
   sameDayAck?: string | null;
 }): Promise<MoveAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
@@ -262,6 +263,17 @@ export async function moveAppointmentAction(input: {
     if (!outsideAvailabilityConfirmed) {
       return { ok: false, error: "Confirm that you want to override regular availability." };
     }
+  }
+
+  // Constraint: an older page sends no expected practitioner, so the one it shows stands in for it.
+  const openedWith =
+    input.expectedPractitionerId === undefined ? (requestedTarget ?? appt.practitioner_id) : input.expectedPractitionerId;
+  if (openedWith !== appt.practitioner_id) {
+    return {
+      ok: false,
+      code: "stale",
+      error: "This appointment was given to another practitioner after you opened it. Refresh the page and try again.",
+    };
   }
 
   let target: string | null = null;

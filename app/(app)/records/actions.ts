@@ -16,8 +16,39 @@ export type RecordActionResult =
 
 const GENERIC_ERROR = "Couldn't save this record. Please try again.";
 
-function str(v: FormDataEntryValue | null, max = 2000): string {
+// Constraint: a limit here cuts silently, so only ids and dates take one; text uses refuseLongText.
+function str(v: FormDataEntryValue | null, max?: number): string {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
+}
+
+const TEXT_LIMITS: Readonly<Record<string, { label: string; max: number }>> = {
+  exposure_details: { label: "How the exposure occurred", max: 10_000 },
+  action_taken: { label: "Action taken", max: 10_000 },
+  notes: { label: "Notes", max: 10_000 },
+  exposed_person_full_name: { label: "Exposed person's full name", max: 200 },
+  exposed_person_address: { label: "Address", max: 400 },
+  exposed_person_phone: { label: "Phone", max: 60 },
+  staff_involved_name: { label: "Staff involved", max: 200 },
+  item_description: { label: "Item description", max: 300 },
+  manufacturer_name: { label: "Manufacturer name", max: 200 },
+  amount_purchased: { label: "Amount purchased", max: 100 },
+  lot_number: { label: "Lot #", max: 120 },
+  disinfectant_name: { label: "Disinfectant name", max: 200 },
+  concentration: { label: "Concentration", max: 100 },
+  operator_name: { label: "Operator name", max: 200 },
+};
+
+function refuseLongText(formData: FormData): { ok: false; error: string } | null {
+  for (const [field, { label, max }] of Object.entries(TEXT_LIMITS)) {
+    const length = str(formData.get(field)).replace(/\r\n/g, "\n").length;
+    if (length > max) {
+      return {
+        ok: false,
+        error: `Not saved. “${label}” is too long: ${length.toLocaleString("en-US")} characters, and the limit is ${max.toLocaleString("en-US")}. Shorten it and save again.`,
+      };
+    }
+  }
+  return null;
 }
 
 function resolveProbeKeyField(
@@ -38,33 +69,50 @@ function dateStr(v: FormDataEntryValue | null): string {
 
 const OTHER_OPERATOR = "__other__";
 
+const NO_OPERATOR_ERROR = "Not saved. Choose the operator, or choose Other and type the name.";
+const OPERATOR_GONE_ERROR =
+  "Not saved. That operator is no longer active in this studio. Choose another operator, or choose Other and type the name.";
+const OPERATOR_UNREAD_ERROR = "Not saved. We couldn't check the operator. Please try again.";
+
+type RecordedOperator = { operator_practitioner_id: string | null; operator_name: string };
+
+// Constraint: a compliance log, so this refuses rather than naming anyone but the chosen operator.
 async function resolveOperator(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,
   formData: FormData,
-  fallbackName: string,
-): Promise<{ operator_practitioner_id: string | null; operator_name: string }> {
+): Promise<({ ok: true } & RecordedOperator) | { ok: false; error: string }> {
   const selId = str(formData.get("operator_practitioner_id"), 60);
-  if (selId && selId !== OTHER_OPERATOR) {
-    const { data } = await supabase
-      .from("practitioners")
-      .select("id, display_name, email")
-      .eq("id", selId)
-      .eq("studio_id", studioId)
-      .eq("active", true)
-      .maybeSingle();
-    if (data) {
-      return {
-        operator_practitioner_id: data.id as string,
-        operator_name:
-          (data.display_name as string | null)?.trim() || (data.email as string),
-      };
-    }
+  if (!selId) return { ok: false, error: NO_OPERATOR_ERROR };
+  if (selId === OTHER_OPERATOR) {
+    const typed = str(formData.get("operator_name"));
+    return typed
+      ? { ok: true, operator_practitioner_id: null, operator_name: typed }
+      : { ok: false, error: NO_OPERATOR_ERROR };
   }
+  const { data, error } = await supabase
+    .from("practitioners")
+    .select("id, display_name, email")
+    .eq("id", selId)
+    .eq("studio_id", studioId)
+    .eq("active", true)
+    .maybeSingle();
+  if (error) return { ok: false, error: OPERATOR_UNREAD_ERROR };
+  if (!data) return { ok: false, error: OPERATOR_GONE_ERROR };
   return {
-    operator_practitioner_id: null,
-    operator_name: str(formData.get("operator_name"), 200) || fallbackName,
+    ok: true,
+    operator_practitioner_id: data.id as string,
+    operator_name: (data.display_name as string | null)?.trim() || (data.email as string),
   };
+}
+
+function operatorUnchanged(formData: FormData, saved: RecordedOperator): boolean {
+  const posted = formData.get("operator_practitioner_id");
+  if (posted === null) return true;
+  const selId = str(posted, 60);
+  return selId === OTHER_OPERATOR
+    ? str(formData.get("operator_name")) === (saved.operator_name ?? "").trim()
+    : selId !== "" && selId === saved.operator_practitioner_id;
 }
 
 export async function addSterileItemRecordAction(
@@ -78,8 +126,10 @@ export async function addSterileItemRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const datePurchased = dateStr(formData.get("date_purchased"));
-  const itemDescription = str(formData.get("item_description"), 300);
+  const itemDescription = str(formData.get("item_description"));
   if (!datePurchased || !itemDescription) {
     return {
       ok: false,
@@ -94,9 +144,9 @@ export async function addSterileItemRecordAction(
     studio_id: studioId,
     date_purchased: datePurchased,
     item_description: itemDescription,
-    manufacturer_name: str(formData.get("manufacturer_name"), 200),
-    amount_purchased: str(formData.get("amount_purchased"), 100),
-    lot_number: str(formData.get("lot_number"), 120),
+    manufacturer_name: str(formData.get("manufacturer_name")),
+    amount_purchased: str(formData.get("amount_purchased")),
+    lot_number: str(formData.get("lot_number")),
     expiry_date: expiry || null,
     date_discarded: dateStr(formData.get("date_discarded")) || null,
     notes: str(formData.get("notes")) || null,
@@ -111,17 +161,18 @@ export async function addSterileItemRecordAction(
 export async function addDisinfectantRecordAction(
   formData: FormData,
 ): Promise<RecordActionResult> {
-  let practitionerId: string, studioId: string, operatorFallback: string;
+  let practitionerId: string, studioId: string;
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     practitionerId = practitioner.id;
     studioId = studio.id;
-    operatorFallback = practitioner.display_name?.trim() || practitioner.email;
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const datePrepared = dateStr(formData.get("date_prepared"));
-  const name = str(formData.get("disinfectant_name"), 200);
+  const name = str(formData.get("disinfectant_name"));
   if (!datePrepared || !name) {
     return {
       ok: false,
@@ -131,19 +182,15 @@ export async function addDisinfectantRecordAction(
   const discarded = dateStr(formData.get("date_discarded"));
   const discardDue = dateStr(formData.get("discard_due_date"));
   const supabase = await createClient();
-  const operator = await resolveOperator(
-    supabase,
-    studioId,
-    formData,
-    operatorFallback,
-  );
+  const operator = await resolveOperator(supabase, studioId, formData);
+  if (!operator.ok) return operator;
   const { error } = await supabase
     .from("record_keeping_disinfectants")
     .insert({
       studio_id: studioId,
       date_prepared: datePrepared,
       disinfectant_name: name,
-      concentration: str(formData.get("concentration"), 100),
+      concentration: str(formData.get("concentration")),
       discard_due_date: discardDue || null,
       date_discarded: discarded || null,
       operator_practitioner_id: operator.operator_practitioner_id,
@@ -159,7 +206,7 @@ export async function addDisinfectantRecordAction(
     discardIds.length > 0
       ? await discardPreviousDisinfectantBatches(supabase, studioId, discardIds, {
           disinfectant_name: name,
-          concentration: str(formData.get("concentration"), 100),
+          concentration: str(formData.get("concentration")),
           date_prepared: datePrepared,
         })
       : undefined;
@@ -217,8 +264,10 @@ export async function addExposureIncidentRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const incidentDate = dateStr(formData.get("incident_date"));
-  const exposedName = str(formData.get("exposed_person_full_name"), 200);
+  const exposedName = str(formData.get("exposed_person_full_name"));
   if (!incidentDate || !exposedName) {
     return {
       ok: false,
@@ -232,11 +281,11 @@ export async function addExposureIncidentRecordAction(
       studio_id: studioId,
       incident_date: incidentDate,
       exposed_person_full_name: exposedName,
-      exposed_person_address: str(formData.get("exposed_person_address"), 400),
-      exposed_person_phone: str(formData.get("exposed_person_phone"), 60),
+      exposed_person_address: str(formData.get("exposed_person_address")),
+      exposed_person_phone: str(formData.get("exposed_person_phone")),
       exposure_details: str(formData.get("exposure_details")),
       action_taken: str(formData.get("action_taken")),
-      staff_involved_name: str(formData.get("staff_involved_name"), 200),
+      staff_involved_name: str(formData.get("staff_involved_name")),
       notes: str(formData.get("notes")) || null,
       created_by_practitioner_id: practitionerId,
     });
@@ -280,9 +329,11 @@ export async function updateSterileItemRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const recordId = str(formData.get("record_id"), 60);
   const datePurchased = dateStr(formData.get("date_purchased"));
-  const itemDescription = str(formData.get("item_description"), 300);
+  const itemDescription = str(formData.get("item_description"));
   if (!recordId || !datePurchased || !itemDescription) {
     return {
       ok: false,
@@ -298,9 +349,9 @@ export async function updateSterileItemRecordAction(
     .update({
       date_purchased: datePurchased,
       item_description: itemDescription,
-      manufacturer_name: str(formData.get("manufacturer_name"), 200),
-      amount_purchased: str(formData.get("amount_purchased"), 100),
-      lot_number: str(formData.get("lot_number"), 120),
+      manufacturer_name: str(formData.get("manufacturer_name")),
+      amount_purchased: str(formData.get("amount_purchased")),
+      lot_number: str(formData.get("lot_number")),
       expiry_date: expiry || null,
       date_discarded: dateStr(formData.get("date_discarded")) || null,
       notes: str(formData.get("notes")) || null,
@@ -316,17 +367,18 @@ export async function updateSterileItemRecordAction(
 export async function updateDisinfectantRecordAction(
   formData: FormData,
 ): Promise<RecordActionResult> {
-  let studioId: string, operatorFallback: string;
+  let studioId: string;
   try {
-    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    const { studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
-    operatorFallback = practitioner.display_name?.trim() || practitioner.email;
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const recordId = str(formData.get("record_id"), 60);
   const datePrepared = dateStr(formData.get("date_prepared"));
-  const name = str(formData.get("disinfectant_name"), 200);
+  const name = str(formData.get("disinfectant_name"));
   if (!recordId || !datePrepared || !name) {
     return {
       ok: false,
@@ -336,18 +388,23 @@ export async function updateDisinfectantRecordAction(
   const discarded = dateStr(formData.get("date_discarded"));
   const discardDue = dateStr(formData.get("discard_due_date"));
   const supabase = await createClient();
-  const operator = await resolveOperator(
-    supabase,
-    studioId,
-    formData,
-    operatorFallback,
-  );
+  const { data: saved, error: savedError } = await supabase
+    .from("record_keeping_disinfectants")
+    .select("operator_practitioner_id, operator_name")
+    .eq("id", recordId)
+    .eq("studio_id", studioId)
+    .maybeSingle<RecordedOperator>();
+  if (savedError || !saved) return { ok: false, error: GENERIC_ERROR };
+  const operator = operatorUnchanged(formData, saved)
+    ? { ok: true as const, ...saved }
+    : await resolveOperator(supabase, studioId, formData);
+  if (!operator.ok) return operator;
   const { data: updated, error } = await supabase
     .from("record_keeping_disinfectants")
     .update({
       date_prepared: datePrepared,
       disinfectant_name: name,
-      concentration: str(formData.get("concentration"), 100),
+      concentration: str(formData.get("concentration")),
       discard_due_date: discardDue || null,
       date_discarded: discarded || null,
       operator_practitioner_id: operator.operator_practitioner_id,
@@ -380,9 +437,11 @@ export async function updateExposureIncidentRecordAction(
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
+  const tooLong = refuseLongText(formData);
+  if (tooLong) return tooLong;
   const recordId = str(formData.get("record_id"), 60);
   const incidentDate = dateStr(formData.get("incident_date"));
-  const exposedName = str(formData.get("exposed_person_full_name"), 200);
+  const exposedName = str(formData.get("exposed_person_full_name"));
   if (!recordId || !incidentDate || !exposedName) {
     return {
       ok: false,
@@ -395,11 +454,11 @@ export async function updateExposureIncidentRecordAction(
     .update({
       incident_date: incidentDate,
       exposed_person_full_name: exposedName,
-      exposed_person_address: str(formData.get("exposed_person_address"), 400),
-      exposed_person_phone: str(formData.get("exposed_person_phone"), 60),
+      exposed_person_address: str(formData.get("exposed_person_address")),
+      exposed_person_phone: str(formData.get("exposed_person_phone")),
       exposure_details: str(formData.get("exposure_details")),
       action_taken: str(formData.get("action_taken")),
-      staff_involved_name: str(formData.get("staff_involved_name"), 200),
+      staff_involved_name: str(formData.get("staff_involved_name")),
       notes: str(formData.get("notes")) || null,
     })
     .eq("id", recordId)
