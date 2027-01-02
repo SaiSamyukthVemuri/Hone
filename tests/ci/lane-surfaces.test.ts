@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { classify, STORAGE_DB_TEST, WEBKIT_PAYMENT_SEEDS, storagePolicyDeps, touchesStorageDeps } from "../../scripts/classify-changes.mjs";
@@ -8,6 +8,43 @@ import { forwardClosure, reverseClosure } from "../../scripts/import-graph.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 type R = { storage_photos: boolean; webkit_surface: boolean; database: boolean; payment: boolean; full_matrix_required: boolean };
 const c = (...f: string[]) => classify(f) as R;
+
+describe("forward closure of lane seeds", () => {
+  it("follows cycles and directory imports but stops at ignored paths and non-source targets", () => {
+    const root = makeTmpDir("lane-graph-");
+    const files = {
+      "start.spec.ts": 'import "@/nested.ts"; require("./asset.json"); import("./coverage/helper")',
+      "nested.ts/index.tsx": 'export * from "../start.spec"; import "./leaf.cjs"',
+      "nested.ts/leaf.cjs": 'require("./end.mjs")',
+      "nested.ts/end.mjs": "",
+      "asset.json": 'import "./unrelated"',
+      "coverage/helper.ts": 'import "../unrelated"',
+      "unrelated.ts": "",
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    expect(forwardClosure(root, ["missing.ts", "./start.spec.ts", "nested.ts", "asset.json", "coverage/helper.ts"])).toEqual(new Set());
+    expect(forwardClosure(root, ["start.spec.ts"])).toEqual(new Set([
+      "start.spec.ts", "nested.ts/index.tsx", "nested.ts/leaf.cjs", "nested.ts/end.mjs", "asset.json", "coverage/helper.ts",
+    ]));
+  });
+
+  it("reads a source symlink but never walks through a directory symlink", () => {
+    const root = makeTmpDir("lane-links-");
+    mkdirSync(path.join(root, "real"));
+    writeFileSync(path.join(root, "real/helper.ts"), 'import "./other"');
+    writeFileSync(path.join(root, "real/other.ts"), "");
+    writeFileSync(path.join(root, "other.ts"), "");
+    symlinkSync("real", path.join(root, "link"), "dir");
+    symlinkSync("real/helper.ts", path.join(root, "alias.js"));
+    writeFileSync(path.join(root, "start.ts"), 'import "./link/helper"; import "./alias.js"');
+    expect(forwardClosure(root, ["link/helper.ts"])).toEqual(new Set());
+    expect(forwardClosure(root, ["start.ts"])).toEqual(new Set(["start.ts", "link/helper.ts", "alias.js", "other.ts"]));
+  });
+});
+
 describe("storage_photos: only a diff that can touch storage starts the storage lane", () => {
   it("a database change that names no storage does not", () => {
     const r = c("supabase/migrations/0391_retire_direct_public_lead_inserts.sql");
