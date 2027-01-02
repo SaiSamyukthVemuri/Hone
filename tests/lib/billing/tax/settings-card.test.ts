@@ -171,6 +171,21 @@ describe("TaxesCard", () => {
     expect(html).not.toContain(">End<");
   });
 
+  it("still lists the services when the only tax has ended, and names that tax", () => {
+    const service = { serviceId: "svc-1", name: "Facial", decided: true, taxId: null, endedLabel: "HST", preview: null, starts: null };
+    const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [], services: [service] }));
+    expect(html).toContain("HST (ended)");
+    expect(html).toContain("No current taxes.");
+    expect(html).not.toContain("No taxes set up.");
+  });
+
+  it("lists no services before the first tax is added", () => {
+    const service = { serviceId: "svc-1", name: "Facial", decided: false, taxId: null, endedLabel: null, preview: null, starts: null };
+    const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [], services: [service] }));
+    expect(html).toContain("No taxes set up.");
+    expect(html).not.toContain("Facial");
+  });
+
   it("offers End only on a tax already in effect, and always offers Add a tax", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
