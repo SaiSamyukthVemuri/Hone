@@ -76,7 +76,7 @@ describe("which booked visits are outside the hours", () => {
     expect(ids(await run({
       visits: [visit("closed", "2027-01-06T10:00:00Z", "2027-01-06T11:00:00Z"), visit("open", "2027-01-07T10:00:00Z", "2027-01-07T11:00:00Z")],
       dates: [date("2027-01-06", ME, null, null)],
-    }))).toEqual(["closed"]);
+    }, ME, {}, { date: "2027-01-06" }))).toEqual(["closed"]);
   });
   it("leaves out cancelled, past and other people's visits when one person's hours are saved", async () => {
     const late = ["2027-01-05T18:00:00Z", "2027-01-05T19:00:00Z"] as const;

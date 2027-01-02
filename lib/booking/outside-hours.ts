@@ -48,11 +48,18 @@ function startsOnSavedDay(visit: BookedVisit, saved: SavedDays, tz: string): boo
   return "date" in saved ? localDateString(start, tz) === saved.date : localDayOfWeek(start, tz) === saved.weekday;
 }
 
-function isOutside(visit: BookedVisit, hours: Hours, tz: string): boolean {
+// Constraint: a day whose hours come from elsewhere was not changed by this save, so its visits are not listed.
+function setBySave(source: EffectiveDay["source"] | EffectiveOverride["source"], saved: SavedDays, studioSave: boolean): boolean {
+  if (typeof saved === "object" && "date" in saved) return !(studioSave && source === "practitioner_override");
+  return source === "studio_default" || (source === "practitioner" && !studioSave);
+}
+
+function isOutside(visit: BookedVisit, hours: Hours, saved: SavedDays, studioSave: boolean, tz: string): boolean {
   const start = new Date(visit.starts_at);
   const end = new Date(visit.ends_at);
   const date = localDateString(start, tz);
   const window = hours.overrides.find((o) => o.effective_date === date) ?? hours.week[localDayOfWeek(start, tz)];
+  if (!setBySave(window.source, saved, studioSave)) return false;
   if (!window.is_open || !window.open_time || !window.close_time) return true;
   const minutes = (d: Date) => localMinutesSinceMidnight(localTimeString(d, tz));
   return (
@@ -126,7 +133,7 @@ async function findOutsideHours(
   const format = resolveTimeFormat(studio);
   const thisYear = todayInTz(tz).slice(0, 4);
   return visits
-    .filter((v) => isOutside(v, hours.get(ownerOfHours(v))!, tz))
+    .filter((v) => isOutside(v, hours.get(ownerOfHours(v))!, saved, practitionerId === null, tz))
     .map((v) => {
       const start = new Date(v.starts_at);
       const day = localDateString(start, tz).startsWith(thisYear) ? localWeekdayDate(start, tz) : localLongDate(start, tz);

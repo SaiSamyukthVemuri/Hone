@@ -1,7 +1,7 @@
 "use client";
 
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import type {
   EffectiveDay,
@@ -38,6 +38,9 @@ function fmt(hhmm: string | null, timeFormat: "12h" | "24h"): string {
   return `${h12}:${String(m).padStart(2, "0")} ${period}`;
 }
 
+type SavePlace = "week" | "dates" | number;
+type RunSave = (place: SavePlace, action: () => Promise<AvailabilityActionResult>, okText: string, onOk?: () => void) => void;
+
 function statusLabel(d: EffectiveDay): string {
   if (d.source === "studio_default") return "Using studio default";
   return d.is_open ? "Custom hours" : "Closed for this practitioner";
@@ -60,8 +63,12 @@ export function PractitionerWeekEditor({
 }) {
   const color = resolvePractitionerColor(practitionerColor);
   const [pending, startTransition] = useTransition();
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [outsideHours, setOutsideHours] = useState<OutsideHoursCheck>();
+  const [msg, setMsg] = useState<{ place: SavePlace; ok: boolean; text: string } | null>(null);
+  const [outsideHours, setOutsideHours] = useState<{ place: SavePlace; check: OutsideHoursCheck | undefined }>();
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (msg) resultRef.current?.scrollIntoView({ block: "nearest" });
+  }, [msg]);
   const [editingDow, setEditingDow] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ is_open: boolean; open: string; close: string }>({
     is_open: true,
@@ -79,20 +86,36 @@ export function PractitionerWeekEditor({
             draft.close !== (editedDay.close_time || "17:00")))),
   );
 
-  function run(action: () => Promise<AvailabilityActionResult>, okText: string, onOk?: () => void) {
+  const run: RunSave = (place, action, okText, onOk) => {
     setMsg(null);
     startTransition(async () => {
       const r = await action();
       if (r.ok) {
-        setMsg({ ok: true, text: okText });
-        setOutsideHours(r.outsideHours);
+        setMsg({ place, ok: true, text: okText });
+        setOutsideHours({ place, check: r.outsideHours });
         setEditingDow(null);
         setConfirmResetWeek(false);
         onOk?.();
       } else {
-        setMsg({ ok: false, text: r.error });
+        setMsg({ place, ok: false, text: r.error });
       }
     });
+  };
+
+  function resultAt(place: SavePlace) {
+    const line = msg?.place === place ? msg : null;
+    const check = outsideHours?.place === place ? outsideHours.check : undefined;
+    if (!line && !check) return null;
+    return (
+      <div ref={line ? resultRef : undefined} className="flex scroll-my-24 flex-col gap-2">
+        {line && (
+          <p role="status" className={`text-sm ${line.ok ? "text-emerald-600" : "text-red-600"}`}>
+            {line.text}
+          </p>
+        )}
+        <OutsideHoursNotice check={check} />
+      </div>
+    );
   }
 
   function fd(fields: Record<string, string>): FormData {
@@ -114,6 +137,7 @@ export function PractitionerWeekEditor({
 
   function saveDay(dow: number) {
     run(
+      dow,
       () =>
         upsertScopedDayDefaultAction(
           fd({
@@ -140,6 +164,7 @@ export function PractitionerWeekEditor({
             disabled={pending}
             onClick={() =>
               run(
+                "week",
                 () => customizePractitionerWeekAction(fd({})),
                 "Customized the full week from the studio default.",
               )
@@ -156,6 +181,7 @@ export function PractitionerWeekEditor({
                 disabled={pending}
                 onClick={() =>
                   run(
+                    "week",
                     () => resetPractitionerWeekAction(fd({})),
                     "Reset the full week to the studio default.",
                   )
@@ -181,16 +207,7 @@ export function PractitionerWeekEditor({
         </div>
       </div>
 
-      {msg && (
-        <p
-          role="status"
-          className={`text-sm ${msg.ok ? "text-emerald-600" : "text-red-600"}`}
-        >
-          {msg.text}
-        </p>
-      )}
-
-      <OutsideHoursNotice check={outsideHours} />
+      {resultAt("week")}
 
       <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
         {week.map((d) => (
@@ -228,6 +245,7 @@ export function PractitionerWeekEditor({
                     disabled={pending}
                     onClick={() =>
                       run(
+                        d.day_of_week,
                         () => resetPractitionerDayAction(fd({ day_of_week: String(d.day_of_week) })),
                         "Reset to the studio default.",
                       )
@@ -288,6 +306,7 @@ export function PractitionerWeekEditor({
                 </button>
               </div>
             )}
+            {resultAt(d.day_of_week)}
           </li>
         ))}
       </ul>
@@ -300,6 +319,7 @@ export function PractitionerWeekEditor({
         run={run}
         fd={fd}
         pending={pending}
+        result={resultAt("dates")}
       />
     </div>
   );
@@ -313,14 +333,16 @@ function OverridesSection({
   run,
   fd,
   pending,
+  result,
 }: {
   practitionerId: string;
   practitionerName: string;
   timeFormat: "12h" | "24h";
   overrides: EffectiveOverride[];
-  run: (a: () => Promise<AvailabilityActionResult>, ok: string, onOk?: () => void) => void;
+  run: RunSave;
   fd: (fields: Record<string, string>) => FormData;
   pending: boolean;
+  result: ReactNode;
 }) {
   const [date, setDate] = useState("");
   const [isOpen, setIsOpen] = useState(true);
@@ -353,6 +375,7 @@ function OverridesSection({
                 disabled={pending}
                 onClick={() =>
                   run(
+                    "dates",
                     () => upsertResetOverride(fd, o.effective_date),
                     "Reset the date override to the studio behaviour.",
                   )
@@ -393,6 +416,7 @@ function OverridesSection({
           disabled={pending || !date}
           onClick={() =>
             run(
+              "dates",
               () =>
                 upsertScopedOverrideAction(
                   fd({
@@ -416,6 +440,8 @@ function OverridesSection({
           {pending ? "Saving…" : `Save override for ${practitionerName}`}
         </button>
       </div>
+
+      {result}
     </div>
   );
 }

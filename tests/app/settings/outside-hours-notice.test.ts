@@ -34,6 +34,7 @@ const personScreen = h(PractitionerWeekEditor, {
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   for (const f of Object.values(a)) f.mockReset();
   host = document.body.appendChild(document.createElement("div"));
