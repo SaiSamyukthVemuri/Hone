@@ -48,6 +48,7 @@ import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
 import { BookingHistory } from "@/components/appointment/booking-attribution";
 import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
+import { ContactLinks } from "../../clients/ContactLinks";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { ManualFeeChargeCard } from "./ManualFeeChargeCard";
 import { BookingPolicyAcceptanceCard } from "@/components/appointment/booking-policy-acceptance-card";
@@ -820,7 +821,6 @@ function ClientBriefingCard({
       </section>
     );
   }
-  const contact = [client.email, client.phone].filter(Boolean).join(" · ");
   return (
     <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
       <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -878,11 +878,7 @@ function ClientBriefingCard({
           View treatment plans
         </Link>
       </nav>
-      {contact && (
-        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-          {contact}
-        </p>
-      )}
+      <ContactLinks phone={client.phone} email={client.email} />
       {tags.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {tags.map((t) => (

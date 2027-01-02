@@ -3,12 +3,13 @@ import type { ServiceTaxRow } from "@/lib/billing/tax/service-choice";
 import { NewTaxForm, ServiceTaxSelect, StopTaxButton } from "./TaxForms";
 
 export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; services: readonly ServiceTaxRow[] }) {
+  const hasEndedTax = services.some((service) => service.endedLabel);
   return (
     <section aria-labelledby="studio-taxes-heading" data-testid="studio-taxes-card" className="overflow-hidden rounded-lg border border-line bg-surface">
       <div className="p-5 sm:p-6">
         <h3 id="studio-taxes-heading" className="text-base font-medium text-fg">Tax rates</h3>
         {rows.length === 0 ? (
-          <p className="mt-4 text-sm text-fg-muted">No taxes set up.</p>
+          <p className="mt-4 text-sm text-fg-muted">{hasEndedTax ? "No current taxes." : "No taxes set up."}</p>
         ) : (
           <ul className="mt-4 divide-y divide-line">
             {rows.map((row) => (
@@ -29,7 +30,7 @@ export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; ser
             <NewTaxForm />
           </details>
         )}
-        {rows.length > 0 && services.length > 0 && (
+        {services.length > 0 && (rows.length > 0 || hasEndedTax) && (
           <div className="mt-6 border-t border-line pt-4">
             <h4 className="text-sm font-medium text-fg">Services</h4>
             <p className="mt-1 text-sm text-fg-muted">Select a rate or “Not taxed” for each service. Changes save automatically and also apply to earlier visits that are not paid yet and to payments you correct. To stop a tax, end it instead of choosing “Not taxed”: unpaid visits from before then keep their tax.</p>
