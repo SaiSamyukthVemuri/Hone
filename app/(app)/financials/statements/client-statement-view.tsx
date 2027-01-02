@@ -11,6 +11,7 @@ import {
   COLLECTED_COLUMN_NOTE,
   partialRefundedCents,
   refundPendingCents,
+  unconfirmedVisitCount,
   visitCountPhrase,
   type DocumentVisit,
   type StatementDocument,
@@ -21,7 +22,7 @@ import {
   FEE_ITEM_STATE_LABEL,
   FINDER_TOO_MANY,
   STATEMENT_READ_UNAVAILABLE,
-  visitStateLabel,
+  visitStatus,
   balanceText,
   clientStatementHref,
   clientsListHref,
@@ -34,7 +35,7 @@ import {
 } from "@/lib/finance/statement-screen";
 
 import { COLLECTED_KINDS } from "@/lib/finance/statement";
-import { documentVisitTone, methodBreakdown, SHORT_METHOD_LABEL, visitCollectedCents } from "@/lib/finance/statement-methods";
+import { methodBreakdown, SHORT_METHOD_LABEL, visitCollectedCents } from "@/lib/finance/statement-methods";
 import { formatClock12h, splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
 
@@ -72,6 +73,7 @@ function dateText(localDate: string, view: ClientView): string {
 function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; format: (c: number) => string }) {
   const lines = moneyLineTexts(v, format);
   const collected = visitCollectedCents(v.lines);
+  const status = visitStatus(v, collected);
   const methods = v.lines.filter((l) => COLLECTED_KINDS.includes(l.kind) && l.cents !== null);
   return (
     <details className="group border-t border-line first:border-t-0">
@@ -85,7 +87,7 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
           {v.serviceName && v.scheduledMinutes ? <small className="ml-1 text-xs text-fg-muted">· {v.scheduledMinutes} min</small> : null}
         </span>
         <span>
-          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v.state, collected)}</span>
+          <span className={cx(TAG, PILL_TONE[status.tone])}>{status.label}</span>
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? l.kind}</span>)}
         </span>
         <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">
@@ -118,7 +120,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
   const { name: clientName } = doc.client;
   const methods = methodBreakdown(doc, "gross");
   const visits = [...doc.visits].sort(latestFirst);
-  const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
+  const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), unconfirmedVisitCount(doc), refundPendingCents(doc));
   const total = splitCurrency(format(money.collectedCents));
   const scope = scopeHeading(doc, monthLabel);
   const refundedOrWaived = doc.totals.refundedCents > 0 || doc.totals.waivedCents > 0;

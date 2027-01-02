@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -22,5 +23,9 @@ describe("call and email under the client's name", () => {
     const html = render("416-555-0100 ext 5", "a@example.test?bcc=b@example.test");
     expect(hrefs(html)).toEqual([]);
     expect(html).toContain("416-555-0100 ext 5");
+  });
+  it("is what the appointment page shows for its client", () => {
+    const page = readFileSync("app/(app)/calendar/[id]/page.tsx", "utf8");
+    expect(page).toMatch(/<\/nav>\s*<ContactLinks phone=\{client\.phone\} email=\{client\.email\} \/>/);
   });
 });

@@ -28,12 +28,12 @@ const CASES = [
   { name: "both on one statement", visits: () => [visit("a", [line("collected_cash", 10000), line("refunded_partial", 3000)]), visit("b", [line("refunded_card_session", 10000, "card")])], gross: 20000, refunded: 13000, net: 7000 },
 ];
 
-describe("PD-P17-01 acceptance: the CSV header names Gross collected, Refunded and Net collected", () => {
+describe("PD-P17-01 acceptance: the CSV header names Gross collected, Refunds and Net collected", () => {
   for (const c of CASES) {
     it(c.name, () => {
       const d = doc(c.visits());
       expect(csvFigure(d, /^gross collected$/i)).toBe(c.gross);
-      expect(csvFigure(d, /^refunded$/i)).toBe(c.refunded);
+      expect(csvFigure(d, /^refunds$/i)).toBe(c.refunded);
       expect(csvFigure(d, /^net collected$/i)).toBe(c.net);
     });
   }

@@ -8,6 +8,7 @@ import {
   COLLECTED_COLUMN_NOTE,
   partialRefundedCents,
   refundPendingCents,
+  unconfirmedVisitCount,
   type DocumentVisit,
   type StatementDocument,
 } from "@/lib/finance/statement-document";
@@ -18,7 +19,7 @@ import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/state
 import { SHORT_METHOD_LABEL, visitCollectedCents } from "@/lib/finance/statement-methods";
 import { formatClock12h, splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, balanceText, moneyLineTexts, visitFeeWithBasis, visitStateLabel } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, balanceText, moneyLineTexts, visitFeeWithBasis, visitStatus, VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
 
 import { REFUND_PENDING_LABEL, STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { PrintButton } from "./print-button";
@@ -68,7 +69,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
   const visits = [...doc.visits].sort(latestFirst);
   const meta = [`${doc.totals.visitCount} ${doc.totals.visitCount === 1 ? "visit" : "visits"}`, cityTime(timezone), currency ? currency.toUpperCase() : null].filter(Boolean).join(" · ");
   const scope = monthLabel && doc.scope.kind === "month" ? monthLabel : scopeLabel(doc.scope);
-  const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
+  const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), unconfirmedVisitCount(doc), refundPendingCents(doc));
   const amt = (cents: number) => splitCurrency(format(cents)).amount;
 
   return (
@@ -120,6 +121,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
             <tbody>
               {visits.map((v) => {
                 const collected = visitCollectedCents(v.lines);
+                const { label } = visitStatus(v, collected);
                 const lines = paymentLines(v, format);
                 return (
                   <tr key={v.appointmentId} className="border-t border-line align-top">
@@ -129,7 +131,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                       <span className="block text-fg-muted">{v.practitionerName ?? "Practitioner not recorded"}</span>
                     </td>
                     <td className="py-1 pr-3">
-                      {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v.state, collected)}</span> : null}
+                      {label !== VISIT_STATE_LABEL.paid ? <span className="block font-medium">{label}</span> : null}
                       {lines.length === 0 ? <span className="block">No payment recorded</span> : lines.map((t, i) => <span key={i} className="block">{t}</span>)}
                     </td>
                     <td className="py-1 text-right tabular-nums">{collected === null ? "N/A" : splitCurrency(format(collected)).amount}</td>

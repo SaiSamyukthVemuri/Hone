@@ -47,7 +47,7 @@ import { answeredQuestionnaire } from "./helpers/intake-answers";
 // deliverable: the conditional's presence/absence, the blocking error, and the
 // review grid's rendered labels.
 //
-// SELECTORS ARE THE EXISTING SEMANTIC ONES. `label[for="<key>"]` and
+// SELECTORS ARE THE EXISTING SEMANTIC ONES. `#<key>_label` and
 // `#<key>_error` are what IntakeQuestionField already emits for every question,
 // and options are real `<button>` elements named by their own label text. No
 // data-testid was added for this spec.
@@ -117,8 +117,8 @@ test.describe("diabetes / thyroid subtypes through the real intake UI", () => {
       name: "Thyroid disorder (hyper or hypothyroid)",
       exact: true,
     });
-    const diabetesSubtype = page.locator('label[for="diabetes_type"]');
-    const thyroidSubtype = page.locator('label[for="thyroid_type"]');
+    const diabetesSubtype = page.locator('#diabetes_type_label');
+    const thyroidSubtype = page.locator('#thyroid_type_label');
     const type1 = page.getByRole("button", { name: "Type 1", exact: true });
 
     // --- (1) the client has not reported diabetes, so they are not asked which

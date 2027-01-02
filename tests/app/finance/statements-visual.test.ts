@@ -67,7 +67,7 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
     const d = docFor([refunded, partial, waived], { feeItems: [fee] });
     expect(methodBreakdown(d, "gross")!.map((m) => [m.kind, m.cents])).toEqual([["collected_card_session", 6000], ["collected_card_fee", 2500], ["collected_cash", 6000]]);
     const out = html(d);
-    expect(out).toContain("Gross collected $145.00 · Refunded $100.00 · Net collected $45.00");
+    expect(out).toContain("Gross collected $145.00 · Refunds $100.00 · Net collected $45.00");
     expect(out).toContain("Collected by method (gross)");
     expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$60\.00<\/span>/);
     expect(out).toMatch(/<span>Card fees<\/span><span[^>]*>\$25\.00<\/span>/);
@@ -84,7 +84,7 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
   });
   it("is a pure read of the document: no I/O, clock or request", () => {
     const src = read("lib/finance/statement-methods.ts").replace(/\/\/.*$/gm, "");
-    expect([...src.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()).toEqual(["@/lib/finance/statement", "@/lib/finance/statement-copy", "@/lib/finance/statement-document"]);
+    expect([...src.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()).toEqual(["@/lib/billing/visit-money", "@/lib/finance/statement", "@/lib/finance/statement-copy", "@/lib/finance/statement-document"]);
     expect(src).not.toMatch(/Date\.now|new Date|fetch\(|process\.env|supabase/);
   });
 });
@@ -92,7 +92,7 @@ describe("the client statement, restyled", () => {
   it("shows a prominent total, the summary sentence naming each figure, the visit count and the method list", () => {
     const out = html(docFor([visit(), split]));
     expect(out).toMatch(/aria-hidden="true"[^>]*>\$120\.00<\/p>/);
-    expect(out).toMatch(/Gross collected \$120\.00 · Refunded \$0\.00 · Net collected \$120\.00<\/p>/);
+    expect(out).toMatch(/Gross collected \$120\.00 · Refunds \$0\.00 · Net collected \$120\.00<\/p>/);
     expect(out).toMatch(/2 visits/);
     expect(out).toMatch(/Collected by method/);
     expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$100\.00<\/span>/);

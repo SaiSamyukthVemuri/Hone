@@ -94,7 +94,7 @@ const csvHeader = (doc: Awaited<ReturnType<typeof clientDoc>>) => {
   const legacy = statementCsvLines(doc, 0);
   const v2 = statementCsvLines(doc, 0, "v2");
   const get = (rows: string[][], k: string) => rows.find((r) => r[0] === k)?.[1];
-  return { visits: get(legacy, "Visits"), paid: get(legacy, "Paid"), refunded: get(legacy, "Refunded"), v2Paid: get(v2, "Paid"), gross: get(v2, "Gross collected"), v2Refunded: get(v2, "Refunded"), net: get(v2, "Net collected") };
+  return { visits: get(legacy, "Visits"), paid: get(legacy, "Paid"), refunded: get(legacy, "Refunded"), v2Paid: get(v2, "Paid"), gross: get(v2, "Gross collected"), v2Refunded: get(v2, "Refunds"), net: get(v2, "Net collected") };
 };
 describe("one synthetic month reads the same on every Statements surface", () => {
   it("the independently known amounts: paid = cash + e-transfer, the card payment is refunded (not paid), the unpaid visit counts as a visit", async () => {
