@@ -27,6 +27,7 @@ import { Celebration } from "./Celebration";
 import { CopyButton } from "@/components/copy-button";
 import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
 import { timezoneLabel, timezoneOptions } from "@/lib/studios/timezone-labels";
+import { ZONE_HOLD_OWNER_MESSAGE, explainsZoneHold } from "@/lib/studios/zone-hold";
 import {
   acknowledgeWelcomeAction,
   confirmStudioTimezoneAction,
@@ -72,6 +73,7 @@ function ProgressBar({
 const TIMEZONE_ERRORS: Record<string, string> = {
   timezone_required: "Choose your studio's timezone.",
   timezone_invalid: "Choose a timezone from the list.",
+  timezone_held: ZONE_HOLD_OWNER_MESSAGE,
   timezone_conflict:
     "Changing the timezone would push a blockout into a conflict with an existing calendar item. Reschedule or remove the affected appointment or block first.",
 };
@@ -345,6 +347,9 @@ export function OnboardingWizard({
               current={null}
               className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
             />
+            {explainsZoneHold(model.timezone.choices) && (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">{ZONE_HOLD_OWNER_MESSAGE}</p>
+            )}
             {timezoneError && <p role="alert">{timezoneError}</p>}
           </form>
         )}

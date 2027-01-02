@@ -70,9 +70,17 @@ beforeEach(() => {
 
 describe("confirmStudioTimezoneAction", () => {
   it("saves a zone from the studio's country to the owner's own studio and marks the step", async () => {
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: true });
-    expect(S.updates).toEqual([{ table: "studios", values: { timezone: "America/Vancouver" }, id: "s1" }]);
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: true });
+    expect(S.updates).toEqual([{ table: "studios", values: { timezone: "America/Halifax" }, id: "s1" }]);
     expect(S.advanced).toEqual([{ studioId: "s1", step: "timezone", next: "service" }]);
+  });
+
+  it("refuses a zone on hold, keeps one the studio already has, and saves any other (HON-268)", async () => {
+    expect(await confirmStudioTimezoneAction("America/Edmonton")).toEqual({ ok: false, error: "timezone_held" });
+    expect(S.updates).toEqual([]);
+    expect(await confirmStudioTimezoneAction("America/Regina")).toEqual({ ok: true });
+    S.timezone = "America/Edmonton";
+    expect(await confirmStudioTimezoneAction("America/Edmonton")).toEqual({ ok: true });
   });
 
   it("confirming the zone the studio already has marks the step without rewriting it, and repeats converge", async () => {
@@ -87,17 +95,17 @@ describe("confirmStudioTimezoneAction", () => {
 
   it("refuses a non-owner and a studio outside the onboarding flow, writing nothing", async () => {
     S.role = "practitioner";
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "not_allowed" });
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: false, error: "not_allowed" });
     S.role = "owner";
     S.v2 = false;
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "not_allowed" });
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: false, error: "not_allowed" });
     expect(S.updates).toEqual([]);
     expect(S.advanced).toEqual([]);
   });
 
   it("refuses a studio that already finished onboarding, so it never overwrites a settled timezone", async () => {
     S.completedAt = "2026-07-21T00:00:00Z";
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "not_allowed" });
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: false, error: "not_allowed" });
     expect(S.updates).toEqual([]);
     expect(S.advanced).toEqual([]);
   });
@@ -113,7 +121,7 @@ describe("confirmStudioTimezoneAction", () => {
   it("refuses a zone outside the studio's payment country", async () => {
     expect(await confirmStudioTimezoneAction("America/New_York")).toEqual({ ok: false, error: "timezone_invalid" });
     S.country = "US";
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "timezone_invalid" });
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: false, error: "timezone_invalid" });
     expect(await confirmStudioTimezoneAction("America/Chicago")).toEqual({ ok: true });
     expect(S.updates).toEqual([{ table: "studios", values: { timezone: "America/Chicago" }, id: "s1" }]);
   });
@@ -126,28 +134,28 @@ describe("confirmStudioTimezoneAction", () => {
 
   it("fails closed when the payment country cannot be read", async () => {
     S.jurisdictionRead = "read_failed";
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "save_failed" });
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: false, error: "save_failed" });
     expect(S.updates).toEqual([]);
   });
 
   it("reports a booking conflict the way booking settings do, and does not mark the step", async () => {
     S.updateError = { code: "23P01" };
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "timezone_conflict" });
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: false, error: "timezone_conflict" });
     S.updateError = { code: "XX000" };
-    expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "save_failed" });
+    expect(await confirmStudioTimezoneAction("America/Halifax")).toEqual({ ok: false, error: "save_failed" });
     expect(S.advanced).toEqual([]);
   });
 
   it("takes only a zone: an extra studio id from the caller is ignored", async () => {
     const call = confirmStudioTimezoneAction as unknown as (tz: string, studio: string) => Promise<unknown>;
-    expect(await call("America/Vancouver", "someone-elses-studio")).toEqual({ ok: true });
+    expect(await call("America/Halifax", "someone-elses-studio")).toEqual({ ok: true });
     expect(S.updates.map((u) => u.id)).toEqual(["s1"]);
     expect(S.advanced.map((a) => a.studioId)).toEqual(["s1"]);
   });
 
   it("a tab rendered for another studio is refused by the shared resolver before anything is written", async () => {
     S.switched = true;
-    await expect(confirmStudioTimezoneAction("America/Vancouver")).rejects.toThrow("different studio");
+    await expect(confirmStudioTimezoneAction("America/Halifax")).rejects.toThrow("different studio");
     expect(S.updates).toEqual([]);
     expect(S.advanced).toEqual([]);
   });

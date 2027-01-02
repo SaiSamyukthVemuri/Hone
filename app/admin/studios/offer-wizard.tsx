@@ -21,6 +21,7 @@ import { PLAN_KEYS, PLANS, planPriceLabel } from "@/lib/subscriptions/plans";
 import { EmailPreview } from "./email-preview";
 import { reviseOfferAction } from "./[id]/agreement-actions";
 import { AgreementRows } from "@/components/agreement-rows";
+import { ZONE_HOLD_MESSAGE, explainsZoneHold } from "@/lib/studios/zone-hold";
 import { createStudioAction, saveStudioDraftAction } from "./new/actions";
 
 export type WizardMode = { kind: "create"; draftId: string; revision: number } | { kind: "revise"; studioId: string; base: string };
@@ -305,7 +306,7 @@ function StudioStep({ heading, revise, zones, ...props }: FieldsProps & { revise
             <>
               <Field {...props} field="region" label={country === "CA" ? "Province or territory" : "State"} options={REGIONS[country].map(({ code, label }) => ({ value: code, label }))} />
               <Field {...props} field="address" label="Business address" optional />
-              <Field {...props} field="timezone" label="Timezone" options={zoneOptions} hint="Bookings and reminders use it." />
+              <Field {...props} field="timezone" label="Timezone" options={zoneOptions} hint={explainsZoneHold(listed.map((zone) => zone.value)) ? ZONE_HOLD_MESSAGE : "Bookings and reminders use it."} />
             </>
           ) : null}
         </div>

@@ -15,6 +15,7 @@ import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
 import { STUDIO_SLUG_RE, isReservedStudioSlug } from "@/lib/studios/reserved-identity";
 import { parseStudioTimezone } from "@/lib/studios/studio-timezone";
+import { isHeldTimezone } from "@/lib/studios/zone-hold";
 import { BOOKING_INTAKE_POLICIES } from "@/lib/booking/card-slot-contract";
 
 function trimmed(value: FormDataEntryValue | null): string {
@@ -86,6 +87,9 @@ export async function updateStudioBookingPrefsAction(
       const tz = parseStudioTimezone(formData.get("timezone"), currentTimezone);
       if (!tz.ok) {
         throw new BookingSettingsError(tz.reason === "required" ? "timezone_required" : "timezone_invalid");
+      }
+      if (tz.value !== currentTimezone && isHeldTimezone(tz.value)) {
+        throw new BookingSettingsError("timezone_held");
       }
       update.timezone = tz.value;
     }

@@ -70,6 +70,15 @@ describe("the booking-window timezone field", () => {
     expect(await submit("US/Eastern")).toBe("/settings/booking/window?saved=1");
     expect(state.updates[0].timezone).toBe("US/Eastern");
   });
+  it.each(["America/Vancouver", "America/Edmonton", "America/Winnipeg", "Africa/Casablanca"])("refuses a move to %s while it is on hold (HON-268)", async (timezone) => {
+    expect(await submit(timezone)).toBe("/settings/booking/window?error=timezone_held");
+    expect(state.updates).toEqual([]);
+  });
+  it("lets a studio that already has a zone on hold keep it", async () => {
+    state.currentTimezone = "America/Vancouver";
+    expect(await submit("America/Vancouver")).toBe("/settings/booking/window?saved=1");
+    expect(state.updates).toHaveLength(1);
+  });
   it("leaves the timezone alone when the form does not carry the field", async () => {
     expect(await submit(null)).toBe("/settings/booking/window?saved=1");
     expect(state.updates[0]).not.toHaveProperty("timezone");

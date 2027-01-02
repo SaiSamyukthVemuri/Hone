@@ -6,6 +6,7 @@ import { commercialOperator, invitationMessage, ownersChoosePlans, runCommand, s
 import { agreementTerms } from "@/lib/commercial/statement";
 import type { InvitationMailResult } from "@/lib/email/send-studio-invitation";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
+import { ZONE_HOLD_MESSAGE, isHeldTimezone } from "@/lib/studios/zone-hold";
 
 export type SaveDraftResult = { status: "saved"; revision: number } | { status: "changed" | "created" | "discarded" | "missing" | "failed" };
 export type CreateStudioResult =
@@ -42,6 +43,7 @@ export async function createStudioAction(input: { draftId: string; revision: num
   const parsed = parseStudioForm(form, new Date());
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const { details, offer } = parsed.value;
+  if (isHeldTimezone(details.timezone)) return { status: "invalid", errors: { timezone: ZONE_HOLD_MESSAGE } };
   const terms = agreementTerms(offer, ownersChoosePlans());
   const message = input.send === true
     ? invitationMessage({ studioId: input.draftId, studioName: details.name, ownerFirstName: details.owner_first_name, ownerEmail: details.owner_email, statement: terms.statement })
