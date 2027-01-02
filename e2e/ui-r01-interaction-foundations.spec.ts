@@ -578,6 +578,8 @@ test.describe("Held presses and cancellation", () => {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect(control).toBeChecked();
     await expect(page.locator("[data-touch-press]")).toHaveCount(0);
+    // Chromium can drop the Space click if the touched span loses :active mid-keypress.
+    await expect.poll(() => target.evaluate((element) => element.matches(":active"))).toBe(false);
     await control.focus();
     await page.keyboard.press("Space");
     await expect(control).not.toBeChecked();
