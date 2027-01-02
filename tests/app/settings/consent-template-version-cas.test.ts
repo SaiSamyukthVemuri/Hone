@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ currentVersion: 3, formType: "general", updateMatches: true, updates: [] as Record<string, unknown>[], filters: [] as [string, unknown][], dbError: null as unknown }));
+const state = vi.hoisted(() => ({ currentVersion: 3, formType: "general", signed: [] as { id: string }[] | null, updateMatches: true, updates: [] as Record<string, unknown>[], filters: [] as [string, unknown][], dbError: null as unknown }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner", active: true }, studio: { id: "studio-1" } }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    from: () => {
+    from: (table: string) => {
+      if (table === "client_consent_signatures") return { select: () => ({ eq: () => ({ eq: () => ({ limit: async () => ({ data: state.signed, error: state.signed ? null : { code: "57014" } }) }) }) }) };
       const q: Record<string, unknown> = {};
       q.select = (cols?: string) => {
         if (cols === "version, form_type") return { eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { version: state.currentVersion, form_type: state.formType } }) }) }) };
@@ -32,6 +33,7 @@ const form = (over: Record<string, string> = {}) => {
 beforeEach(() => {
   state.currentVersion = 3;
   state.formType = "general";
+  state.signed = [];
   state.updateMatches = true;
   state.updates = [];
   state.filters = [];
@@ -67,6 +69,13 @@ describe("a card form keeps its type, so its signed agreements stay with the own
     const { updateConsentTemplateAction } = await import("@/app/(app)/settings/consent/actions");
     expect(await updateConsentTemplateAction(form({ form_type }))).toMatchObject({ ok: false, error: expect.stringContaining("Create a new form instead") });
     expect(state.updates).toEqual([]);
+  });
+  it.each([["already signed", [{ id: "s1" }], "Create a new card form instead"], ["not readable", null, "Nothing was changed"]])("refuses to turn another form into a card form when its signatures are %s", async (_name, signed, words) => {
+    state.signed = signed;
+    const { updateConsentTemplateAction } = await import("@/app/(app)/settings/consent/actions");
+    expect(await updateConsentTemplateAction(form({ form_type: "card_authorization" }))).toMatchObject({ ok: false, error: expect.stringContaining(words) });
+    expect(state.updates).toEqual([]);
+    expect(await updateConsentTemplateAction(form())).toMatchObject({ ok: true });
   });
   it("still takes a wording edit, and another form may change type or become a card form", async () => {
     const { updateConsentTemplateAction } = await import("@/app/(app)/settings/consent/actions");

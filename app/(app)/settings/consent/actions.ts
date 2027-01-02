@@ -125,6 +125,13 @@ export async function updateConsentTemplateAction(
   if (existing.form_type === "card_authorization" && formType !== "card_authorization") {
     return { ok: false, error: "A card form can't become another type, because signed card agreements are for owners only. Create a new form instead." };
   }
+  if (formType === "card_authorization" && existing.form_type !== "card_authorization") {
+    const { data: signed, error: signedErr } = await admin.from("client_consent_signatures").select("id").eq("studio_id", studio.id).eq("template_id", id).limit(1);
+    if (signedErr || !signed) return { ok: false, error: "Couldn't check whether clients signed this form. Nothing was changed. Please try again." };
+    if (signed.length > 0) {
+      return { ok: false, error: "Clients have already signed this form, so it can't become a card form. Create a new card form instead." };
+    }
+  }
 
   const { data: updated, error } = await admin
     .from("consent_form_templates")
