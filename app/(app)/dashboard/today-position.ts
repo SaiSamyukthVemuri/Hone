@@ -162,18 +162,26 @@ export function scrollToSpot(list: HTMLElement, spot: Spot): void {
 }
 
 const inScript = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\x3c");
+const OPENING_INPUTS = ["wheel", "touchmove", "mousedown", "keydown"];
 
 export function openingScript(listTestId: string, placeKey: string, around: AroundNow | null): string {
   return `(()=>{const l=document.querySelector('[data-testid="${listTestId}"]'),a=${inScript(around)};if(!l)return;const place=()=>{try{`
     + `const w=matchMedia(${inScript(PANEL_SCREEN)}).matches,el=i=>document.getElementById(${inScript(ROW_ID)}+i),edge=w?l.getBoundingClientRect().top:0,at=()=>w?l.scrollTop:scrollY,`
     + `box=i=>{const r=el(i);if(!r)return null;const b=r.getBoundingClientRect(),s=b.top-edge;return{s,e:s+b.height}},put=(s,o)=>{if(w)l.scrollTop+=s-o;else scrollBy({top:s-o,behavior:"instant"})};`
-    + `const hand=()=>{l.movedByHand=true};for(const e of ["wheel","touchmove","mousedown","keydown"])addEventListener(e,hand,{once:true,passive:true});`
+    + `const hand=()=>{l.movedByHand=true};l.openingInput=hand;for(const e of ${inScript(OPENING_INPUTS)})addEventListener(e,hand,{once:true,passive:true});`
     + `let p=null;try{p=JSON.parse(sessionStorage.getItem(${inScript(TODAY_PLACE_KEY)}))}catch{}const t=performance.getEntriesByType("navigation")[0]?.type;`
     + `if(p&&p.key===${inScript(placeKey)}&&(p.throughRow||t==="reload"||t==="back_forward")){const r=w&&box(p.row);if(r)put(r.s,p.offset);return}`
     + `let f=0,h=l.clientHeight;if(!w){const b=l.closest("section")?.querySelector('[data-testid="${TODAY_BAR_ID}"]'),m=[document.querySelector("header"),b].map(x=>x?.getBoundingClientRect().height??0);if(b)b.style.top=Math.round(m[0])+"px";f=m[0]+m[1];h=innerHeight}`
     + `if(at()>1)return hand();if(!a||el(location.hash.slice(${ROW_ID.length + 1})))return;`
     + `const n=box(a.now),g=box(a.through)??n;if(!n||(w?g:n).e+at()<=h)return;const c=a.tops.map(box).filter(Boolean),q=c.find(x=>g.e-x.s<=h-f)??c.at(-1);if(!q)return;put(q.s,f-Math.min(Math.max(n.e-q.s-(h-f),0),n.s-q.s))`
     + `}finally{delete l.dataset.placing}};if(l.clientHeight)place();else new ResizeObserver((_,seen)=>{if(l.clientHeight){seen.disconnect();if("placing" in l.dataset)place()}}).observe(l)})()`;
+}
+
+export function finishOpening(list: HTMLElement & { openingInput?: () => void }): void {
+  delete list.dataset.placing;
+  if (!list.openingInput) return;
+  for (const event of OPENING_INPUTS) window.removeEventListener(event, list.openingInput);
+  delete list.openingInput;
 }
 
 // Constraint: set by openingScript. The browser moves the page too while fonts load, so a position proves nothing.
