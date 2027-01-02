@@ -78,6 +78,19 @@ describe("pstack-required hook", () => {
       expect((JSON.parse(raw) as HookOut).hookSpecificOutput.additionalContext).toContain(`${dir}/OPS.md`);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
+  it("names the design skill for visible work only, at every event and source, with and without the pinned install", () => {
+    for (const version of [docVersion()!, "9.9.9"]) {
+      const home = fakeInstall(version);
+      try {
+        for (const [event, stdin] of [["UserPromptSubmit", '{"prompt":"x"}'], ["SessionStart", '{"source":"startup"}'], ["SessionStart", '{"source":"compact"}']] as const) {
+          const ctx = (JSON.parse(execFileSync("bash", [HOOK, event], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined }, input: stdin, encoding: "utf8" })) as HookOut).hookSpecificOutput.additionalContext;
+          expect(ctx).toContain("first read .claude/skills/hone-design/SKILL.md");
+          expect(ctx).toContain("in every brief for such work");
+          expect(ctx).toContain("Skip it for backend-only work");
+        }
+      } finally { rmSync(home, { recursive: true, force: true }); }
+    }
+  });
   it("without the pinned install, no source adds the recovery block that points into the missing plugin", () => {
     const home = fakeInstall("9.9.9");
     try {
