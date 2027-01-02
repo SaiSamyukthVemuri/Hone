@@ -69,33 +69,50 @@ function dateStr(v: FormDataEntryValue | null): string {
 
 const OTHER_OPERATOR = "__other__";
 
+const NO_OPERATOR_ERROR = "Not saved. Choose the operator, or choose Other and type the name.";
+const OPERATOR_GONE_ERROR =
+  "Not saved. That operator is no longer active in this studio. Choose another operator, or choose Other and type the name.";
+const OPERATOR_UNREAD_ERROR = "Not saved. We couldn't check the operator. Please try again.";
+
+type RecordedOperator = { operator_practitioner_id: string | null; operator_name: string };
+
+// Constraint: a compliance log, so this refuses rather than naming anyone but the chosen operator.
 async function resolveOperator(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,
   formData: FormData,
-  fallbackName: string,
-): Promise<{ operator_practitioner_id: string | null; operator_name: string }> {
+): Promise<({ ok: true } & RecordedOperator) | { ok: false; error: string }> {
   const selId = str(formData.get("operator_practitioner_id"), 60);
-  if (selId && selId !== OTHER_OPERATOR) {
-    const { data } = await supabase
-      .from("practitioners")
-      .select("id, display_name, email")
-      .eq("id", selId)
-      .eq("studio_id", studioId)
-      .eq("active", true)
-      .maybeSingle();
-    if (data) {
-      return {
-        operator_practitioner_id: data.id as string,
-        operator_name:
-          (data.display_name as string | null)?.trim() || (data.email as string),
-      };
-    }
+  if (!selId) return { ok: false, error: NO_OPERATOR_ERROR };
+  if (selId === OTHER_OPERATOR) {
+    const typed = str(formData.get("operator_name"));
+    return typed
+      ? { ok: true, operator_practitioner_id: null, operator_name: typed }
+      : { ok: false, error: NO_OPERATOR_ERROR };
   }
+  const { data, error } = await supabase
+    .from("practitioners")
+    .select("id, display_name, email")
+    .eq("id", selId)
+    .eq("studio_id", studioId)
+    .eq("active", true)
+    .maybeSingle();
+  if (error) return { ok: false, error: OPERATOR_UNREAD_ERROR };
+  if (!data) return { ok: false, error: OPERATOR_GONE_ERROR };
   return {
-    operator_practitioner_id: null,
-    operator_name: str(formData.get("operator_name")) || fallbackName,
+    ok: true,
+    operator_practitioner_id: data.id as string,
+    operator_name: (data.display_name as string | null)?.trim() || (data.email as string),
   };
+}
+
+function operatorUnchanged(formData: FormData, saved: RecordedOperator): boolean {
+  const posted = formData.get("operator_practitioner_id");
+  if (posted === null) return true;
+  const selId = str(posted, 60);
+  return selId === OTHER_OPERATOR
+    ? str(formData.get("operator_name")) === (saved.operator_name ?? "").trim()
+    : selId !== "" && selId === saved.operator_practitioner_id;
 }
 
 export async function addSterileItemRecordAction(
@@ -144,12 +161,11 @@ export async function addSterileItemRecordAction(
 export async function addDisinfectantRecordAction(
   formData: FormData,
 ): Promise<RecordActionResult> {
-  let practitionerId: string, studioId: string, operatorFallback: string;
+  let practitionerId: string, studioId: string;
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     practitionerId = practitioner.id;
     studioId = studio.id;
-    operatorFallback = practitioner.display_name?.trim() || practitioner.email;
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
@@ -166,12 +182,8 @@ export async function addDisinfectantRecordAction(
   const discarded = dateStr(formData.get("date_discarded"));
   const discardDue = dateStr(formData.get("discard_due_date"));
   const supabase = await createClient();
-  const operator = await resolveOperator(
-    supabase,
-    studioId,
-    formData,
-    operatorFallback,
-  );
+  const operator = await resolveOperator(supabase, studioId, formData);
+  if (!operator.ok) return operator;
   const { error } = await supabase
     .from("record_keeping_disinfectants")
     .insert({
@@ -355,11 +367,10 @@ export async function updateSterileItemRecordAction(
 export async function updateDisinfectantRecordAction(
   formData: FormData,
 ): Promise<RecordActionResult> {
-  let studioId: string, operatorFallback: string;
+  let studioId: string;
   try {
-    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    const { studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
-    operatorFallback = practitioner.display_name?.trim() || practitioner.email;
   } catch {
     return { ok: false, error: GENERIC_ERROR };
   }
@@ -377,12 +388,17 @@ export async function updateDisinfectantRecordAction(
   const discarded = dateStr(formData.get("date_discarded"));
   const discardDue = dateStr(formData.get("discard_due_date"));
   const supabase = await createClient();
-  const operator = await resolveOperator(
-    supabase,
-    studioId,
-    formData,
-    operatorFallback,
-  );
+  const { data: saved, error: savedError } = await supabase
+    .from("record_keeping_disinfectants")
+    .select("operator_practitioner_id, operator_name")
+    .eq("id", recordId)
+    .eq("studio_id", studioId)
+    .maybeSingle<RecordedOperator>();
+  if (savedError || !saved) return { ok: false, error: GENERIC_ERROR };
+  const operator = operatorUnchanged(formData, saved)
+    ? { ok: true as const, ...saved }
+    : await resolveOperator(supabase, studioId, formData);
+  if (!operator.ok) return operator;
   const { data: updated, error } = await supabase
     .from("record_keeping_disinfectants")
     .update({
