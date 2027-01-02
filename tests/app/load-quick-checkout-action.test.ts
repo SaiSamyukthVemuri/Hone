@@ -38,14 +38,11 @@ vi.mock("@/lib/billing/visit-payments", () => ({
     return { ok: true, ledger: { bill: owns(studioId, id) ? { id: "b", totalCents: 4000, currency: "cad" } : null, cards: [], externals: [], refunds: [] } };
   },
 }));
-import { getQuickCheckoutContextAction } from "@/app/(app)/quick-checkout-actions";
+import { getQuickCheckoutContextAction, loadQuickCheckoutAction } from "@/app/(app)/quick-checkout-actions";
 import { getSplitStateAction } from "@/app/(app)/visit-payment-actions";
 
 const OFF = { enabled: false, state: null };
-const load = async (id: string) => {
-  const [context, split] = await Promise.all([getQuickCheckoutContextAction(id), getSplitStateAction(id).catch(() => OFF)]);
-  return { context, split };
-};
+const load = loadQuickCheckoutAction;
 
 beforeEach(() => Object.assign(s, { identity: "owner", identityReads: 0, visitFails: false, splitFails: false, reads: [] }));
 
@@ -55,6 +52,17 @@ describe("what opening checkout reads for a visit", () => {
       context: { ok: true, isOwner: true, sessionId: "s", settlement: { quotedAmountCents: 9000 } },
       split: { enabled: true, state: { ledger: { bill: { totalCents: 4000 } } } },
     });
+  });
+
+  it.each([["owner", MINE], ["owner", OTHER], ["owner", "nope"], ["practitioner", MINE]] as const)(
+    "gives the %s the same answer as the two requests an older browser still sends (%s)", async (identity, id) => {
+      s.identity = identity;
+      expect(await load(id)).toEqual({ context: await getQuickCheckoutContextAction(id), split: await getSplitStateAction(id) });
+    });
+
+  it("checks who is asking once for each part", async () => {
+    await load(MINE);
+    expect(s.identityReads).toBe(2);
   });
 
   it("keeps the visit when only the split part fails", async () => {

@@ -11,8 +11,7 @@ import {
 } from "@/components/checkout-fee-fields";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import { usePressGuard } from "@/components/use-press-guard";
-import { getQuickCheckoutContextAction, type QuickCheckoutContextResult } from "@/app/(app)/quick-checkout-actions";
-import { getSplitStateAction } from "@/app/(app)/visit-payment-actions";
+import { loadQuickCheckoutAction, type QuickCheckoutContextResult } from "@/app/(app)/quick-checkout-actions";
 import {
   recordAppointmentSettlementAction, supersedeAppointmentSettlementAction, waiveAppointmentFeeAction,
 } from "@/app/(app)/appointment-settlement-actions";
@@ -68,10 +67,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
 
   useEffect(() => {
     let live = true;
-    Promise.all([
-      getQuickCheckoutContextAction(appointmentId),
-      getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null })),
-    ]).then(([next, split]) => {
+    loadQuickCheckoutAction(appointmentId).then(({ context: next, split }) => {
       if (!live) return;
       const decided = completedCheckoutRoute(next, { enabled: Boolean(split.enabled), billed: Boolean(split.state?.ledger.bill) });
       setCtx(next);

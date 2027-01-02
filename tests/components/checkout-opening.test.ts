@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // What staff see when checkout opens: both reads answer, either one fails, or another visit is opened first.
-const m = vi.hoisted(() => ({ context: vi.fn(), split: vi.fn() }));
+const m = vi.hoisted(() => ({ context: vi.fn(), split: vi.fn(), requests: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({}));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
@@ -13,9 +13,10 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => (
 }));
 vi.mock("@/app/(app)/quick-checkout-actions", async () => {
   const { checkoutLoad } = await import("./helpers/checkout-load");
-  return { getQuickCheckoutContextAction: m.context, loadQuickCheckoutAction: checkoutLoad(m.context, m.split), openCheckoutChartAction: vi.fn() };
+  const load = checkoutLoad(m.context, m.split);
+  return { loadQuickCheckoutAction: (id: string) => { m.requests(id); return load(id); }, openCheckoutChartAction: vi.fn() };
 });
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: m.split, startSplitBillAction: vi.fn() }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({ startSplitBillAction: vi.fn() }));
 vi.mock("@/components/checkout-controls", () => ({
   SessionPaymentPrepareCard: (p: { appointmentId: string; settlementQuotedAmountCents: number }) => h("div", { "data-testid": "card" }, `${p.appointmentId} ${p.settlementQuotedAmountCents}`),
   AppointmentSettlementControls: () => h("div", { "data-testid": "settle" }),
@@ -62,6 +63,13 @@ function held<T>() {
 }
 
 describe("the checkout dialog", () => {
+  it("sends one request each time it opens", async () => {
+    await show("a");
+    expect(m.requests.mock.calls).toEqual([["a"]]);
+    await show("b");
+    expect(m.requests.mock.calls).toEqual([["a"], ["b"]]);
+  });
+
   it("shows the split bill when both reads answer", async () => {
     m.split.mockResolvedValue(billed(4000));
     await show("a");

@@ -15,6 +15,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { getSplitStateAction, type SplitState } from "@/app/(app)/visit-payment-actions";
 import {
   resolveQuickCheckoutContext,
   type QuickCheckoutContext,
@@ -51,6 +52,18 @@ export async function getQuickCheckoutContextAction(
     return { ...ctx, isOwner: true, cardChartOpenable };
   }
   return { ...ctx, isOwner: practitioner.role === "owner" };
+}
+
+export type QuickCheckoutLoad = {
+  context: QuickCheckoutContextResult;
+  split: { enabled: boolean; state: SplitState | null };
+};
+
+// Constraint: each part keeps its own access checks; older browser builds still call the two parts.
+export async function loadQuickCheckoutAction(appointmentId: string): Promise<QuickCheckoutLoad> {
+  const split = getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null }));
+  const context = await getQuickCheckoutContextAction(appointmentId);
+  return { context, split: await split };
 }
 
 export async function openCheckoutChartAction(appointmentId: string): Promise<CheckoutChartResult> {

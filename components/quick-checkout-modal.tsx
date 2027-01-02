@@ -16,16 +16,14 @@ import {
   cancelReadySessionPaymentAction,
 } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
 import {
-  getQuickCheckoutContextAction,
+  loadQuickCheckoutAction,
   openCheckoutChartAction,
-  type QuickCheckoutContextResult,
+  type QuickCheckoutLoad,
 } from "@/app/(app)/quick-checkout-actions";
 import { UndonePaymentsNote } from "@/components/undone-payments-note";
 import { ChargeAgainOffer } from "@/components/charge-again-offer";
 import { splitOfferFor } from "@/lib/billing/charge-again";
-import {
-  getSplitStateAction, startSplitBillAction, type SplitState,
-} from "@/app/(app)/visit-payment-actions";
+import { startSplitBillAction } from "@/app/(app)/visit-payment-actions";
 
 export function staffReceiptHrefFor(ctx: { isOwner: boolean; clientId: string }): ReceiptHrefFor | undefined {
   if (!ctx.isOwner || !ctx.clientId) return undefined;
@@ -51,10 +49,10 @@ export function QuickCheckoutModal({
   stayOnPage?: boolean;
 }) {
   const [controls, setControls] = useState<Awaited<ReturnType<typeof loadCheckoutControls>> | null>(null);
-  const [ctx, setCtx] = useState<QuickCheckoutContextResult | null>(null);
+  const [ctx, setCtx] = useState<QuickCheckoutLoad["context"] | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [split, setSplit] = useState<{ enabled: boolean; state: SplitState | null } | null>(null);
+  const [split, setSplit] = useState<QuickCheckoutLoad["split"] | null>(null);
   const [splitNote, setSplitNote] = useState<string | null>(null);
   const [waiverSelected, setWaiverSelected] = useState(false);
   const titleId = useId();
@@ -84,14 +82,13 @@ export function QuickCheckoutModal({
       }
       return Promise.all([
         loadCheckoutControls(),
-        getQuickCheckoutContextAction(appointmentId),
-        getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null as SplitState | null })),
+        loadQuickCheckoutAction(appointmentId),
       ])
-        .then(([loaded, result, splitResult]) => {
+        .then(([loaded, result]) => {
           if (seq !== requestSeq.current || !openRef.current) return;
           setControls(loaded);
-          setCtx(result);
-          setSplit(splitResult);
+          setCtx(result.context);
+          setSplit(result.split);
           if (!silent) setLoadError(null);
         })
         .catch(() => {

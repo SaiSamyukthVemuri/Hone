@@ -10,11 +10,11 @@ const { complete, finishWaive, record, refresh, push, loadQuote, loadState } = v
   complete: vi.fn(), finishWaive: vi.fn(), record: vi.fn(), refresh: vi.fn(), push: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push, replace: push }) }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({
   getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState,
-  getQuickCheckoutContextAction: async () => ({ ok: false, reason: "Card checkout", clientId: null, settlement: null, isOwner: true }),
+  loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(() => ({ ok: false, reason: "Card checkout", clientId: null, settlement: null, isOwner: true })),
 }));
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: async () => ({ enabled: false, state: null }) }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({}));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: finishWaive, recordAppointmentSettlementAction: record }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: complete }));
 vi.mock("next/dynamic", () => ({

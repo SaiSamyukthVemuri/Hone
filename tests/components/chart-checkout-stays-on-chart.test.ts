@@ -5,11 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadCheckoutControls } from "@/components/load-checkout-controls";
 const { getContext } = vi.hoisted(() => ({ getContext: vi.fn() }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({
-  getQuickCheckoutContextAction: getContext, openCheckoutChartAction: vi.fn(),
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({
+  loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(getContext), openCheckoutChartAction: vi.fn(),
   getDashboardCheckoutQuoteAction: vi.fn(), getDashboardCheckoutStateAction: vi.fn(),
 }));
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: async () => ({ enabled: false, state: null }), startSplitBillAction: vi.fn() }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({ startSplitBillAction: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(),
   sendPaymentChargeReceiptAction: vi.fn(), refundPaymentChargeAttemptAction: vi.fn(), cancelReadySessionPaymentAction: vi.fn(),
