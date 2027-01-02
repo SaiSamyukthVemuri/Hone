@@ -1,0 +1,8 @@
+{
+  "pr": 2809,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0753_practitioner_own_hours.sql"],
+  "release_receipt": "01-ops/2809-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "A practitioner saves hours and dates through commands that refuse them until 0753 is applied."
+}

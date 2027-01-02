@@ -1,3 +1,4 @@
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createClient } from "@/lib/supabase/server";
@@ -34,7 +35,7 @@ export async function loadTaxCardRows(input: {
       supabase.from("studio_tax_settings").select("collection, version, registration_number").eq("studio_id", studio.id)
         .order("version", { ascending: false }).limit(1),
       supabase.from("studio_taxes").select("id, label, rate_milli_pct, effective_from, effective_to").eq("studio_id", studio.id).order("effective_from"),
-      supabase.from("services").select("id, name, price_cents").eq("studio_id", studio.id).eq("active", true).order("sort_order"),
+      supabase.from("services").select("id, name, price_cents").eq("studio_id", studio.id).or(STAFF_BOOKABLE).order("sort_order"),
       supabase.from("studio_tax_services").select("service_id, choice, studio_tax_id").eq("studio_id", studio.id),
     ]);
     if (taxes.error || !taxes.data || services.error || !services.data || choices.error || !choices.data) return null;

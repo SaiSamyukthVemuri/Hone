@@ -63,6 +63,7 @@ function sensitive(c: Call): boolean {
   });
 }
 const STAYS_STUDIO_READABLE = [
+  "app/(app)/settings/payments/country-actions.ts::studio_country_needs_support",
   "app/(app)/clients/[id]/images/sign-treatment-image.ts::treatment_image_sign_rejected_invalid_path",
   "app/(app)/clients/[id]/images/sign-treatment-image.ts::treatment_image_sign_failed",
   "app/api/cron/appointment-reminders/route.ts::reminder_send_exhausted",

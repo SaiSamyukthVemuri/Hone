@@ -33,6 +33,10 @@ function fixtureClient(deniedResource?: string) {
       let rows = tables[table] ?? [];
       for (const [column, filter] of url.searchParams) {
         if (column === "select" || column === "order" || column === "offset" || column === "limit") continue;
+        if (column === "or" && filter === "(active.eq.true,staff_booking.eq.enabled)") {
+          rows = rows.filter(row => row.active || row.staff_booking === "enabled");
+          continue;
+        }
         const dot = filter.indexOf(".");
         const operator = filter.slice(0, dot);
         const value = filter.slice(dot + 1);
@@ -187,6 +191,13 @@ describe("calendar opening search", () => {
     expect(reads).toHaveLength(0);
     const own = await findCalendarOpeningsAction(input);
     expect(own.ok && new Set(own.openings.map(s => s.practitionerId))).toEqual(new Set(["owner"]));
+  });
+  it("finds staff service openings until archived", async () => {
+    Object.assign(tables.services[0]!, { active: false, staff_booking: "enabled" });
+    const result = await findCalendarOpeningsAction(input);
+    expect(result.ok && result.openings.length).toBeGreaterThan(0);
+    tables.services[0]!.staff_booking = "archived";
+    expect((await findCalendarOpeningsAction(input)).ok).toBe(false);
   });
   it("refuses paused booking, inactive services and failed reservation reads", async () => {
     current.mockResolvedValueOnce({ practitioner, studio: { ...studio, practitioner_capacity_booking_enabled: false } });

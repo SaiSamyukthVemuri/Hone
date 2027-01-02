@@ -7,11 +7,14 @@ import {
   CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, isReceivedMethod,
   settlementFormData, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
+import { buttonClasses } from "@/components/ui/button";
+import { fieldControlClass } from "@/components/ui/field";
 import { usePressGuard } from "@/components/use-press-guard";
 import { useRouter } from "next/navigation";
 import {
   recordAppointmentSettlementAction,
   supersedeAppointmentSettlementAction,
+  undoRecordedPaymentAction,
   waiveAppointmentFeeAction,
   finishVisitAndWaiveFeeAction,
   type SettlementActionResult,
@@ -19,6 +22,7 @@ import {
 import {
   SETTLEMENT_ACTION_LABEL,
   SETTLEMENT_BADGE_LABEL,
+  isExternallyCollected,
   type SettlementMethod,
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
@@ -144,6 +148,15 @@ export function AppointmentSettlementControls({
             settledId={settledId}
             outstandingCents={settledAmountCents}
             onRecorded={onRecorded}
+          />
+        )}
+        {isOwner && isExternallyCollected(settledMethod) && settledId && (
+          <UndoRecordedPayment
+            key={settledId}
+            settledId={settledId}
+            amount={typeof settledAmountCents === "number" ? formatCadFromCents(settledAmountCents) : null}
+            feeIsNotTodaysPrice={settledQuotedCents !== null && defaultAmountCents !== null && settledQuotedCents !== defaultAmountCents}
+            onUndone={onRecorded}
           />
         )}
       </div>
@@ -464,6 +477,121 @@ function ReceivedPaymentCorrection({
       )}
       {error && (
         <p role="alert" data-testid="settlement-received-error" className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function UndoRecordedPayment({
+  settledId,
+  amount,
+  feeIsNotTodaysPrice,
+  onUndone,
+}: {
+  settledId: string;
+  amount: string | null;
+  feeIsNotTodaysPrice: boolean;
+  onUndone?: () => void | Promise<void>;
+}) {
+  const router = useRouter();
+  const titleId = useId();
+  const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = () => {
+    setError(null);
+    if (!reason.trim()) {
+      setError("Say why you are undoing this record.");
+      return;
+    }
+    const fd = new FormData();
+    fd.set("settlement_id", settledId);
+    fd.set("reason", reason.trim());
+    startTransition(async () => {
+      try {
+        const r = await undoRecordedPaymentAction(fd);
+        if (!r.ok) {
+          setError(r.message);
+          return;
+        }
+      } catch {
+        setError("We could not confirm whether the payment record was undone. Reload to check. Trying again is safe.");
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+      try {
+        await onUndone?.();
+      } catch {
+      }
+    });
+  };
+
+  return (
+    <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+      {!open ? (
+        <button
+          type="button"
+          data-testid="settlement-undo-open"
+          onClick={() => setOpen(true)}
+          className={buttonClasses({ className: "min-h-[44px]" })}
+        >
+          Undo this payment record
+        </button>
+      ) : (
+        <div role="group" aria-labelledby={titleId} data-testid="settlement-undo" className="flex flex-col gap-2">
+          <p id={titleId} className="text-sm font-medium">Undo this payment record?</p>
+          <p>
+            The visit goes back to unpaid, and {amount ?? "this amount"} stops counting as money received in your
+            totals, reports and exports. The record is kept with your name, the time and your reason.
+          </p>
+          <p>
+            No money moves. If you are holding the client&rsquo;s money, return it yourself. Then take the payment the right way.
+          </p>
+          <p>
+            If the client already has a receipt for this payment, tell them it no longer counts. Hone cannot see
+            whether they have one, and sends them nothing.
+          </p>
+          {feeIsNotTodaysPrice && <p>The fee on this record is not today&rsquo;s price for the visit. Enter the fee you agreed when you take payment.</p>}
+          <label>
+            Reason (required, kept with the record)
+            <input
+              value={reason}
+              maxLength={500}
+              disabled={pending}
+              autoFocus
+              data-testid="settlement-undo-reason"
+              onChange={(e) => setReason(e.target.value)}
+              className={fieldControlClass({ className: "mt-1" })}
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              data-testid="settlement-undo-confirm"
+              onClick={submit}
+              className={buttonClasses({ variant: "primary", className: "min-h-[44px]" })}
+            >
+              {pending ? "Undoing..." : "Undo payment record"}
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => { setOpen(false); setError(null); }}
+              className={buttonClasses({ className: "min-h-[44px]" })}
+            >
+              Keep the record
+            </button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" data-testid="settlement-undo-error" className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200">
           {error}
         </p>
       )}

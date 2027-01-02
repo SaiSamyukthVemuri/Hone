@@ -35,6 +35,7 @@ vi.mock("@/lib/supabase/server", () => ({
       const q: Record<string, unknown> = {
         select: () => q,
         eq: (k: string, v: unknown) => { filters[k] = v; return q; },
+        or: () => q,
         gte: () => q,
         lt: () => q,
         order: () => q,

@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { MANUAL_FEE_CHARGE_REASONS } from "@/lib/billing/manual-fee-types";
+import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { visitHasSplitMoney } from "@/lib/billing/visit-payments";
 import {
   REVERTIBLE_STATUSES,
@@ -40,7 +42,7 @@ const REVERT_MESSAGES: Record<string, string> = {
   blocked_payment_state:
     "A payment, or a payment bill, already exists for this appointment, so its outcome cannot be changed here. Use Manage payments.",
   blocked_manual_fee:
-    "A fee has already been charged for this appointment.",
+    "This visit has a cancellation or no-show fee, so its outcome cannot be changed. If this page lets you cancel, close or fully refund the fee, do that first. If it is still being processed, wait. If this message stays, contact support.",
   blocked_postcare_sent:
     "Aftercare has already been emailed to this client for this appointment.",
   blocked_postcare_in_flight:
@@ -100,10 +102,16 @@ export async function loadAppointmentRepairStateAction(
     return { repairable: false, reason: REVERT_MESSAGES.not_terminal };
   }
 
-  const { data: blocking, error: blockingErr } = await admin.rpc(
-    "appointment_has_blocking_dependents",
-    { p_appointment_id: appointmentId, p_studio_id: studioId },
-  );
+  const readBlocking = () =>
+    admin.rpc("appointment_has_blocking_dependents", { p_appointment_id: appointmentId, p_studio_id: studioId });
+  let { data: blocking, error: blockingErr } = await readBlocking();
+  if (!blockingErr && blocking === "manual_fee" && me.role === "owner") {
+    // Constraint: an expired prepared fee has no cancel button, so close it or it blocks the undo for good.
+    await Promise.all(
+      MANUAL_FEE_CHARGE_REASONS.map((chargeReason) => expireStalePreparedCharges(admin, { studioId, appointmentId, chargeReason })),
+    );
+    ({ data: blocking, error: blockingErr } = await readBlocking());
+  }
   if (blockingErr) return { repairable: false, reason: GENERIC_FAILURE };
   if (typeof blocking === "string" && blocking.length > 0) {
     return {

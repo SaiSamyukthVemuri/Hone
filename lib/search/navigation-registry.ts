@@ -7,7 +7,7 @@ export type NavCategory =
   | "Settings"
   | "Legal";
 
-export type NavVisibility = "practitioner" | "owner";
+export type NavVisibility = "practitioner" | "owner" | "own-hours";
 
 export type NavFeatureFlag = "googleCalendar";
 
@@ -27,6 +27,7 @@ export type NavEntry = {
 export type NavSearchContext = {
   isOwner: boolean;
   googleCalendarEnabled: boolean;
+  separateSchedules?: boolean;
 };
 
 export const NAV_ENTRIES: readonly NavEntry[] = [
@@ -389,6 +390,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 350,
   },
   {
+    id: "settings-own-hours",
+    title: "Your hours and time off",
+    category: "Settings",
+    href: "/settings/availability",
+    description: "Your own working hours, days off and blocked time",
+    keywords: ["availability", "hours", "my hours", "working hours", "weekly hours", "schedule", "when i work", "special hours", "vacation", "holiday", "day off", "days off", "time off", "away", "block time", "blocked time"],
+    visibility: "own-hours",
+    priority: 356,
+  },
+  {
     id: "settings-services",
     title: "Services",
     category: "Settings",
@@ -457,6 +468,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["payments", "payment", "pay", "stripe", "stripe connection", "card", "card on file", "card on file readiness", "card authorization", "checkout", "fees", "fee", "fee amounts", "cancellation and no show fee amounts", "late cancellation fee", "cancellation fee", "no show fee", "deposit", "billing", "payout", "invoice"],
     visibility: "owner",
     priority: 410,
+  },
+  {
+    id: "settings-country-currency",
+    title: "Country & currency",
+    category: "Settings",
+    href: "/settings/payments/country",
+    description: "Where your studio operates and the currency your clients pay in",
+    keywords: ["country", "currency", "country and currency", "payment currency", "client currency", "canada", "united states", "cad", "usd", "canadian dollars", "us dollars"],
+    visibility: "owner",
+    priority: 413,
   },
   {
     id: "settings-card-on-file",
@@ -1086,6 +1107,7 @@ export function normalizeNavText(value: string): string {
 
 export function isNavEntryVisible(entry: NavEntry, ctx: NavSearchContext): boolean {
   if (entry.visibility === "owner" && !ctx.isOwner) return false;
+  if (entry.visibility === "own-hours" && (ctx.isOwner || !ctx.separateSchedules)) return false;
   if (entry.requiresFlag === "googleCalendar" && !ctx.googleCalendarEnabled) {
     return false;
   }

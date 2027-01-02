@@ -10,7 +10,7 @@ import { loadOwnerCardReceipts } from "@/lib/billing/owner-card-receipts";
 import { loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
 import { formatReceiptAmount } from "@/lib/billing/receipt-document";
 import { receiptDownloadHref, recordedPaymentReceiptDownloadHref, selectedReceiptDownloadHref } from "@/lib/billing/receipt-view-href";
-import { SETTLEMENT_ACTION_LABEL } from "@/lib/billing/settlement-types";
+import { RECEIPT_METHOD_LABEL } from "@/lib/billing/issued-receipt";
 import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
 
 const FILTER_FIELD = cx("rounded-lg border border-line-strong bg-surface px-2 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
@@ -49,10 +49,10 @@ export async function renderOwnerReceipts({ studioTimezone, params, filterAction
     visitId: row.appointmentId,
     name: "recorded",
     value: `${row.source}:${row.id}`,
-    label: SETTLEMENT_ACTION_LABEL[row.method],
+    label: RECEIPT_METHOD_LABEL[row.method],
     detail: "Studio-recorded",
     date: row.confirmedAt ?? row.recordedAt,
-    amount: formatReceiptAmount(row.amountCents, row.currency),
+    amount: `${formatReceiptAmount(row.amountCents, row.currency)}${row.method === "waived" ? " waived" : ""}`,
     href: recordedPaymentReceiptDownloadHref(scope.clientId, row, scope.studioId),
   })) : [];
   const allRows = [...cardRows, ...recordedRows].sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.key.localeCompare(a.key));

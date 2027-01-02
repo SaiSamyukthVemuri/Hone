@@ -50,6 +50,17 @@ describe("Settings overview", () => {
   it("keeps the single practitioner category eligible for prefetch", async () => {
     expect(await renderOverview("practitioner")).toEqual(["/settings/profile", "/settings/profile", "/settings/sounds"]);
   });
+  it("describes a practitioner's own hours as theirs, not the studio's", async () => {
+    viewer.role = "practitioner";
+    (studio as { practitioner_capacity_enabled?: boolean }).practitioner_capacity_enabled = true;
+    try {
+      const html = await new Response(await renderToReadableStream(await SettingsIndexPage())).text();
+      expect(html).toContain("Set the hours you work and the time you take off.");
+      expect(html).not.toContain("Set studio hours");
+    } finally {
+      delete (studio as { practitioner_capacity_enabled?: boolean }).practitioner_capacity_enabled;
+    }
+  });
   it("offers the exact visible owner paths and their search vocabulary", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     const sections = buildSettingsOverview(items, { isOwner: true, googleCalendarEnabled: false });

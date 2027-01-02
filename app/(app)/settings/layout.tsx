@@ -23,6 +23,7 @@ export default async function SettingsLayout({
       sections={buildSettingsOverview(items, {
         isOwner: role === "owner",
         googleCalendarEnabled: studio.google_calendar_connection_enabled === true,
+        separateSchedules: studio.practitioner_capacity_enabled === true,
       })}
       reachable={reachable.map(({ label, href }) => ({ label, href }))}
       studioName={studio.name}

@@ -722,9 +722,15 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
     const searchOpenByDecision = new Set(["/getting-started"]);
     for (const route of searchOpenByDecision) expect(ownerGated.has(route)).toBe(true);
 
+    // Own hours: the menu and search both open to a practitioner only where the studio uses separate schedules.
+    const separate = { ...studio, practitioner_capacity_enabled: true } as unknown as Studio;
+    const ownHours = (await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio: separate }))
+      .map((i) => i.href).filter((h) => !open.has(h));
+    expect(NAV_ENTRIES.filter((e) => e.visibility === "own-hours").map((e) => e.href)).toEqual(ownHours);
+
     for (const entry of NAV_ENTRIES) {
       const route = routeOf(entry.href);
-      if (!ownerGated.has(route) || searchOpenByDecision.has(route)) continue;
+      if (!ownerGated.has(route) || searchOpenByDecision.has(route) || entry.visibility === "own-hours") continue;
       expect(
         entry.visibility,
         `${entry.id} points at ${route}, which the Settings nav shows only to owners`,

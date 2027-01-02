@@ -1,5 +1,6 @@
 "use server";
 
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
@@ -166,7 +167,7 @@ export async function bookAppointmentForClientAction(
     .select("*")
     .eq("id", serviceId)
     .eq("studio_id", studio.id)
-    .eq("active", true)
+    .or(STAFF_BOOKABLE)
     .maybeSingle();
   if (serviceErr) {
     logBookingDbError("book_appointment", "service_lookup", dbErrorCode(serviceErr));

@@ -7,6 +7,7 @@ export const TAX_NOT_IN_FORCE_MESSAGE =
 export const TAX_REPLACED_MESSAGE =
   "The tax selected for this visit's service ended before the visit, and a newer tax was in force that day, so payment can't be taken yet. In Settings → Payments → Taxes, select the newer tax for this service, then take the payment. If this service is no longer taxed, take payment for its earlier visits first, then select Not taxed.";
 export const TAX_HIDDEN_SERVICE_HINT = " This service is hidden from booking, so choose Show in booking in Settings → Services first.";
+export const TAX_ARCHIVED_STAFF_SERVICE_HINT = " Restore the archived service for staff in Settings → Services first.";
 // Constraint: no price reduction on a taxed bill until tax reversal exists (tracked in Linear, HON-236).
 export const TAX_REDUCTION_UNSUPPORTED_MESSAGE =
   "This bill has tax recorded, so its price can't be reduced yet. Nothing was changed. To give money back without changing the price, choose a refund of the payment instead.";

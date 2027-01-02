@@ -102,6 +102,7 @@ async function addService(page: Page, name: string, modality: string, price: str
   await page.getByRole("button", { name: "+ Add service", exact: true }).click();
   const form = page.getByRole("form", { name: "New service" });
   await form.getByLabel(/^Service name/).fill(name);
+  await form.getByRole("radio", { name: "Public", exact: true }).check();
   await form.getByLabel(/^Price/).fill(price);
   await form.getByLabel("Modality").selectOption(modality);
   await form.getByRole("button", { name: "Add service", exact: true }).click();

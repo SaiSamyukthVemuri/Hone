@@ -74,6 +74,29 @@ export function findUnsupportedCharacters(
   return missing;
 }
 
+export function graphemes(text: string): string[] {
+  const Seg = (
+    Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } }
+  ).Segmenter;
+  if (Seg) {
+    return [...new Seg("en", { granularity: "grapheme" }).segment(text)].map((s) => s.segment);
+  }
+  return [...text];
+}
+
+const canPrint = (text: string, roles: readonly ReceiptFontRole[]) =>
+  roles.every((role) => findUnsupportedCharacters(text, role).length === 0);
+
+export function printableReceiptText(text: string, ...roles: ReceiptFontRole[]): string {
+  return graphemes(text)
+    .map((cluster) => (canPrint(cluster, ["sans", ...roles]) ? cluster : /^[0-9#*]/.exec(cluster)?.[0] ?? ""))
+    .join("").replace(/\s+/g, " ").trim();
+}
+
+export function wholeReceiptText(text: string | null): string | null {
+  return text !== null && canPrint(text, ["sans"]) ? text : null;
+}
+
 export function assertReceiptTextSupported(
   parts: ReadonlyArray<{ text: string; role: ReceiptFontRole }>,
 ): void {

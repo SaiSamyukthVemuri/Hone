@@ -2,22 +2,26 @@ import { requirePortalSessionForAction } from "@/lib/portal/session";
 import { getPortalIdentity } from "@/lib/portal/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
-import { loadPortalReceipt } from "@/lib/billing/payment-receipt-view";
+import { isRecordedReceiptSource } from "@/lib/billing/issued-receipt";
+import { loadPortalReceiptDocument } from "@/lib/billing/issued-receipt-documents";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import { formPdf, intakeLines } from "@/lib/portal/form-pdf";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const missing = () => new Response("Document unavailable. Sign in again or contact your studio.", { status: 404, headers });
 
-export async function GET(_request: Request, { params }: { params: Promise<{ kind: string; id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ kind: string; id: string }> }) {
   const { kind, id } = await params;
   if (!isReceiptRouteId(id) || !["receipt", "intake", "consent"].includes(kind)) return missing();
   try {
     let bytes: Uint8Array;
     if (kind === "receipt") {
-      const receipt = await loadPortalReceipt(id);
+      const source = new URL(request.url).searchParams.get("source") ?? "charge_attempt";
+      if (source !== "charge_attempt" && !isRecordedReceiptSource(source)) return missing();
+      const receipt = await loadPortalReceiptDocument({ source, id });
+      if (!receipt.ok && receipt.reason === "read_failed") throw new Error("Unavailable");
       if (!receipt.ok) return missing();
-      bytes = await renderReceiptPdf(receipt.document);
+      bytes = await renderReceiptPdf(receipt.documents[0]);
     } else {
       const auth = await requirePortalSessionForAction("Sign in again to download.");
       if (!auth.ok) return missing();

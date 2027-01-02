@@ -1,5 +1,12 @@
 # 04 Booking and portal flows
 
+## Staff-only services
+
+1. As the owner, open **Settings → Services → + Add service**. Enter the service name, duration, price and modality. Choose **Staff only** before saving. Public and staff-only services keep their original visibility for life.
+2. Use **Book appointment** on the client profile or book through the calendar. Staff can use Find Time and Front Desk can book subject to the usual permissions and eligibility. Staff-only consultations do not satisfy public consultation readiness.
+3. Chart the booked visit and use **Checkout**. A walk-in chart must first be linked to its visit. A client can still see their own appointment and receive the usual private messages. Keep sensitive notes out of the service name.
+4. Use **Archive service** to retire a staff-only service. **Restore for staff** allows new staff bookings again. Neither action publishes it. **Hide from booking** still removes a public service from both menus.
+
 ## Public booking
 
 Surface: `/book/<studio-slug>`.

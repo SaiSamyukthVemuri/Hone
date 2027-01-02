@@ -25,14 +25,14 @@ const CATEGORY_OPTIONS = Object.entries(TIMED_BLOCK_LABEL).map(([value, label]) 
 
 export function TimedBlockEditDrawer({
   block,
-  isOwner,
+  canEdit,
   studioTimezone,
   timeFormat,
   onClose,
   blockScopeNames,
 }: {
   block: StudioTimedBlock | null;
-  isOwner: boolean;
+  canEdit: boolean;
   studioTimezone: string;
   timeFormat: TimeFormat;
   onClose: () => void;
@@ -163,10 +163,9 @@ export function TimedBlockEditDrawer({
           )}
         </header>
 
-        {!isOwner ? (
+        {!canEdit ? (
           <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
-            Only studio owners can edit or remove blocked time. Your studio owner
-            can manage blocks in Settings → Availability.
+            Only the studio owner can edit or remove this block, in Settings → Availability.
           </div>
         ) : (
           <>

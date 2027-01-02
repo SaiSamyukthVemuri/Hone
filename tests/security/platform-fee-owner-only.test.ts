@@ -46,6 +46,7 @@ describe("who can meet the platform fee", () => {
       "lib/billing/platform-fee-settlement.ts",
       "lib/billing/platform-fee.ts",
       "lib/billing/session-payment-charge.ts",
+      "lib/billing/studio-country.ts",
       "lib/billing/visit-payments-core.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",

@@ -119,7 +119,7 @@ function FeeRuleCard({ feeType, title, description, slug, initial, initialCents,
     event.preventDefault();
     setFieldError(null);
     if (mode === "fixed" && currencyLabel === null) {
-      setFieldError("Confirm your studio's payment currency in Payment setup before saving an amount.");
+      setFieldError("Set your studio's country and currency in Settings, under Country & currency, before saving an amount.");
       return;
     }
     if (!parsedDraft.ok) {

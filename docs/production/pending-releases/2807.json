@@ -1,0 +1,19 @@
+{
+  "pr": 2807,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0728_staff_only_services.sql",
+    "supabase/migrations/0743_recurring_break_extension_and_closures.sql",
+    "supabase/migrations/0744_undo_recorded_payment.sql",
+    "supabase/migrations/0745_edit_appointment.sql",
+    "supabase/migrations/0746_owner_studio_country_currency.sql",
+    "supabase/migrations/0747_clinical_correction_history.sql",
+    "supabase/migrations/0748_payment_receipts.sql",
+    "supabase/migrations/0749_undo_outcome_fee_guard.sql",
+    "supabase/migrations/0750_waitlist_declined_at_write_once.sql",
+    "supabase/migrations/0753_practitioner_own_hours.sql"
+  ],
+  "release_receipt": "01-ops/2807-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application calls commands and reads columns that 0728, 0743 to 0746, 0748, 0749 and 0753 create or change, so all ten files are applied first."
+}

@@ -124,6 +124,20 @@ describe("calendar service menus", () => {
     expect(services).toStrictEqual(menu);
     for (const consumer of [...columns, ...mobile]) expect(consumer.props.services).toBe(services);
   });
+
+  it.each(["week", "day", "month"])("%s offers a staff-only service to staff and marks it", async view => {
+    state.team = true;
+    const staffOnly = { ...menu[2], id: "private", name: "Private visit", staff_booking: "enabled" };
+    state.getActiveServices.mockResolvedValueOnce([menu[2], staffOnly] as Service[]);
+    const tree = elements(await CalendarPage({
+      searchParams: Promise.resolve({ view, day: "2026-10-19", layout: "grid" }),
+    }));
+    const findTime = tree.find(el => el.type === CalendarSidebar)?.props.findTime as { services: { name: string }[] };
+    expect(findTime.services.map(service => service.name)).toEqual(["Short visit", "Private visit · Staff only"]);
+    const openings = tree.filter(el => el.type === CalendarOpeningBooking);
+    expect(openings).toHaveLength(view === "month" ? 0 : 1);
+    for (const opening of openings) expect(opening.props.services).toStrictEqual([menu[2], staffOnly]);
+  });
 });
 
 describe("calendar month links", () => {

@@ -5,6 +5,7 @@ import { buildLastSessionSummary } from "@/lib/sessions/clinical-summary";
 import type { ClientAppointmentTimelineRow, SessionWithEntries } from "@/lib/supabase/queries";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
     createElement("a", { href: rest.href, className: rest.className }, children as never),

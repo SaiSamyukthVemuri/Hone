@@ -4,13 +4,15 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { parseRatePercent } from "@/lib/billing/tax/engine";
+import { TAX_ARCHIVED_STAFF_SERVICE_HINT } from "@/lib/billing/tax/refusal-messages";
 import { isCalendarDate, studioYesterday } from "@/lib/billing/tax/settings-card";
 import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 
-export type TaxActionResult = { ok: true } | { ok: false; error: string };
+export type TaxActionResult = { ok: true } | { ok: false; error: string; fix?: "country" };
 
 const TRY_AGAIN = "We couldn't save the tax. Please try again.";
 const CONFIRM_RATE = "Confirm that the rate is correct before saving.";
+const COUNTRY_FIRST = "Set your studio's country and currency before you turn on tax collection.";
 
 async function ownerStudio(): Promise<{ id: string; timezone: string } | { error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -91,13 +93,14 @@ async function servicesUsingTax(supabase: Awaited<ReturnType<typeof createClient
     const uses = await supabase.from("studio_tax_services").select("service_id").eq("studio_id", studioId).eq("studio_tax_id", taxId);
     const ids = (uses.data ?? []).map((row: { service_id: string }) => row.service_id);
     if (uses.error || ids.length === 0) return null;
-    const services = await supabase.from("services").select("name, active").eq("studio_id", studioId).in("id", ids);
-    const rows = (services.data ?? []) as Array<{ name: string; active: boolean }>;
+    const services = await supabase.from("services").select("name, active, staff_booking").eq("studio_id", studioId).in("id", ids);
+    const rows = (services.data ?? []) as Array<{ name: string; active: boolean; staff_booking: string | null }>;
     if (services.error || rows.length === 0) return null;
-    const names = rows.map((s) => (s.active ? s.name : `${s.name} (hidden from booking)`)).join(", ");
+    const names = rows.map((s) => (s.staff_booking ? `${s.name} (staff only)` : s.active ? s.name : `${s.name} (hidden from booking)`)).join(", ");
     const change = rows.length === 1 ? "Change that service's tax first." : "Change those services' tax first.";
-    const inactive = rows.some((s) => !s.active) ? " To change a hidden service, choose Show in booking in Settings → Services first." : "";
-    return `Still used by ${names}. ${change}${inactive}`;
+    const inactive = rows.some((s) => !s.active && !s.staff_booking) ? " To change a hidden service, choose Show in booking in Settings → Services first." : "";
+    const archived = rows.some((s) => s.staff_booking === "archived") ? TAX_ARCHIVED_STAFF_SERVICE_HINT : "";
+    return `Still used by ${names}. ${change}${inactive}${archived}`;
   } catch {
     return null;
   }
@@ -173,6 +176,7 @@ export async function confirmTaxCollectionAction(formData: FormData): Promise<Ta
     if (result === "invalid_input") return { ok: false, error: "Check the registration number or leave it blank." };
     if (result === "services_undecided") return { ok: false, error: "Choose a rate or Exempt for every active service." };
     if (result === "no_taxed_service") return { ok: false, error: "Assign a current or scheduled tax to an active service." };
+    if (result === "jurisdiction_missing") return { ok: false, error: COUNTRY_FIRST, fix: "country" };
     if (result !== "on") return { ok: false, error: "Collection could not be enabled. Review the studio’s payment and tax settings." };
   } catch {
     return { ok: false, error: "Refresh to check the current collection status before trying again." };

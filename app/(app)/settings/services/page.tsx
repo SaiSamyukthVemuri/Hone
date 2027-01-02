@@ -41,12 +41,13 @@ export default async function ServicesSettingsPage() {
           id: service.id,
           name: service.name,
           active: service.active,
+          staffBooking: service.staff_booking,
           duration: service.default_duration_minutes,
           price: service.price_cents === null ? "Price not set" : `$${(service.price_cents / 100).toFixed(2)}`,
           colorKey: calendarColorAvailable && isServiceColorKey(service.calendar_color) ? service.calendar_color : null,
           editor: <ServiceForm service={service} calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} studioAutoSend={studioAutoSend} />,
           visibility: (
-            <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} />
+            <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} staffBooking={service.staff_booking} />
           ),
         }))}
         createEditor={<ServiceForm calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} />}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
+import type { Service } from "@/lib/types/database";
 import { Button } from "@/components/ui/button";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 import { FOCUS_RING } from "@/components/ui/control-base";
@@ -66,7 +66,7 @@ export function CalendarColorField({
     const update = (event: Event) => {
       const field = event.target;
       if (!(field instanceof HTMLInputElement)) return;
-      if (field.name === "name") setServiceName(field.value);
+      if (field.name === "name" || field.name === "new_service_name") setServiceName(field.value);
       if (field.name === "default_duration_minutes") setDuration(field.value);
     };
     const reset = () => {
@@ -208,24 +208,21 @@ export function DurationField({
   );
 }
 
-export function ToggleActiveSubmitButton({ active, pending: pendingOverride }: { active: boolean; pending?: boolean }) {
-  const status = useFormStatus();
-  const pending = pendingOverride ?? status.pending;
-  const idle = active ? "Hide from booking" : "Show in booking";
-  const busy = active ? "Hiding…" : "Showing…";
-  return (
-    <Button type="submit" pending={pending} busyLabel={busy}>
-      {idle}
-    </Button>
-  );
-}
+const VISIBILITY = {
+  public: { status: "Visible in booking", change: "false", label: "Hide from booking", busy: "Hiding…", result: "hidden from booking" },
+  hidden: { status: "Hidden from booking", change: "true", label: "Show in booking", busy: "Showing…", result: "shown in booking" },
+  enabled: { status: "Staff only", change: "archive", label: "Archive service", busy: "Archiving…", result: "archived" },
+  archived: { status: "Archived · Staff only", change: "restore", label: "Restore for staff", busy: "Restoring…", result: "available to staff only" },
+};
 
-export function ServiceVisibilityForm({ action, serviceId, serviceName, active }: {
+export function ServiceVisibilityForm({ action, serviceId, serviceName, active, staffBooking }: {
   action: (formData: FormData) => Promise<ActionResult>;
   serviceId: string;
   serviceName: string;
   active: boolean;
+  staffBooking?: Service["staff_booking"];
 }) {
+  const option = VISIBILITY[staffBooking ?? (active ? "public" : "hidden")];
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
@@ -244,7 +241,7 @@ export function ServiceVisibilityForm({ action, serviceId, serviceName, active }
             setMessage({ kind: "error", text: result.error });
             return;
           }
-          setMessage({ kind: "ok", text: active ? `${serviceName} is now hidden from booking.` : `${serviceName} is now shown in booking.` });
+          setMessage({ kind: "ok", text: `${serviceName} is now ${option.result}.` });
         } catch (err) {
           setMessage({ kind: "error", text: actionFailureMessage(err, "Could not change this service. Check your connection and try again.") });
         } finally {
@@ -254,8 +251,11 @@ export function ServiceVisibilityForm({ action, serviceId, serviceName, active }
       }}
     >
       <input type="hidden" name="id" value={serviceId} />
-      <input type="hidden" name="active" value={active ? "false" : "true"} />
-      <ToggleActiveSubmitButton active={active} pending={pending} />
+      <input type="hidden" name="active" value={option.change} />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-fg-muted">{option.status}</span>
+        <Button type="submit" pending={pending} busyLabel={option.busy}>{option.label}</Button>
+      </div>
       <p role={message?.kind === "error" ? "alert" : "status"} className="mt-1 text-xs text-fg-muted empty:hidden">{message?.text ?? ""}</p>
     </form>
   );

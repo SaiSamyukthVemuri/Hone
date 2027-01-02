@@ -17,7 +17,7 @@ const BASE_CSV_HEADERS: Readonly<Record<string, readonly string[]>> = {
   "probe_lots.csv": ["id", "probe_size", "lot_number", "expiry_date", "active", "notes", "created_at"],
   "service_practitioners.csv": ["id", "service_id", "practitioner_id", "created_at"],
   "treatment_setup_readings.csv": ["id", "session_block_id", "studio_machine_id", "machine_profile_id", "machine_profile_version", "mode_key", "group_key", "channels", "stage_key", "field_key", "value_numeric", "value_text", "absence_reason", "native_unit", "decimals", "observation_source", "revision", "recorded_by_practitioner_id", "recorded_at", "capture_id"],
-  "services.csv": ["id", "name", "description", "default_duration_minutes", "price_cents", "active", "modality", "sort_order", "pre_care_instructions", "calendar_color", "created_at", "updated_at"],
+  "services.csv": ["id", "name", "description", "default_duration_minutes", "price_cents", "active", "modality", "sort_order", "pre_care_instructions", "calendar_color", "created_at", "updated_at", "staff_booking"],
   "treatment_goals.csv": ["id", "client_id", "estimated_total_minutes", "notes", "status", "created_at", "updated_at"],
   "appointments.csv": ["id", "client_id", "client_name", "practitioner_id", "practitioner_name", "service_id", "service_name", "starts_at", "ends_at", "duration_minutes", "status", "notes", "cancellation_reason", "cancelled_at", "cancelled_by", "created_at", "updated_at", "referral_source", "rescheduled_from_appointment_id", "rescheduled_to_appointment_id", "cancellation_kind", "booked_outside_availability"],
   "client_budget_context.csv": ["client_id", "client_name", "budget_level", "budget_notes", "updated_by_practitioner_id", "created_at", "updated_at"],
@@ -211,7 +211,7 @@ describe("the chain: the query that ran must ask for what its file carries", () 
   });
 });
 describe("no payload change: the header row of every file is what it was", () => {
-  it("matches the base commit column-for-column, in order", async () => {
+  it("matches the export contract column-for-column, in order", async () => {
     const zip = await buildArchive();
     for (const name of csvNames(zip)) {
       const body = await zip.files[name].async("string");

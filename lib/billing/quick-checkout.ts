@@ -11,7 +11,8 @@ import {
   getAppointmentSettlements,
   resolveAppointmentQuotedAmountCents,
 } from "@/lib/billing/appointment-settlement";
-import type { SettlementMethod } from "@/lib/billing/settlement-types";
+import { getUndonePayments } from "@/lib/billing/undone-payments";
+import type { SettlementMethod, UndonePayments } from "@/lib/billing/settlement-types";
 import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
@@ -26,6 +27,7 @@ export type AppointmentSettlementContext = {
   quotedAmountCents: number | null;
   currency?: PaymentCurrency | null;
   saleTax?: AppointmentSaleTax | null;
+  undone?: UndonePayments;
 };
 
 export type QuickCheckoutContext =
@@ -113,7 +115,7 @@ export async function resolveQuickCheckoutContext(
       retryable: true,
     };
   }
-  const [quotedAmountCents, saleTax, { data: sessionRow, error: sessionError }] = await Promise.all([
+  const [quotedAmountCents, saleTax, undone, { data: sessionRow, error: sessionError }] = await Promise.all([
     resolveAppointmentQuotedAmountCents(
       args.studioId,
       args.appointmentId,
@@ -121,6 +123,7 @@ export async function resolveQuickCheckoutContext(
       args.viewerIsOwner,
     ),
     getAppointmentSaleTax(args.studioId, args.appointmentId),
+    getUndonePayments(args.studioId, args.appointmentId, args.viewerIsOwner),
     supabase
       .from("sessions")
       .select("id")
@@ -147,6 +150,7 @@ export async function resolveQuickCheckoutContext(
     settledSubtotalCents: live?.subtotalCents ?? null,
     quotedAmountCents,
     saleTax,
+    undone,
   };
 
   if (!sessionRow) {

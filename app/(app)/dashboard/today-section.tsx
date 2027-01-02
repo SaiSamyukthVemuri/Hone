@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { parseTodayView, todayViewCookieName } from "@/lib/dashboard/dashboard-choices";
 import { dayOrder } from "@/lib/dashboard/day-order";
 import { todayPlaceKey } from "@/lib/dashboard/today-place";
+import { EditNoticeHost } from "@/app/(app)/calendar/EditAppointmentButton";
 import { cx } from "@/components/ui/control-base";
 import { AppointmentRow, todayRowOf, type AppointmentRowProps } from "./appointment-row";
 import { PANEL_HEIGHT } from "./panel-height";
@@ -39,9 +40,11 @@ export async function TodaySection({ rows, studioId, practitionerId, day, scope,
       >
         <TodayHeading title={title} dateLabel={dateLabel} dayNavigation={dayNavigation} scopeChoice={scopeChoice} hasVisits={rows.length > 0} />
         {daySummary}
-        {rows.length === 0 ? emptyDay : (
-          <TodayRows visits={inOrder.map((row) => ({ id: row.appt.id, visit: <AppointmentRow {...row} /> }))} />
-        )}
+        <EditNoticeHost>
+          {rows.length === 0 ? emptyDay : (
+            <TodayRows visits={inOrder.map((row) => ({ id: row.appt.id, visit: <AppointmentRow {...row} /> }))} />
+          )}
+        </EditNoticeHost>
       </TodayList>
     </section>
   );

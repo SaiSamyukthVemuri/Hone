@@ -31,7 +31,7 @@ export type SeedOptions = {
   connectLivemode?: boolean;
   country?: "CA" | "US";
   attempt?: "none" | "ready" | "pending_stripe" | "succeeded" | "failed" | "receipt_failed" | "refunded";
-  bookedService?: { name: string; priceCents: number | null; durationMinutes?: number };
+  bookedService?: { name: string; priceCents: number | null; durationMinutes?: number; staffOnly?: boolean };
   clientPricing?: Array<{ serviceName: string; priceCents: number; effectiveFrom: string; notes?: string }>;
 };
 const runToken = () => randomUUID().replace(/-/g, "").slice(0, 12);
@@ -140,13 +140,14 @@ async function seedBookedService(
   if (!opts.bookedService) return null;
   const row = await adminQuery(
     `insert into public.services
-       (studio_id, name, default_duration_minutes, price_cents, active, modality)
-     values ($1,$2,$3,$4,true,'electrolysis') returning id`,
+       (studio_id, name, default_duration_minutes, price_cents, active, modality, staff_booking)
+     values ($1,$2,$3,$4,not $5::boolean,'electrolysis',case when $5 then 'enabled' end) returning id`,
     [
       ids.studio.studioId,
       opts.bookedService.name,
       opts.bookedService.durationMinutes ?? 60,
       opts.bookedService.priceCents,
+      opts.bookedService.staffOnly === true,
     ],
   );
   return {

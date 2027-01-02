@@ -19,13 +19,14 @@ const sentence = (r: unknown) => { expect(r).toMatchObject({ ok: false }); const
 beforeEach(() => { state.role = "owner"; state.writes = 0; state.dbError = null; vi.spyOn(console, "error").mockImplementation(() => {}); });
 describe("services: every refusal is a returned sentence, and a refusal writes nothing", () => {
   it("validation and the owner gate", async () => {
-    expect(sentence(await createServiceAction(form({ name: "", default_duration_minutes: "30" })))).toBe("Enter the service name, then save again.");
-    expect(sentence(await createServiceAction(form({ name: "Cut", default_duration_minutes: "2" })))).toMatch(/between 5 and 480 minutes/);
-    expect(sentence(await createServiceAction(form({ name: "Cut", default_duration_minutes: "30", calendar_color: "rose-neon" })))).toMatch(/calendar colour/);
+    expect(sentence(await createServiceAction(form({ name: "Facial", default_duration_minutes: "30" })))).toBe("This page is out of date. Reload it, then add the service again.");
+    expect(sentence(await createServiceAction(form({ visibility: "public", new_service_name: "", default_duration_minutes: "30" })))).toBe("Enter the service name, then save again.");
+    expect(sentence(await createServiceAction(form({ visibility: "public", new_service_name: "Cut", default_duration_minutes: "2" })))).toMatch(/between 5 and 480 minutes/);
+    expect(sentence(await createServiceAction(form({ visibility: "public", new_service_name: "Cut", default_duration_minutes: "30", calendar_color: "rose-neon" })))).toMatch(/calendar colour/);
     expect(sentence(await updateServiceAction(form({ name: "Cut", default_duration_minutes: "30" })))).toMatch(/Reload/);
     expect(state.writes).toBe(0);
     state.role = "practitioner";
-    expect(sentence(await createServiceAction(form({ name: "Cut", default_duration_minutes: "30" })))).toBe("Only the studio owner can change services.");
+    expect(sentence(await createServiceAction(form({ visibility: "public", new_service_name: "Cut", default_duration_minutes: "30" })))).toBe("Only the studio owner can change services.");
     expect(sentence(await updateServiceAction(form({ id: "x", name: "Cut", default_duration_minutes: "30" })))).toMatch(/studio owner/);
     expect(sentence(await toggleServiceActiveAction(form({ id: "x", active: "false" })))).toMatch(/studio owner/);
     expect(state.writes).toBe(0);
@@ -36,7 +37,7 @@ describe("services: every refusal is a returned sentence, and a refusal writes n
     expect(sentence(await toggleServiceActiveAction(form({ id: "x", active: "false" })))).toMatch(/permission to hide the service/);
     state.dbError = null;
     expect(await updateServiceAction(form({ id: "x", name: "Cut", default_duration_minutes: "30" }))).toEqual({ ok: true });
-    expect(await createServiceAction(form({ name: "Cut", default_duration_minutes: "30" }))).toEqual({ ok: true });
+    expect(await createServiceAction(form({ visibility: "public", new_service_name: "Cut", default_duration_minutes: "30" }))).toEqual({ ok: true });
     expect(await toggleServiceActiveAction(form({ id: "x", active: "false" }))).toEqual({ ok: true });
   });
 });

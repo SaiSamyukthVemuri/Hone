@@ -273,6 +273,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "move_or_reassign_appointment",
   },
   {
+    path: "app/(app)/calendar/edit-appointment-actions.ts",
+    purpose: "HON-302 Edit appointment: load the form (services, practitioners, client price rows, blocking state), suggest start times that fit a new length, and save through edit_appointment.",
+    why: "Every action resolves the studio and active practitioner server-side via getCurrentPractitionerWithStudio() and scopes every read and the RPC to studio.id; a non-owner is refused unless the appointment is their own, and only the owner receives prices. The browser never supplies a studio, actor or role. The only write is the edit_appointment RPC (service_role-only; EXECUTE revoked from public, anon and authenticated in 0745), which re-derives the actor's role, re-checks the expected values, eligibility, availability and protected states in one transaction, and writes the audit row. This file performs no appointment DML of its own.",
+    scopeGuard: "edit_appointment",
+  },
+  {
     path: "app/(app)/calendar/move-appointment-actions.ts",
     purpose: "Practitioner Move/reassign appointment — authorized available-slot lookup + the atomic move (move_or_reassign_appointment).",
     // PR B1 CORRECTION. This entry previously named `practitioner_move_appointment`
@@ -990,10 +996,10 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: '.eq("studio_id"',
   },
   {
-    path: "lib/billing/payment-receipt-view.ts",
-    purpose: "Read-only receipt documents for individual card attempts and receipt periods.",
-    why: "Both loaders require an owner before reading. The single view scopes the attempt by id, studio and client. The period view reads attempts under owner RLS in the same scope. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. Neither loader writes.",
-    scopeGuard: '.eq("studio_id", args.studioId)',
+    path: "lib/billing/issued-receipt-documents.ts",
+    purpose: "Issue, read and list a portal client's own numbered receipts (0748).",
+    why: "Portal sessions have no Supabase identity, and no role reads payment_receipts directly, so the portal calls issue_client_payment_receipts and list_client_payment_receipts, granted to service_role only. The studio and client come from the validated portal session; browser input supplies only the payment source and id, and both SQL commands return only that client's payments in that studio. The owner path uses the signed-in client, not service_role.",
+    scopeGuard: "p_client_id: clientId",
   },
   {
     path: "lib/billing/payment-refund.ts",

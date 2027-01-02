@@ -859,3 +859,7 @@ The owner-published layout uses the same portal identity and operational records
 ### 2026-12-20 — Studio availability follow-up
 
 Keep 0575 separate from Charting, Books and Portal. It follows Portal's 0574 and the rule that a new treatment area starts only on a machine the studio has, so opening Machines to every studio does not start a 3G-only studio on xCell. Run the availability checks in docs/12. Obtain separate migration approval before applying 0575 and removing the admin controls. See docs/09 for recovery. This entry records proposed behavior only.
+
+## 2026-12-29 — Staff-only services candidate
+
+Apply the staff-only services migration before the matching app build, subject to separate OPS approval. No existing service changes visibility. See [the booking steps](04_BOOKING_AND_PORTAL_FLOWS.md#staff-only-services), [database and rollback notes](09_DATABASE_AND_RLS.md#staff-only-service-visibility) and [isolated smoke test](12_SMOKE_TESTS.md#staff-only-service-smoke-test). No hosted migration or activation is part of this change.

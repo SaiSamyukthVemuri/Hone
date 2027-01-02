@@ -5,6 +5,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     waiveAppointmentFeeAction: "staff",
     finishVisitAndWaiveFeeAction: "owner(self)",
     supersedeAppointmentSettlementAction: "staff",
+    undoRecordedPaymentAction: "staff",
   },
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
@@ -50,6 +51,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(app)/calendar/check-practitioner/actions.ts": {
     reassignOpenAppointmentAction: "owner(self)+admin",
+  },
+  "app/(app)/calendar/edit-appointment-actions.ts": {
+    loadEditAppointmentAction: "staff+admin",
+    loadEditSlotsAction: "staff+admin",
+    editAppointmentAction: "observed(appt.move,appt.reassign)+admin",
   },
   "app/(app)/calendar/find-time-actions.ts": {
     findCalendarOpeningsAction: "staff",
@@ -318,17 +324,17 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveWeeklyDefaultsAction: "owner?(ownerOrFailure)+admin",
     upsertOverrideAction: "owner?(ownerOrFailure)+admin",
     deleteOverrideAction: "owner?(ownerOrFailure)+admin",
-    upsertScopedDayDefaultAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerDayAction: "owner(assertOwnerWithStudio)+admin",
-    customizePractitionerWeekAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerWeekAction: "owner(assertOwnerWithStudio)+admin",
-    upsertScopedOverrideAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerOverrideAction: "owner(assertOwnerWithStudio)+admin",
+    upsertScopedDayDefaultAction: "staff+admin",
+    resetPractitionerDayAction: "staff+admin",
+    customizePractitionerWeekAction: "staff+admin",
+    resetPractitionerWeekAction: "staff+admin",
+    upsertScopedOverrideAction: "staff+admin",
+    resetPractitionerOverrideAction: "staff+admin",
     createBlockoutAction: "owner(assertOwnerWithStudio)+admin",
     deleteBlockoutAction: "owner?(ownerOrFailure)",
-    createTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
-    updateTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
-    deleteTimedBlockAction: "owner(assertOwnerWithStudio)",
+    createTimedBlockAction: "staff+admin",
+    updateTimedBlockAction: "staff+admin",
+    deleteTimedBlockAction: "staff",
     createRecurringBreakRuleAction: "owner(assertOwnerWithStudio)+admin",
     updateRecurringBreakRuleAction: "owner(assertOwnerWithStudio)+admin",
     toggleRecurringBreakRuleActiveAction: "owner(assertOwnerWithStudio)+admin",
@@ -374,6 +380,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     confirmTaxCollectionAction: "owner?(ownerStudio)",
     // An owner can stop collection even while the platform switch is off.
     disableTaxCollectionAction: "owner(self)",
+  },
+  // HON-90. The owner sets the studio's country and client currency. Refused at the top unless the signed-in
+  // practitioner is the owner; set_studio_payment_country_as_owner (0746) checks the owner again in its body.
+  "app/(app)/settings/payments/country-actions.ts": {
+    saveStudioCountryAction: "owner(self)",
   },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
@@ -853,6 +864,8 @@ export const RPC_NAMES: readonly string[] = [
   "create_taxed_session_charge_attempt",
   "studio_tax_active",
   "confirm_studio_tax_collection",
+  "get_studio_payment_country_display",
+  "set_studio_payment_country_as_owner",
   "set_studio_tax_collection",
   "create_studio_tax",
   "end_studio_tax",
@@ -941,6 +954,7 @@ export const RPC_NAMES: readonly string[] = [
   "delete_recurring_break_rule",
   "dismiss_attention_item",
   "edit_session_started_at",
+  "edit_appointment",
   "ensure_unspecified_machine",
   "cancel_split_card_attempt",
   "ensure_visit_bill",
@@ -948,6 +962,7 @@ export const RPC_NAMES: readonly string[] = [
   "expire_new_client_waitlist_invitation",
   "expire_pending_invitations",
   "export_waitlist_decline_answers",
+  "extend_recurring_break_rule",
   "fail_studio_sms_provisioning",
   "finalize_studio_sms_provisioning",
   "find_recurring_break_conflict",
@@ -993,6 +1008,9 @@ export const RPC_NAMES: readonly string[] = [
   "read_waitlist_followups",
   "reconcile_bound_payment_event",
   "reconcile_my_pending_invitation",
+  "issue_client_payment_receipts",
+  "issue_payment_receipts",
+  "list_client_payment_receipts",
   "record_adjusted_appointment_settlement",
   "record_appointment_settlement",
   "record_block_machine_identity",
@@ -1102,6 +1120,7 @@ export const RPC_NAMES: readonly string[] = [
   "suppress_waitlist_prospects",
   "sync_machine_profile_contract",
   "sync_studio_account_status",
+  "undo_recorded_payment",
   "update_block_with_entry",
   "update_client_profile_if_unchanged",
   "update_own_practitioner_profile",
@@ -1176,6 +1195,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   create_taxed_session_charge_attempt: "--sD",
   studio_tax_active: "--sD",
   confirm_studio_tax_collection: "-u-D",
+  get_studio_payment_country_display: "-u-D",
+  set_studio_payment_country_as_owner: "-u-D",
   set_studio_tax_collection: "-u-D",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
@@ -1283,12 +1304,14 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   delete_availability_override_locked: "--sD",
   delete_recurring_break_rule: "--sD",
   dismiss_attention_item: "-u-D",
+  edit_appointment: "--sD",
   edit_session_started_at: "-u-D,-u-D",
   ensure_unspecified_machine: "-u-D",
   ensure_visit_bill: "-u-D",
   expire_hone_checkout: "--sD",
   expire_new_client_waitlist_invitation: "--sD",
   export_waitlist_decline_answers: "--sD",
+  extend_recurring_break_rule: "--sD",
   fail_studio_sms_provisioning: "--sD",
   finalize_studio_sms_provisioning: "--sD",
   find_recurring_break_conflict: "--sD",
@@ -1335,6 +1358,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   read_waitlist_followups: "--sD",
   reconcile_bound_payment_event: "--sD",
   reconcile_my_pending_invitation: "-usD,-u-D",
+  issue_client_payment_receipts: "--sD",
+  issue_payment_receipts: "-u-D",
+  list_client_payment_receipts: "--sD",
   record_adjusted_appointment_settlement: "-u-D",
   record_appointment_settlement: "-u-D",
   record_block_machine_identity: "-u-D",
@@ -1440,6 +1466,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   suppress_waitlist_prospects: "--sD",
   sync_machine_profile_contract: "--sD",
   sync_studio_account_status: "--sD",
+  undo_recorded_payment: "-u-D",
   update_block_with_entry: "-u-D",
   update_client_profile_if_unchanged: "-u-I",
   update_own_practitioner_profile: "-u-D",
@@ -1552,7 +1579,9 @@ export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; f
       "the actor comes from the session, the id must appear in Google's calendar list fetched with a token minted for the actor's own connection, " +
       "and the update is filtered by the session's studio and practitioner, so it can only touch the caller's own row. Residuals, neither an access hole: " +
       "the check against Google happens at call time (a later change of Google access is not re-checked, harmless because the row is the caller's own), " +
-      "and the update uses the service-role client, so the action itself is the guard, not row security. Every availability action is owner-only, so a non-owner has no control over " +
-      "their own availability at all: the engine's own-availability key has no app surface. That is a product gap, not an access hole.",
+      "and the update uses the service-role client, so the action itself is the guard, not row security. The studio-wide availability actions " +
+      "stay owner-only. Where per-practitioner schedules are on, the scoped hours, date and blocked-time actions accept a non-owner only for the signed-in practitioner's own id; " +
+      "the database refuses any other scope too (0753 for hours and dates, row security from 0253 for blocked time). Customizing a full week at once is the exception: " +
+      "save_weekly_availability takes no actor, so the action's own check is its only guard.",
   },
 ];

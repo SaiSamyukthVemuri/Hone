@@ -109,7 +109,16 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     visibleWhen: waitlistVisible,
     order: 50,
   },
-  { id: "availability", group: "studio", label: "Availability", href: "/settings/availability", roles: OWNER, order: 60 },
+  {
+    id: "availability",
+    group: "studio",
+    label: "Availability",
+    href: "/settings/availability",
+    roles: BOTH,
+    visibleWhen: ({ role, studio }) => role === "owner" || studio.practitioner_capacity_enabled === true,
+    reachableWhenHidden: false,
+    order: 60,
+  },
   { id: "services", group: "studio", label: "Services", href: "/settings/services", roles: OWNER, order: 70 },
   { id: "machines", group: "studio", label: "Machines", href: "/settings/machines", roles: OWNER, order: 80 },
   { id: "consent", group: "studio", label: "Consent forms", href: "/settings/consent", roles: OWNER, order: 90 },
@@ -121,6 +130,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "payments-setup", label: "Payment setup", href: "/settings/payments/setup" },
+      { id: "payments-country", label: "Country & currency", href: "/settings/payments/country" },
       {
         id: "payments-taxes",
         label: "Taxes",

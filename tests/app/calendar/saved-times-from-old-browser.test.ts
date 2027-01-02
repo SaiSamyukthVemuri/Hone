@@ -104,7 +104,7 @@ describe.each(CASES)("$tz on $day in a browser whose clock rules are $browser", 
     return row as unknown as StudioTimedBlock;
   };
   const calendarBlock = (b: StudioTimedBlock) =>
-    open(studio, "2026-12-22T17:00:00.000Z", h(TimedBlockEditDrawer, { block: b, isOwner: true, studioTimezone: studio.tz, timeFormat: "12h", onClose: vi.fn() }));
+    open(studio, "2026-12-22T17:00:00.000Z", h(TimedBlockEditDrawer, { block: b, canEdit: true, studioTimezone: studio.tz, timeFormat: "12h", onClose: vi.fn() }));
   const settingsBlock = (b: StudioTimedBlock) =>
     open(studio, "2026-12-22T17:00:00.000Z", h(TimedBlocksSection, { blocks: [b], studioTimezone: studio.tz, timeFormat: "12h", todayLocal: "2026-12-22" }));
   const stored = () => server.blockWrites.map((w) => [w.starts_at, w.ends_at, w.private_note]);

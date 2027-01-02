@@ -47,6 +47,11 @@ export function isExternallyCollected(method: SettlementMethod): boolean {
 export type SettlementResultCode =
   | "recorded"
   | "corrected"
+  | "undone"
+  | "already_undone"
+  | "not_a_payment"
+  | "split_payment"
+  | "card_charge_exists"
   | "already_settled"
   | "fee_changed"
   | "stale_target"
@@ -70,6 +75,18 @@ export type AppointmentSettlement = {
   supersedesId: string | null;
 };
 
+export type UndonePayment = {
+  id: string;
+  method: SettlementMethod;
+  amountCents: number;
+  recordedAt: string;
+  undoneAt: string;
+  undoneBy: string | null;
+  reason: string;
+};
+
+export type UndonePayments = { ok: true; records: UndonePayment[] } | { ok: false };
+
 export const SETTLEMENT_ACTION_LABEL: Record<SettlementMethod, string> = {
   paid_cash: "Cash",
   paid_e_transfer: "E-transfer",
@@ -89,6 +106,11 @@ export const SETTLEMENT_BADGE_LABEL: Record<SettlementMethod, string> = {
 export const SETTLEMENT_RESULT_MESSAGE: Record<SettlementResultCode, string> = {
   recorded: "Recorded.",
   corrected: "Correction recorded.",
+  undone: "Payment record undone.",
+  already_undone: "This payment record was already undone.",
+  not_a_payment: "This record is not a payment, so there is nothing to undo.",
+  split_payment: "This visit is paid through its visit bill, so this record cannot be undone here. Reload to see its payments and record a refund there.",
+  card_charge_exists: "This visit has a card payment that went through, is still processing or was refunded, so this record cannot be undone. Reload to see the card payment.",
   already_settled:
     "This appointment already has a recorded outcome, so nothing was added.",
   fee_changed: "The booked price has changed. Reopen checkout to review the current fee.",

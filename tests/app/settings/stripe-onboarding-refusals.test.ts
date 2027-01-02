@@ -41,7 +41,7 @@ beforeEach(() => {
 
 describe("Connect with Stripe names the reason when retrying cannot help", () => {
   it.each([
-    ["missing", /payment country is not set yet\. Contact Hone support/],
+    ["missing", /country is not set yet\. Set it in Settings, under Country & currency/],
     ["platform_not_configured", /not available for this studio's payment country yet/],
     ["platform_mismatch", /does not match its Stripe account\. Contact Hone support/],
   ] as const)("%s", async (reason, expected) => {

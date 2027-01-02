@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
@@ -197,6 +197,15 @@ describe("0384 preamble: the function being replaced must be the expected body",
   const down = readFileSync(join(process.cwd(), "supabase/rollbacks/0384_rematerialize_reservations_actual_end.down.sql"), "utf8");
   const md5 = async () =>
     String((await adminQuery(`select md5(prosrc) as m from pg_proc where oid = 'public.rematerialize_studio_reservations(uuid)'::regprocedure`)).rows[0].m);
+  const body0384 = up.match(/create or replace function public\.rematerialize_studio_reservations\(p_studio_id uuid\)[\s\S]*?\n\$\$;/)![0];
+  let liveDef = "";
+  beforeAll(async () => {
+    liveDef = String((await adminQuery(`select pg_get_functiondef('public.rematerialize_studio_reservations(uuid)'::regprocedure) as d`)).rows[0].d);
+    await adminQuery(body0384);
+  });
+  afterAll(async () => {
+    await adminQuery(liveDef);
+  });
   it("rolls back to the 0137 body, refuses a second rollback, re-applies, and refuses a second apply", async () => {
     expect(await md5()).toBe("11b009af1cd228c32fe64578081e6ae9");
     await expect(adminQuery(up)).rejects.toThrow(/not the expected 0137 body/);

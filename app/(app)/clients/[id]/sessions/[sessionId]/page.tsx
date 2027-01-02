@@ -115,6 +115,8 @@ import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-co
 import { PostcareSection } from "@/components/appointment/postcare-section";
 import { shouldAutoSendPostcare } from "@/app/(app)/calendar/postcare-auto-send";
 import { ClinicalNotesSection } from "@/components/clinical-notes-section";
+import { UndonePaymentsNote } from "@/components/undone-payments-note";
+import { getUndonePayments } from "@/lib/billing/undone-payments";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
 import {
   FAST_CHART_PARAM,
@@ -253,6 +255,7 @@ export default async function SessionDetailPage({
     sessionPaymentEligibility,
     pricedForPage,
     settlementLoad,
+    undonePayments,
     apptResult,
     electrolysisContext,
     [activePlansForClient, attachedPlan],
@@ -306,6 +309,11 @@ export default async function SessionDetailPage({
     isOwner && linkedAppointmentId
       ? timed("session-chart.settlements", () =>
           getAppointmentSettlements(studio.id, [linkedAppointmentId], isOwner),
+        )
+      : Promise.resolve(null),
+    isOwner && linkedAppointmentId
+      ? timed("session-chart.undone-payments", () =>
+          getUndonePayments(studio.id, linkedAppointmentId, isOwner),
         )
       : Promise.resolve(null),
     linkedAppointmentId
@@ -1102,6 +1110,7 @@ export default async function SessionDetailPage({
             refundAction={refundPaymentChargeAttemptAction}
             cancelReadyAction={cancelReadySessionPaymentAction}
           />
+          <UndonePaymentsNote undone={undonePayments} />
         </ChartPaymentDetails>
       </div>
       )}

@@ -630,6 +630,7 @@ export default async function DashboardPage({
           historyAsked: viewingToday,
           isCurrent: currentAppointmentIdSet.has(appt.id),
           hasEnded: new Date(appt.ends_at).getTime() <= renderNow.getTime(),
+          canEdit: appt.status === "confirmed" && Date.parse(appt.starts_at) > renderNow.getTime() && (isOwner || appt.practitioner?.id === practitioner.id),
           cardOnFile: resolveCardOnFileStatus(
             cardOnFileLoad,
             appt.client_id,

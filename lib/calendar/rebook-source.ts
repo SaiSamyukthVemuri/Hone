@@ -1,3 +1,4 @@
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import "server-only";
 
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -26,7 +27,7 @@ export async function getCalendarRebookSource(
     .eq("client.studio_id", studioId)
     .is("client.archived_at", null)
     .eq("service.studio_id", studioId)
-    .eq("service.active", true)
+    .or(STAFF_BOOKABLE, { referencedTable: "service" })
     .maybeSingle();
 
   if (error) throw new Error(`Calendar rebook lookup failed: ${dbErrorCode(error)}`);

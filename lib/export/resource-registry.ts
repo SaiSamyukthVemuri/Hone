@@ -1109,11 +1109,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     file: "services.csv",
     csvHeaders: [
       "id","name","description","default_duration_minutes","price_cents","active",
-      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at",
+      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at","staff_booking",
     ],
     includedColumns: [
       "id","name","description","default_duration_minutes","price_cents","active",
-      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at",
+      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at","staff_booking",
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
@@ -1287,7 +1287,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Migration 0244 routine clinical reading correction diffs and actor snapshots. PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
+      "Migrations 0244 and 0747 clinical correction diffs and actor snapshots: readings plus free clinical text and area sets (electrolysis areas, area, comments, observation_chips; treatment area side, primary_area, custom_area_detail, block_notes, reaction_notes, caution_note, numbing_notes, block_areas; laser zone, observation_notes). PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
   },
   session_chart_events: {
     kind: "pending",
@@ -1449,6 +1449,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "Practitioner-attested settlement of a visit (paid cash / e-transfer / another way / waived / still owes), live since migration 0187. Customer-owned financial truth. Field review first: the table carries actor attribution and supersession lineage, and the export shape has to state that an attestation is not a Stripe receipt.",
+  },
+  payment_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The numbered receipt issued for each payment or waived fee (migration 0748), with the names, amounts and tax frozen when it was issued. Insert-only, except that an approved erasure removes the client's name and card digits. Customer-owned financial record. NOT included in this CSV export yet: field review first, together with the payment and tax tables it was issued from; the owner downloads each receipt as a PDF.",
   },
   studio_tax_settings: {
     kind: "pending",

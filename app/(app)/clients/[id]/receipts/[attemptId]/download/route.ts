@@ -1,4 +1,4 @@
-import { loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
+import { loadOwnerReceiptDocuments } from "@/lib/billing/issued-receipt-documents";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
@@ -32,9 +32,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!isReceiptRouteId(id) || !isReceiptRouteId(attemptId)) return refuse(404, "Receipt unavailable.");
 
   try {
-    const result = await loadPaymentReceiptView({ viewer: { role: practitioner.role }, studioId: studio.id, clientId: id, attemptId, includeRefunds: true });
+    const result = await loadOwnerReceiptDocuments({
+      viewer: { role: practitioner.role }, studioId: studio.id, clientId: id, references: [{ source: "charge_attempt", id: attemptId }],
+    });
+    if (!result.ok && result.reason === "read_failed") return refuse(503, "The receipt could not be prepared. Try again.");
     if (!result.ok) return refuse(404, "Receipt unavailable.");
-    const pdf = await renderReceiptPdf(result.document);
+    const pdf = await renderReceiptPdf(result.documents[0]);
     return new Response(new Uint8Array(pdf), {
       headers: {
         ...PRIVATE_HEADERS,

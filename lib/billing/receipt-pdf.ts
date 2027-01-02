@@ -3,6 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { LIVE_PLATFORM_NOTE, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import {
   assertReceiptTextSupported,
+  graphemes,
   loadReceiptFontBytes,
   type ReceiptFontRole,
 } from "@/lib/billing/receipt-fonts";
@@ -16,16 +17,6 @@ const INK = rgb(0.039, 0.039, 0.039);
 const MUTED = rgb(0.42, 0.42, 0.42);
 const FAINT = rgb(0.604, 0.604, 0.604);
 const RULE = rgb(0.898, 0.886, 0.855);
-
-export function graphemes(text: string): string[] {
-  const Seg = (
-    Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } }
-  ).Segmenter;
-  if (Seg) {
-    return [...new Seg("en", { granularity: "grapheme" }).segment(text)].map((s) => s.segment);
-  }
-  return [...text];
-}
 
 type WidthMeasurer = Pick<PDFFont, "widthOfTextAtSize">;
 
@@ -140,10 +131,12 @@ type PdfFontkit = Parameters<PDFDocument["registerFontkit"]>[0];
 
 const COLLECTION_LABELS = new Map<string, readonly string[]>([
   ["DejaVuSans-Bold", [
-    "Payment Receipt", "Studio-recorded payment receipt",
+    "Payment Receipt", "Studio-recorded payment receipt", "Fee waiver confirmation",
+    "Receipt number:", "Address:", "Service:", "Appointment date:",
     "Studio:", "Client:", "Amount:", "Reason:", "Date:", "Payment method:",
     "Original card payment:", "Confirmed refunds:", "Net payment:", "Refund status:",
     "Amount recorded:", "Recorded:", "Confirmed:", "Refunds recorded:", "Amount retained:",
+    "Original fee:", "Amount waived:",
     "Subtotal:", "Tax:", "Tax detail:", "Tax registration:", "Tax returned:",
     "Original visit total:", "Visit subtotal:", "Visit tax:",
   ]],

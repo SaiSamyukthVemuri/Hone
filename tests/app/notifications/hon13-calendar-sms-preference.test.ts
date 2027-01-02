@@ -24,6 +24,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       const query: Record<string, unknown> = {
         select: () => query,
+        or: () => query,
         eq: () => query,
         maybeSingle: async () => {
           if (table === "services") return { data: { id: "service", default_duration_minutes: 60 }, error: null };
