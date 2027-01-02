@@ -307,6 +307,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     getDashboardCheckoutQuoteAction: "owner(self)",
     getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
+    loadQuickCheckoutAction: "owner?(getQuickCheckoutContextAction)",
     openCheckoutChartAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {

@@ -13,8 +13,8 @@ vi.mock("@/components/checkout-controls", () => {
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({}));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getQuickCheckoutContextAction: context }));
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: split }));
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({ loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(context, split) }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({}));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({}));
 
 it("warms payment controls without fetching a visit, then supports opening and closing checkout", async () => {

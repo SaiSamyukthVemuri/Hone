@@ -5,8 +5,8 @@ import { expect, it, vi } from "vitest";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 
 const context = vi.hoisted(() => vi.fn(async () => ({ ok: false, reason: "Test visit", settlement: null })));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getQuickCheckoutContextAction: context }));
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: async () => ({ enabled: false, state: null }) }));
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({ loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(context) }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({}));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({}));
 
 it("reports a failed cold download and retries from the open dialog", async () => {

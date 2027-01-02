@@ -58,7 +58,7 @@ import {
   sendFeeReceiptAction,
 } from "@/app/(app)/calendar/[id]/manual-fee-actions";
 import { recordAppointmentSettlementAction } from "@/app/(app)/appointment-settlement-actions";
-import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction, getQuickCheckoutContextAction } from "@/app/(app)/quick-checkout-actions";
+import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction, getQuickCheckoutContextAction, loadQuickCheckoutAction } from "@/app/(app)/quick-checkout-actions";
 import { updateSessionPriceAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/actions";
 import { addClientPricingAction, deleteClientPricingAction } from "@/app/(app)/clients/[id]/actions";
 import {
@@ -151,6 +151,14 @@ const CASES: Case[] = [
     name: "getQuickCheckoutContextAction",
     run: () => getQuickCheckoutContextAction(ID_A),
     refused: (o) => notAuthorized(o) && (o.value as { isOwner?: boolean }).isOwner === false,
+  },
+  {
+    name: "loadQuickCheckoutAction",
+    run: () => loadQuickCheckoutAction(ID_A),
+    refused: (o) => {
+      const v = o.value as { context?: { ok?: boolean; isOwner?: boolean }; split?: { enabled?: boolean; state?: unknown } } | undefined;
+      return v?.context?.ok === false && v.context.isOwner === false && v.split?.enabled === false && v.split.state === null;
+    },
   },
   {
     name: "updateSessionPriceAction",

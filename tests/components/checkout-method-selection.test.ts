@@ -10,7 +10,7 @@ import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import { pressGuardRest } from "./helpers/press-guard";
 import { NO_CARD_ON_FILE_REASON, type SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 const { record, waive, finishWaive, refresh, getContext } = vi.hoisted(() => ({ record: vi.fn(), waive: vi.fn(), finishWaive: vi.fn(), refresh: vi.fn(), getContext: vi.fn() }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getQuickCheckoutContextAction: getContext }));
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({ loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(getContext) }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(),
   sendPaymentChargeReceiptAction: vi.fn(), refundPaymentChargeAttemptAction: vi.fn(),

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ ctx: vi.fn(), record: vi.fn(), supersede: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getQuickCheckoutContextAction: m.ctx }));
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: async () => ({ enabled: false, state: null }) }));
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({ loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(m.ctx) }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({}));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: m.record, supersedeAppointmentSettlementAction: m.supersede, waiveAppointmentFeeAction: vi.fn(),
 }));

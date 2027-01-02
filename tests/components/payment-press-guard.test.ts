@@ -20,15 +20,15 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: api.complete }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({
-  getDashboardCheckoutQuoteAction: api.quote, getDashboardCheckoutStateAction: api.state, getQuickCheckoutContextAction: api.context, openCheckoutChartAction: vi.fn(),
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({
+  getDashboardCheckoutQuoteAction: api.quote, getDashboardCheckoutStateAction: api.state, loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(api.context, api.split), openCheckoutChartAction: vi.fn(),
 }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: api.record, supersedeAppointmentSettlementAction: api.supersede,
   waiveAppointmentFeeAction: api.waive, finishVisitAndWaiveFeeAction: api.finishWaive,
 }));
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
-  getSplitStateAction: api.split, startSplitBillAction: vi.fn(), prepareSplitCardPaymentAction: api.prepareSplit, runSplitCardPaymentAction: api.runSplit,
+  startSplitBillAction: vi.fn(), prepareSplitCardPaymentAction: api.prepareSplit, runSplitCardPaymentAction: api.runSplit,
   recordExternalPaymentAction: api.external, confirmTransferAction: api.confirmTransfer, resolveRefundReviewAction: api.review, refundCardPaymentAction: vi.fn(),
   refundExternalPaymentAction: vi.fn(), voidTransferAction: vi.fn(), cancelSplitCardAttemptAction: vi.fn(), recheckCardRefundAction: vi.fn(),
   markRefundReviewedAction: vi.fn(), sendSplitCardReceiptAction: vi.fn(),

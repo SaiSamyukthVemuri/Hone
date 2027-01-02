@@ -8,10 +8,10 @@ const m = vi.hoisted(() => ({
   modal: vi.fn(), refresh: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: m.refresh, push: vi.fn(), replace: vi.fn() }) }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({
-  getQuickCheckoutContextAction: m.ctx, getDashboardCheckoutQuoteAction: vi.fn(), getDashboardCheckoutStateAction: vi.fn(), openCheckoutChartAction: vi.fn(),
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({
+  loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(m.ctx, m.split), getDashboardCheckoutQuoteAction: vi.fn(), getDashboardCheckoutStateAction: vi.fn(), openCheckoutChartAction: vi.fn(),
 }));
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: m.split, startSplitBillAction: vi.fn() }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({ startSplitBillAction: vi.fn() }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: m.record, waiveAppointmentFeeAction: m.waive, supersedeAppointmentSettlementAction: m.supersede,
   finishVisitAndWaiveFeeAction: m.finishWaive,

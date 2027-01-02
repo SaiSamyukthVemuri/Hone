@@ -9,11 +9,11 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 const { getContext, openChart, loadQuote, loadState, complete, refresh } = vi.hoisted(() => ({
   getContext: vi.fn(), openChart: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn(), complete: vi.fn(), refresh: vi.fn(),
 }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({
-  getQuickCheckoutContextAction: getContext, openCheckoutChartAction: openChart,
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({
+  loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(getContext), openCheckoutChartAction: openChart,
   getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState,
 }));
-vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: async () => ({ enabled: false, state: null }), startSplitBillAction: vi.fn() }));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({ startSplitBillAction: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(),
   sendPaymentChargeReceiptAction: vi.fn(), refundPaymentChargeAttemptAction: vi.fn(), cancelReadySessionPaymentAction: vi.fn(),

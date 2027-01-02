@@ -20,18 +20,17 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => (
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(), sendPaymentChargeReceiptAction: vi.fn(),
   refundPaymentChargeAttemptAction: vi.fn(), cancelReadySessionPaymentAction: vi.fn(),
 }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({
-  getQuickCheckoutContextAction: vi.fn(async () => ({
+vi.mock("@/app/(app)/quick-checkout-actions", async () => ({
+  loadQuickCheckoutAction: (await import("./helpers/checkout-load")).checkoutLoad(() => ({
     ok: true, sessionId: "sess-1", clientId: "client-1", clientName: "Synthetic client",
     appointment: { id: APPT, status: "completed", startsAt: null, serviceName: null },
     eligibility: { eligible: false, blockingReasons: ["already charged"], session: null, appointment: null, client: null, card: null, cardAuthorization: null, existingAttempts: [S.attempt] },
     amountResult: null,
     settlement: { appointmentId: APPT, canRecord: true, settledMethod: null, settledId: null, settledAmountCents: null, settledQuotedCents: null, quotedAmountCents: 9000, currency: "usd" },
     isOwner: true,
-  })),
+  }), () => ({ enabled: S.splitEnabled, state: null })),
 }));
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
-  getSplitStateAction: vi.fn(async () => ({ enabled: S.splitEnabled, state: null })),
   startSplitBillAction: vi.fn(async (fd: FormData) => {
     S.starts.push(Object.fromEntries([...fd.entries()].map(([k, v]) => [k, String(v)])));
     return { ok: true, code: "created", note: { tone: "ok", message: "created" }, state: { ledger: { bill: newBill, cards: [], externals: [], refunds: [] }, balance: null } };
