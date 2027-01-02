@@ -30,7 +30,7 @@ export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; ser
             <NewTaxForm />
           </details>
         )}
-        {services.length > 0 && (rows.length > 0 || hasEndedTax) && (
+        {rows.length > 0 && services.length > 0 && (
           <div className="mt-6 border-t border-line pt-4">
             <h4 className="text-sm font-medium text-fg">Services</h4>
             <p className="mt-1 text-sm text-fg-muted">Select a rate or “Not taxed” for each service. Changes save automatically and also apply to earlier visits that are not paid yet and to payments you correct. To stop a tax, end it instead of choosing “Not taxed”: unpaid visits from before then keep their tax.</p>

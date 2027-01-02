@@ -171,10 +171,10 @@ describe("TaxesCard", () => {
     expect(html).not.toContain(">End<");
   });
 
-  it("still lists the services when the only tax has ended, and names that tax", () => {
+  it("says there is no current tax when the only tax has ended, and offers no service choice", () => {
     const service = { serviceId: "svc-1", name: "Facial", decided: true, taxId: null, endedLabel: "HST", preview: null, starts: null };
     const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [], services: [service] }));
-    expect(html).toContain("HST (ended)");
+    expect(html).not.toContain("Facial");
     expect(html).toContain("No current taxes.");
     expect(html).not.toContain("No taxes set up.");
   });
