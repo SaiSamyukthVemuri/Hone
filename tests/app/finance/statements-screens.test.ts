@@ -315,7 +315,7 @@ describe("a client's statement", () => {
   it("the missing-payment wording: Net collected · 1 visit awaiting; the dated line with its fee; and NO balance", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-19", feeCandidates: [{ source: "settlement_quote", cents: 6000 }], lines: [] });
     const out = html(createElement(ClientStatementView, stmtProps(docFor([visit(), unpaid]))));
-    expect(out).toMatch(/Gross collected \$60\.00 · Refunded \$0\.00 · Net collected \$60\.00 · 1 visit awaiting payment confirmation/);
+    expect(out).toMatch(/Gross collected \$60\.00 · Refunds \$0\.00 · Net collected \$60\.00 · 1 visit awaiting payment confirmation/);
     expect(out).toMatch(/Nov 19, 2026 · \$60\.00 agreed fee · No payment recorded/);
     expect(out).toMatch(/Balance due is not shown yet/);
     expect(out).toMatch(/waived, or noted as still owed/);

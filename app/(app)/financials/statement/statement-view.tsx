@@ -36,7 +36,9 @@ import {
   STATEMENT_WRITE_OFFS_NOTE,
   unreadableFormsLine,
 } from "@/lib/finance/statement-copy";
-import { bucketMethodBreakdown, SHORT_METHOD_LABEL, studioVisitStatus, visitCollectedCents, type VisitStatus } from "@/lib/finance/statement-methods";
+import { bucketMethodBreakdown, bucketMoneySummary, paymentsToCheck, paymentsToCheckText, SHORT_METHOD_LABEL, studioVisitStatus, visitCollectedCents, type VisitStatus } from "@/lib/finance/statement-methods";
+import { STATEMENT_MONEY_LABELS, moneyRows } from "@/lib/billing/visit-money";
+import { COLLECTED_COLUMN_NOTE } from "@/lib/finance/statement-document";
 import { clientStatementHref } from "@/lib/finance/statement-screen";
 import { splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst, slicePage } from "@/lib/finance/statement-paging";
@@ -82,11 +84,13 @@ function Section({ bucket, format }: { bucket: StatementBucket; format: (c: numb
       <div>
         <SectionLabel>Collected</SectionLabel>
         <Rows bucket={bucket} kinds={COLLECTED_KINDS} format={format} />
-        <p className={cx("mt-2 rounded-xl px-4 py-3 text-base font-semibold tabular-nums text-fg", SUMMARY_TONE)}>Collected in total: {format(bucket.collectedCents)}</p>
       </div>
       <div>
         <SectionLabel>Adjustments</SectionLabel>
         <Rows bucket={bucket} kinds={ADJUSTMENT_KINDS} format={format} />
+        <p data-testid="statement-totals" className={cx("mt-2 rounded-xl px-4 py-3 text-base font-semibold tabular-nums text-fg", SUMMARY_TONE)}>
+          {moneyRows(bucketMoneySummary(bucket), { statement: true }).rows.map((r) => `${r.label} ${format(r.cents)}`).join(" · ")}
+        </p>
       </div>
       <div>
         <SectionLabel>Not totalled</SectionLabel>
@@ -97,31 +101,39 @@ function Section({ bucket, format }: { bucket: StatementBucket; format: (c: numb
 }
 
 function SummaryCard({ bucket, visitCount, monthLabel, studioName, format }: { bucket: StatementBucket; visitCount: number; monthLabel: string; studioName?: string | null; format: (c: number) => string }) {
+  const money = bucketMoneySummary(bucket);
   const methods = bucketMethodBreakdown(bucket);
-  const { amount, unit } = splitCurrency(format(bucket.collectedCents));
+  const toCheck = paymentsToCheck(bucket);
+  const { amount, unit } = splitCurrency(format(money.collectedCents));
   return (
     <section aria-label="Summary" className={cx("grid items-center gap-[30px] rounded-[14px] px-[18px] py-[18px] min-[781px]:px-[30px] min-[781px]:py-[25px] max-[540px]:grid-cols-1 sm:grid-cols-2", SUMMARY_TONE)}>
       <div>
         {studioName ? <p className="font-semibold text-fg">{studioName}</p> : null}
-        <p className="text-fg-muted">{monthLabel} · Total collected</p>
+        <p className="text-fg-muted">{monthLabel} · {STATEMENT_MONEY_LABELS.collected}</p>
         <p className="mt-1 text-[clamp(34px,5vw,54px)] font-semibold leading-[1.15] tracking-[-2.8px] tabular-nums text-fg max-[540px]:text-[38px]">
           {amount}
           {unit ? <small className="ml-2 text-base font-normal tracking-normal text-fg-muted">{unit}</small> : null}
         </p>
+        <dl className="mt-2 grid max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-sm text-fg">
+          {moneyRows(money, { statement: true }).rows.filter((r) => r.key !== "collected").map((r) => (
+            <div key={r.key} className="contents"><dt className={r.key === "net" ? "font-semibold" : undefined}>{r.label}</dt><dd className="text-right tabular-nums">{splitCurrency(format(r.cents)).amount}</dd></div>
+          ))}
+        </dl>
         <p className="text-sm text-fg-muted">{visitCount} {visitCount === 1 ? "visit" : "visits"} with recorded money</p>
+        {toCheck > 0 ? <p className="text-sm text-fg-muted">{paymentsToCheckText(toCheck)}</p> : null}
       </div>
       <div className="border-line sm:border-l sm:pl-[30px] max-[540px]:border-t max-[540px]:pt-3">
-        <h2 className="text-base font-semibold text-fg">Collected by method</h2>
+        <h2 className="text-base font-semibold text-fg">Collected by method (gross)</h2>
         {methods ? (
           <>
             <div className="my-3 flex h-[7px] overflow-hidden rounded-lg bg-line" aria-hidden="true">
-              {methods.map((m, i) => <span key={m.kind} className="h-full bg-fg" style={{ width: `${(m.cents / bucket.collectedCents) * 100}%`, opacity: 1 - i * 0.22 }} />)}
+              {methods.map((m, i) => <span key={m.kind} className="h-full bg-fg" style={{ width: `${(m.cents / money.collectedCents) * 100}%`, opacity: 1 - i * 0.22 }} />)}
             </div>
             <ul className="space-y-1 text-fg">
               {methods.map((m) => <li key={m.kind} className="flex justify-between gap-3"><span>{SHORT_METHOD_LABEL[m.kind] ?? m.label}</span><span className="tabular-nums">{splitCurrency(format(m.cents)).amount}</span></li>)}
             </ul>
           </>
-        ) : bucket.collectedCents === 0 ? (
+        ) : money.collectedCents === 0 ? (
           <p className="mt-2 text-sm text-fg-muted">No recorded money for visits this month.</p>
         ) : (
           <p className="mt-2 text-sm text-fg-muted">The full payment breakdown below lists every line.</p>
@@ -344,6 +356,7 @@ export function StatementView({
             {pg.items.map((v) => <VisitRow key={v.appointmentId} v={v} view={view} format={format} />)}
           </div>
         ) : null}
+        {bucketMoneySummary(statement.all).refundedCents > 0 ? <p className="mt-3 text-sm text-fg-muted">{COLLECTED_COLUMN_NOTE}</p> : null}
         {view.noPaymentVisits.length > 0 ? <p className="mt-3 text-sm text-fg-muted">Completed visits with no payment recorded are listed without an amount. They are not in any total above.</p> : null}
         {pg.pages > 1 || pg.total > pg.items.length ? (
           <nav aria-label="Visit pages" className="mt-3 flex items-center justify-end gap-2.5">

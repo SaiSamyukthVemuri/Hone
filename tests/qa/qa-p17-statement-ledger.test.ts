@@ -108,20 +108,20 @@ describe("QA-P17 statement totals against an independent ledger", () => {
     const lines = statementCsvLines(d, 0, "v2");
     const hdr = (k: string) => Math.round(Number(lines.find((l) => l[0] === k)?.[1]) * 100);
     expect(sum(grossAt)).toBe(hdr("Gross collected"));
-    expect(sum(refAt)).toBe(hdr("Refunded"));
-    expect([hdr("Gross collected"), hdr("Refunded"), hdr("Net collected")]).toEqual([ledger.collected, ledger.refunded, ledger.collected - ledger.refunded]);
+    expect(sum(refAt)).toBe(hdr("Refunds"));
+    expect([hdr("Gross collected"), hdr("Refunds"), hdr("Net collected")]).toEqual([ledger.collected, ledger.refunded, ledger.collected - ledger.refunded]);
   });
 });
 
 describe("QA-P17 one definition: the CSV header and the screen summary give the same three figures (PD-P17-01)", () => {
   for (const seed of [1, 7, 42, 99, 2026]) {
-    it(`seed ${seed}: Gross collected, Refunded and Net collected agree between CSV and screen, and no Paid row is left`, () => {
+    it(`seed ${seed}: Gross collected, Refunds and Net collected agree between CSV and screen, and no Paid row is left`, () => {
       const r = rng(seed);
       const d = build(Array.from({ length: 12 }, (_, i) => makeVisit(i, r, { collected: 0, refunded: 0 })));
       const m = statementMoneySummary(d.totals, partialRefundedCents(d), d.awaiting.length, refundPendingCents(d));
       const lines = statementCsvLines(d, 0, "v2");
       const hdr = (k: string) => Math.round(Number(lines.find((l) => l[0] === k)?.[1]) * 100);
-      expect([hdr("Gross collected"), hdr("Refunded"), hdr("Net collected")]).toEqual([m.collectedCents, m.refundedCents, m.netCents]);
+      expect([hdr("Gross collected"), hdr("Refunds"), hdr("Net collected")]).toEqual([m.collectedCents, m.refundedCents, m.netCents]);
       expect(lines.some((l) => l[0] === "Paid")).toBe(false);
     });
   }

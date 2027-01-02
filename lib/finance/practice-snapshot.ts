@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import { complete, netCollected, readOwnPrices, type NetCollected } from "./booked-ahead";
 import { aheadPrice, sumOf, type AheadPrice } from "./booked-ahead-model";
 import { assembleClientInputs, type AssembleAppointment } from "./statement-document-assemble";
+import { paymentsToCheckText } from "./statement-methods";
 import { readAppointmentsKeyset, readMoneyForAppointments, type MoneyRows } from "./statement-money-read";
 import { MAX_PERIODS_BACK, rangesToRead, snapshotRanges, type SnapshotAmount, type SnapshotRange, type SnapshotView } from "./practice-snapshot-view";
 
@@ -134,7 +135,7 @@ function collectedAmount(collected: Collected): SnapshotAmount {
   if (!collected) return NOT_READ;
   return {
     amount: formatExact(collected.cents),
-    notes: [...(collected.refunds ? [`${formatExact(collected.refunds.returned)} refunded, taken off`] : []), ...count(collected.toCheck, "payment to check, left out", "payments to check, left out")],
+    notes: [...(collected.refunds ? [`Refunds ${formatExact(collected.refunds.returned)}, taken off`] : []), ...(collected.toCheck > 0 ? [paymentsToCheckText(collected.toCheck)] : [])],
   };
 }
 
