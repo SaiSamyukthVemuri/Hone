@@ -337,3 +337,8 @@ if (!globalThis[FAKE_KEY] || !globalThis[FAKE_KEY].active) {
   install();
   globalThis[FAKE_KEY] = { active: true };
 }
+
+// Next merges duplicate --import flags into one invalid path. Share this preload in the fake payment lane.
+if (process.env.HONE_E2E_FAKE_STRIPE === "1" && /^[a-z0-9][a-z0-9-]{7,63}$/i.test(process.env.HONE_E2E_RUN_ID || "")) {
+  require("../../e2e-payment/helpers/settlement-status.cjs");
+}

@@ -148,7 +148,11 @@ for (const screen of SCREENS) {
         await expect(record).toBeEnabled();
         await record.scrollIntoViewIfNeeded();
         await record.click();
-        await expect.poll(receipts).toEqual([{ method: "paid_e_transfer", reference_fee_cents: 9000, quoted_amount_cents: 7550, amount_cents: 5025 }]);
+        const rejected = row(page).getByRole("alert").filter({ hasText: /^You are not authorized to do that\.$/, visible: true });
+        await expect.poll(async () => {
+          if (await rejected.count()) throw new Error("Checkout displayed the authorization alert after submitting the adjusted settlement.");
+          return receipts();
+        }).toEqual([{ method: "paid_e_transfer", reference_fee_cents: 9000, quoted_amount_cents: 7550, amount_cents: 5025 }]);
         expect(await sql("select id from public.payment_charge_attempts where studio_id = $1", [studio.studioId])).toEqual([]);
         await page.goto("/dashboard?period=month");
         await expect(row(page)).toContainText("Part paid · e-transfer");
