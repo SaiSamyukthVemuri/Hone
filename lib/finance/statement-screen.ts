@@ -1,7 +1,7 @@
-import { feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
+import { feeBasisLabel, formatLocalDate, keptCents, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { foldForSearch } from "@/lib/clients/name-search";
-import { AMOUNT_KINDS } from "@/lib/finance/statement";
+import { AMOUNT_KINDS, treatmentMoney } from "@/lib/finance/statement";
 import { DIRECTORY_PAGE_SIZES, type FinderClient } from "@/lib/finance/statement-directory";
 import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
 import { resolveStatementMonth, type YearMonth } from "@/lib/finance/statement-period";
@@ -84,6 +84,23 @@ export const VISIT_STATE_LABEL: Record<VisitState, string> = {
 
 export function visitStateLabel(state: VisitState, collectedCents: number | null): string {
   return state === "confirmed_unpaid" && (collectedCents ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[state];
+}
+
+type LabelledVisit = Pick<DocumentVisit, "state" | "reasons" | "fee" | "paidCents" | "waivedCents" | "lines">;
+
+// Constraint: a refund below the recorded fee, or beside a still-owing note, does not confirm the visit.
+function refundedInFull(v: LabelledVisit): boolean {
+  return (
+    v.reasons.includes("refund_credit_unverified") &&
+    v.fee.state === "recorded" &&
+    keptCents(v) === 0 &&
+    treatmentMoney(v.lines).refundedCents + v.waivedCents >= v.fee.cents &&
+    !v.lines.some((l) => l.kind === "still_owes_note")
+  );
+}
+
+export function visitStatusText(v: LabelledVisit, collectedCents: number | null): string {
+  return refundedInFull(v) ? "Refunded in full" : visitStateLabel(v.state, collectedCents);
 }
 
 export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
