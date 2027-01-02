@@ -236,7 +236,7 @@ const addEdge = (map, target, test) => {
   map.get(target).add(test);
 };
 
-export function scanTestDependencies(root, isDoc) {
+export function scanTestDependencies(root, isDoc, scope = "all") {
   if (typeof isDoc !== "function") throw new TypeError("scanTestDependencies(root, isDoc): isDoc is required");
   const idx = indexOf(root);
   const db = new Map();
@@ -247,6 +247,10 @@ export function scanTestDependencies(root, isDoc) {
   const docWildcard = new Set();
 
   for (const file of idx.fileList.filter((f) => f.startsWith("tests/") && TEST_FILE.test(f) && !NOT_A_READER.has(f))) {
+    const isDb = file.startsWith("tests/db/");
+    const isUnit = !isDb && UNIT_TEST.test(file);
+    if (scope === "db" && !isDb) continue;
+    if (scope === "docs" && !isUnit) continue;
     const text = readFileSync(path.join(root, file), "utf8");
     const code = withoutCommentLines(text);
     const { files: literalFiles, dirs } = namedPaths(idx, file, code, isDoc);
@@ -256,7 +260,7 @@ export function scanTestDependencies(root, isDoc) {
     const notTests = (d) => d !== "tests" && !d.startsWith("tests/");
     const listedDirs = [...new Set([...(enumerates ? [...dirs] : []), ...viaConstant.dirs])].filter(notTests);
 
-    if (file.startsWith("tests/db/")) {
+    if (isDb) {
       for (const target of [...importedPaths(idx, file, text), ...named]) {
         if (SOURCE_TARGET.test(target) && !target.endsWith(".md")) addEdge(db, target, file);
       }
@@ -264,7 +268,7 @@ export function scanTestDependencies(root, isDoc) {
         if (!SOURCE_TARGET.test(dir)) continue;
         addEdge(dir.includes("/") ? dbDirs : dbRootWalkers, dir, file);
       }
-    } else if (UNIT_TEST.test(file)) {
+    } else if (isUnit) {
       for (const target of named) {
         if (isDoc(target) && !target.startsWith("tests/")) addEdge(docReaders, target, file);
       }
