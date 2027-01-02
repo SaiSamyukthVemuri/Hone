@@ -73,7 +73,7 @@ beforeEach(() => {
 
 describe("zones on hold for new studios (HON-268)", () => {
   it.each(["America/Vancouver", "America/Edmonton", "America/Yellowknife", "America/Winnipeg"])("%s is refused before any command runs", async (timezone) => {
-    expect(await create({ form: { ...newForm, timezone } })).toMatchObject({ status: "invalid", errors: { timezone: expect.stringContaining("available for new studios yet") } });
+    expect(await create({ form: { ...newForm, timezone } })).toMatchObject({ status: "invalid", errors: { timezone: expect.stringContaining("can’t be chosen yet") } });
     expect(h.calls).toEqual([]);
   });
 });

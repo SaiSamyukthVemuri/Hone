@@ -6,17 +6,11 @@ const HELD_TIMEZONES: ReadonlySet<string> = new Set([
   "Africa/Casablanca", "Africa/El_Aaiun",
 ]);
 
-const NEW_STUDIOS_FROM = Date.parse("2027-01-02T00:00:00Z");
-
-export const ZONE_HOLD_MESSAGE = "Vancouver, Edmonton and Winnipeg time aren’t available for new studios yet.";
-export const ZONE_HOLD_OWNER_MESSAGE = `${ZONE_HOLD_MESSAGE} Please contact Hone before you choose another timezone.`;
+export const ZONE_HOLD_MESSAGE = "Vancouver, Edmonton, Winnipeg and Morocco time can’t be chosen yet.";
+export const ZONE_HOLD_OWNER_MESSAGE = `${ZONE_HOLD_MESSAGE} If your studio is there, please contact Hone before you choose another timezone.`;
 
 export function isHeldTimezone(timezone: string): boolean {
   return HELD_TIMEZONES.has(timezone);
-}
-
-export function isNewStudio(studio: { created_at?: string | null }): boolean {
-  return Date.parse(studio.created_at ?? "") >= NEW_STUDIOS_FROM;
 }
 
 export function withoutHeldTimezones(timezones: readonly string[], keep?: string | null): string[] {

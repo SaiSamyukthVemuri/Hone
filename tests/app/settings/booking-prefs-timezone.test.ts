@@ -4,7 +4,6 @@ const state = vi.hoisted(() => ({
   updates: [] as Record<string, unknown>[],
   redirects: [] as string[],
   currentTimezone: "Asia/Kolkata" as string,
-  createdAt: undefined as string | undefined,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -16,7 +15,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { role: "owner" },
-    studio: { id: "s1", slug: "willow-studio", timezone: state.currentTimezone, created_at: state.createdAt },
+    studio: { id: "s1", slug: "willow-studio", timezone: state.currentTimezone },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -48,7 +47,6 @@ beforeEach(() => {
   state.updates.length = 0;
   state.redirects.length = 0;
   state.currentTimezone = "Asia/Kolkata";
-  state.createdAt = undefined;
 });
 describe("the booking-window timezone field", () => {
   it("refuses a blank timezone and writes nothing, rather than resetting the studio to a default zone", async () => {
@@ -72,19 +70,14 @@ describe("the booking-window timezone field", () => {
     expect(await submit("US/Eastern")).toBe("/settings/booking/window?saved=1");
     expect(state.updates[0].timezone).toBe("US/Eastern");
   });
-  it("refuses a move to a zone on hold for a new studio only (HON-268)", async () => {
-    state.createdAt = "2027-01-05T10:00:00+00:00";
-    expect(await submit("America/Vancouver")).toBe("/settings/booking/window?error=timezone_held");
+  it.each(["America/Vancouver", "America/Edmonton", "America/Winnipeg", "Africa/Casablanca"])("refuses a move to %s while it is on hold (HON-268)", async (timezone) => {
+    expect(await submit(timezone)).toBe("/settings/booking/window?error=timezone_held");
     expect(state.updates).toEqual([]);
   });
-  it("lets an existing studio save a zone on hold, and a new one keep the zone it has", async () => {
-    state.createdAt = "2026-10-01T10:00:00+00:00";
-    expect(await submit("America/Vancouver")).toBe("/settings/booking/window?saved=1");
-    state.redirects.length = 0;
-    state.createdAt = "2027-01-05T10:00:00+00:00";
+  it("lets a studio that already has a zone on hold keep it", async () => {
     state.currentTimezone = "America/Vancouver";
     expect(await submit("America/Vancouver")).toBe("/settings/booking/window?saved=1");
-    expect(state.updates).toHaveLength(2);
+    expect(state.updates).toHaveLength(1);
   });
   it("leaves the timezone alone when the form does not carry the field", async () => {
     expect(await submit(null)).toBe("/settings/booking/window?saved=1");

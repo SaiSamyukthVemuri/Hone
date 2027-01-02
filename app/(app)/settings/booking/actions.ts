@@ -15,7 +15,7 @@ import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
 import { STUDIO_SLUG_RE, isReservedStudioSlug } from "@/lib/studios/reserved-identity";
 import { parseStudioTimezone } from "@/lib/studios/studio-timezone";
-import { isHeldTimezone, isNewStudio } from "@/lib/studios/zone-hold";
+import { isHeldTimezone } from "@/lib/studios/zone-hold";
 import { BOOKING_INTAKE_POLICIES } from "@/lib/booking/card-slot-contract";
 
 function trimmed(value: FormDataEntryValue | null): string {
@@ -61,7 +61,6 @@ async function assertOwner(): Promise<{
   studioId: string;
   currentSlug: string | null;
   currentTimezone: string | null;
-  newStudio: boolean;
 }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -71,7 +70,6 @@ async function assertOwner(): Promise<{
     studioId: studio.id,
     currentSlug: typeof studio.slug === "string" ? studio.slug : null,
     currentTimezone: typeof studio.timezone === "string" ? studio.timezone : null,
-    newStudio: isNewStudio(studio),
   };
 }
 
@@ -82,7 +80,7 @@ export async function updateStudioBookingPrefsAction(
   const view = parseBookingSettingsView(formData.get("view"));
 
   try {
-    const { studioId, currentSlug, currentTimezone, newStudio } = await assertOwner();
+    const { studioId, currentSlug, currentTimezone } = await assertOwner();
 
     const update: Record<string, string | number | null> = {};
     if (formData.has("timezone")) {
@@ -90,7 +88,7 @@ export async function updateStudioBookingPrefsAction(
       if (!tz.ok) {
         throw new BookingSettingsError(tz.reason === "required" ? "timezone_required" : "timezone_invalid");
       }
-      if (newStudio && tz.value !== currentTimezone && isHeldTimezone(tz.value)) {
+      if (tz.value !== currentTimezone && isHeldTimezone(tz.value)) {
         throw new BookingSettingsError("timezone_held");
       }
       update.timezone = tz.value;

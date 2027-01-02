@@ -11,7 +11,7 @@ import type { Studio } from "@/lib/types/database";
 import { getNewClientReadiness } from "@/lib/booking/new-client-readiness";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { studioTimezoneChoices } from "@/lib/studios/studio-timezone";
-import { isNewStudio, withoutHeldTimezones } from "@/lib/studios/zone-hold";
+import { withoutHeldTimezones } from "@/lib/studios/zone-hold";
 import { deriveBookingSignals } from "./booking-signals";
 import type { OnboardingSignals } from "./steps";
 
@@ -22,7 +22,6 @@ type SignalStudio = Pick<
   | "slug"
   | "address"
   | "timezone"
-  | "created_at"
   | "default_appointment_duration_minutes"
   | "buffer_minutes"
   | "public_booking_horizon_months"
@@ -52,7 +51,6 @@ export async function getOnboardingSignals(
     appOrigin: getRequiredAppOrigin(),
   });
 
-  const zones = studioTimezoneChoices(jurisdiction.ok ? jurisdiction.jurisdiction.country : null);
   const rows = payment.data as
     | Array<{
         account_status: string | null;
@@ -78,6 +76,6 @@ export async function getOnboardingSignals(
     ...booking,
     paymentsReady: capability === "ready",
     studioTimezone: studio.timezone,
-    timezoneChoices: isNewStudio(studio) ? withoutHeldTimezones(zones, studio.timezone) : zones,
+    timezoneChoices: withoutHeldTimezones(studioTimezoneChoices(jurisdiction.ok ? jurisdiction.jurisdiction.country : null), studio.timezone),
   };
 }
