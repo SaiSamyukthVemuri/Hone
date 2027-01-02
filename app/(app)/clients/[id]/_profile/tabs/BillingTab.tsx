@@ -227,7 +227,7 @@ export function BillingTab({
                   data-testid="pricing-same-date-conflict"
                   className="mt-3 rounded-md bg-warning-surface p-3 text-[13px] text-warning-fg [overflow-wrap:anywhere]"
                 >
-                  {conflict.serviceName} has more than one price from the same date, so Hone can’t charge for it. Delete the prices you don’t want.
+                  {conflict.serviceName} has more than one price from the same date ({conflict.pricesCents.map(formatPrice).join(" and ")}), so Hone can’t charge for it. Delete the ones you don’t want.
                 </p>
               ))}
               {canEditPricing && (

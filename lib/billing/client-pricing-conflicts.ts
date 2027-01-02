@@ -1,6 +1,6 @@
 import type { ClientPricing } from "@/lib/types/database";
 
-export type ClientPricingConflict = { serviceName: string; effectiveFrom: string };
+export type ClientPricingConflict = { serviceName: string; effectiveFrom: string; pricesCents: number[] };
 
 // Constraint: same tie rule as session-payment-amount.ts, which refuses the charge; the test compares both.
 export function findBlockingPriceConflicts(
@@ -14,8 +14,9 @@ export function findBlockingPriceConflicts(
     const own = current.filter((row) => serviceKey(row.service_name) === key);
     const latest = own.reduce((max, row) => (row.effective_from > max ? row.effective_from : max), "");
     const newest = own.filter((row) => row.effective_from === latest);
-    if (new Set(newest.map((row) => row.price_cents)).size > 1) {
-      conflicts.push({ serviceName: newest[0].service_name.trim(), effectiveFrom: latest });
+    const pricesCents = [...new Set(newest.map((row) => row.price_cents))].sort((a, b) => a - b);
+    if (pricesCents.length > 1) {
+      conflicts.push({ serviceName: newest[0].service_name.trim(), effectiveFrom: latest, pricesCents });
     }
   }
   return conflicts;

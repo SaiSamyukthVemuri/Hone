@@ -26,7 +26,7 @@ const base = {
 };
 
 function buttonHref(html: string, label: string): string | null {
-  const m = html.match(new RegExp(`<a href="([^"]+)" style="display:inline-block;[^"]*background:#0A0A0A;[^"]*">\\s*${label}\\s*</a>`));
+  const m = html.match(new RegExp(`<a href="([^"]+)" style="display:inline-block;[^"]*">\\s*${label}\\s*</a>`));
   return m ? m[1] : null;
 }
 
@@ -62,6 +62,12 @@ describe("booking confirmation: details, a prominent portal link and plain acces
       });
     });
   }
+
+  it("fills the intake button and outlines the portal one, which is filled when there is no form", () => {
+    const filled = (html: string) => [...html.matchAll(/background:#0A0A0A;[^>]*>\s*([^<]+?)\s*<\/a>/g)].map((m) => m[1]);
+    expect(filled(buildClientConfirmationEmail({ ...base, returningClientMatch: false }).html)).toEqual(["Complete intake form", "Reschedule"]);
+    expect(filled(buildClientConfirmationEmail({ ...base, intakeUrl: null, returningClientMatch: false }).html)).toEqual(["Open your client portal", "Reschedule"]);
+  });
 
   it("gives no portal button or access instructions when the studio has no portal", () => {
     for (const returningClientMatch of [false, true]) {

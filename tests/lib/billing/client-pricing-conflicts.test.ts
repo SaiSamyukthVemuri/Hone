@@ -8,7 +8,12 @@ const row = (service_name: string, effective_from: string, price_cents: number) 
 describe("same-date price conflict notice (display only)", () => {
   it("reports a same-service, same-date pair with different prices", () => {
     const c = findBlockingPriceConflicts([row("Laser", T, 0), row("Laser", T, 12000)], T);
-    expect(c).toEqual([{ serviceName: "Laser", effectiveFrom: T }]);
+    expect(c).toEqual([{ serviceName: "Laser", effectiveFrom: T, pricesCents: [0, 12000] }]);
+  });
+
+  it("names only the prices that clash, not an older one", () => {
+    const [c] = findBlockingPriceConflicts([row("Laser", T, 9000), row("Laser", T, 7000), row("Laser", "2026-01-01", 5000)], T);
+    expect(c.pricesCents).toEqual([7000, 9000]);
   });
 
   it("does not report a different date, the same price, another service, an older tie that a newer row supersedes, or a future tie", () => {

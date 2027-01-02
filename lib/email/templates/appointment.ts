@@ -98,7 +98,7 @@ export function buildClientConfirmationEmail(p: ConfirmationToClient): {
                 ${escapeHtml(portal.lead)}
               </td></tr>
               <tr><td style="padding-bottom:8px;">
-                <a href="${portal.url}" style="display:inline-block; padding:12px 20px; background:#0A0A0A; color:#FFFFFF; font-family:-apple-system, system-ui, sans-serif; font-size:14px; font-weight:500; text-decoration:none; border-radius:6px;">
+                <a href="${portal.url}" style="display:inline-block; padding:12px 20px; border:1px solid #0A0A0A; ${p.intakeUrl ? "color:#0A0A0A;" : "background:#0A0A0A; color:#FFFFFF;"} font-family:-apple-system, system-ui, sans-serif; font-size:14px; font-weight:500; text-decoration:none; border-radius:6px;">
                   ${portal.button}
                 </a>
               </td></tr>
