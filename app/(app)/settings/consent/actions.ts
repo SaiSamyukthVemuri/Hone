@@ -114,12 +114,16 @@ export async function updateConsentTemplateAction(
 
   const { data: existing } = await admin
     .from("consent_form_templates")
-    .select("version")
+    .select("version, form_type")
     .eq("id", id)
     .eq("studio_id", studio.id)
     .maybeSingle();
   if (!existing) {
     return { ok: false, error: "Template not found." };
+  }
+  // Security: a signature stores no form type, so changing it would show signed card agreements to staff.
+  if (existing.form_type === "card_authorization" && formType !== "card_authorization") {
+    return { ok: false, error: "A card form can't become another type, because signed card agreements are for owners only. Create a new form instead." };
   }
 
   const { data: updated, error } = await admin

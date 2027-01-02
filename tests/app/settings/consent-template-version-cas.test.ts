@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ currentVersion: 3, updateMatches: true, updates: [] as Record<string, unknown>[], filters: [] as [string, unknown][], dbError: null as unknown }));
+const state = vi.hoisted(() => ({ currentVersion: 3, formType: "general", updateMatches: true, updates: [] as Record<string, unknown>[], filters: [] as [string, unknown][], dbError: null as unknown }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner", active: true }, studio: { id: "studio-1" } }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -7,7 +7,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: () => {
       const q: Record<string, unknown> = {};
       q.select = (cols?: string) => {
-        if (cols === "version") return { eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { version: state.currentVersion } }) }) }) };
+        if (cols === "version, form_type") return { eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { version: state.currentVersion, form_type: state.formType } }) }) }) };
         return Promise.resolve({ data: state.updateMatches ? [{ id: "t1" }] : [], error: state.dbError });
       };
       q.update = (patch: Record<string, unknown>) => {
@@ -31,6 +31,7 @@ const form = (over: Record<string, string> = {}) => {
 };
 beforeEach(() => {
   state.currentVersion = 3;
+  state.formType = "general";
   state.updateMatches = true;
   state.updates = [];
   state.filters = [];
@@ -57,5 +58,22 @@ describe("updateConsentTemplateAction compares the version it read", () => {
     const { updateConsentTemplateAction } = await import("@/app/(app)/settings/consent/actions");
     const r = await updateConsentTemplateAction(form());
     expect(r).toEqual({ ok: false, error: "Couldn't update the template." });
+  });
+});
+
+describe("a card form keeps its type, so its signed agreements stay with the owner", () => {
+  it.each(["treatment_consent", "policy_acknowledgement", "photo_consent", "general", "not a type"])("refuses to turn it into %s and writes nothing", async (form_type) => {
+    state.formType = "card_authorization";
+    const { updateConsentTemplateAction } = await import("@/app/(app)/settings/consent/actions");
+    expect(await updateConsentTemplateAction(form({ form_type }))).toMatchObject({ ok: false, error: expect.stringContaining("Create a new form instead") });
+    expect(state.updates).toEqual([]);
+  });
+  it("still takes a wording edit, and another form may change type or become a card form", async () => {
+    const { updateConsentTemplateAction } = await import("@/app/(app)/settings/consent/actions");
+    state.formType = "card_authorization";
+    expect(await updateConsentTemplateAction(form({ form_type: "card_authorization" }))).toMatchObject({ ok: true });
+    state.formType = "general";
+    expect(await updateConsentTemplateAction(form({ form_type: "photo_consent" }))).toMatchObject({ ok: true });
+    expect(await updateConsentTemplateAction(form({ form_type: "card_authorization" }))).toMatchObject({ ok: true });
   });
 });
