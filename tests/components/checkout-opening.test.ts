@@ -4,12 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // What staff see when checkout opens: both reads answer, either one fails, or another visit is opened first.
-const m = vi.hoisted(() => ({ context: vi.fn(), split: vi.fn(), requests: vi.fn() }));
+const m = vi.hoisted(() => ({ context: vi.fn(), split: vi.fn(), requests: vi.fn(), pay: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({}));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
-  prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(), sendPaymentChargeReceiptAction: vi.fn(),
-  refundPaymentChargeAttemptAction: vi.fn(), cancelReadySessionPaymentAction: vi.fn(),
+  prepareSessionPaymentChargeAction: m.pay, executeSessionPaymentChargeAction: m.pay, sendPaymentChargeReceiptAction: m.pay,
+  refundPaymentChargeAttemptAction: m.pay, cancelReadySessionPaymentAction: m.pay,
 }));
 vi.mock("@/app/(app)/quick-checkout-actions", async () => {
   const { checkoutLoad } = await import("./helpers/checkout-load");
@@ -18,10 +18,13 @@ vi.mock("@/app/(app)/quick-checkout-actions", async () => {
 });
 vi.mock("@/app/(app)/visit-payment-actions", () => ({ startSplitBillAction: vi.fn() }));
 vi.mock("@/components/checkout-controls", () => ({
-  SessionPaymentPrepareCard: (p: { appointmentId: string; settlementQuotedAmountCents: number }) => h("div", { "data-testid": "card" }, `${p.appointmentId} ${p.settlementQuotedAmountCents}`),
+  SessionPaymentPrepareCard: (p: { appointmentId: string; settlementQuotedAmountCents: number } & Record<string, unknown>) => h("div", null,
+    h("div", { "data-testid": "card" }, `${p.appointmentId} ${p.settlementQuotedAmountCents}`),
+    ...PAYMENT_STEPS.map((step) => h("button", { key: step, onClick: () => void (p[step] as (fd: FormData) => Promise<unknown>)(new FormData()) }, step))),
   AppointmentSettlementControls: () => h("div", { "data-testid": "settle" }),
   SplitVisitPayments: (p: { appointmentId: string; state: { ledger: { bill: { totalCents: number } } } }) => h("div", { "data-testid": "split" }, `${p.appointmentId} ${p.state.ledger.bill.totalCents}`),
 }));
+const PAYMENT_STEPS = ["prepareAction", "executeAction", "sendReceiptAction", "refundAction", "cancelReadyAction"];
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { loadCheckoutControls } from "@/components/load-checkout-controls";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
@@ -130,6 +133,35 @@ describe("the checkout dialog", () => {
     await flush();
     expect(at("card")).toBe("b 9000");
     expect(at("split")).toBeNull();
+  });
+
+  describe.each(PAYMENT_STEPS)("after %s", (step) => {
+    const press = async (ok: boolean) => {
+      m.pay.mockResolvedValue({ ok });
+      await act(async () => button(step)!.click());
+      await flush();
+    };
+
+    it("shows the new figures and the new split bill, with one more request", async () => {
+      await show("a");
+      m.context.mockImplementation(async (id: string) => visit(id, 2500));
+      await press(true);
+      expect(at("card")).toBe("a 2500");
+      m.split.mockResolvedValue(billed(4000));
+      await press(true);
+      expect(at("split")).toBe("a 4000");
+      expect(m.requests).toHaveBeenCalledTimes(3);
+    });
+
+    it("keeps what was shown when that refresh fails, and reads nothing again after a refusal", async () => {
+      await show("a");
+      m.context.mockRejectedValueOnce(new Error("visit"));
+      await press(true);
+      expect(at("card")).toBe("a 9000");
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      await press(false);
+      expect(m.requests).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("ignores an answer that comes after the dialog closed", async () => {
