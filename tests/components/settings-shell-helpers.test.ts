@@ -229,7 +229,8 @@ describe("R2 Codex P2s (1 Nov): readiness remediation links and the override gua
   });
   it("a saved practitioner override resets its fields so the guard releases", () => {
     const src = read("app/(app)/settings/availability/PractitionerWeekEditor.tsx");
-    expect(src).toMatch(/function run\([\s\S]*?onOk\?: \(\) => void\)/);
+    expect(src).toMatch(/type RunSave = \(.*onOk\?: \(\) => void\) => void;/);
+    expect(src).toMatch(/const run: RunSave = \(place, action, okText, onOk\) =>/);
     expect(src).toMatch(/onOk\?\.\(\)/);
     expect(src).toMatch(/setDate\(""\);\s*setIsOpen\(true\);\s*setOpen\("10:00"\);\s*setClose\("15:00"\);/);
   });
