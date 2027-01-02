@@ -24,6 +24,7 @@ import { fieldControlClass } from "@/components/ui/field";
 import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
 import { studioTimezoneOptions } from "@/lib/studios/studio-timezone";
 import { timezoneOptions } from "@/lib/studios/timezone-labels";
+import { ZONE_HOLD_OWNER_MESSAGE, explainsZoneHold, isNewStudio, withoutHeldTimezones } from "@/lib/studios/zone-hold";
 
 function bufferOptionLabel(minutes: number): string {
   if (minutes === 0) return "No buffer";
@@ -83,6 +84,8 @@ export async function BookingView({
 
   if (view === "window") {
     const cardReady = await isFirstVisitCardReady(studio.id);
+    const allZones = studioTimezoneOptions(studio.timezone);
+    const zones = isNewStudio(studio) ? withoutHeldTimezones(allZones, studio.timezone) : allZones;
     return (
       <div className="flex flex-col gap-8">
         <SettingsViewHeading title="Booking window" scope={STUDIO_WIDE_SCOPE}>
@@ -103,10 +106,11 @@ export async function BookingView({
             <StudioTimezoneSelect
               id="timezone-select"
               name="timezone"
-              options={timezoneOptions(studioTimezoneOptions(studio.timezone))}
+              options={timezoneOptions(zones)}
               current={studio.timezone}
               className={fieldControlClass({ fullWidth: false })}
             />
+            {explainsZoneHold(zones) ? <p className="text-xs text-muted-foreground">{ZONE_HOLD_OWNER_MESSAGE}</p> : null}
           </div>
           <label
             id="default-duration"

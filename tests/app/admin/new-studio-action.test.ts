@@ -51,7 +51,8 @@ const form: StudioForm = {
   ...EMPTY_FORM, name: "Example Studio", slug: "example-studio", ownerFirstName: "Test", ownerLastName: "Owner", ownerEmail: "owner@resend.dev",
   country: "CA", region: "BC", timezone: "America/Vancouver", plan: "studio", arrangement: "complimentary", internalNotes: "Private to Hone",
 };
-const create = (over: Partial<Parameters<typeof createStudioAction>[0]> = {}) => createStudioAction({ draftId: ID, revision: 0, form, send: true, secondStudio: false, ...over });
+const newForm: StudioForm = { ...form, region: "ON", timezone: "America/Toronto" };
+const create = (over: Partial<Parameters<typeof createStudioAction>[0]> = {}) => createStudioAction({ draftId: ID, revision: 0, form: newForm, send: true, secondStudio: false, ...over });
 const names = () => h.calls.map((c) => c.fn);
 
 beforeEach(() => {
@@ -68,6 +69,13 @@ beforeEach(() => {
     },
   };
   vi.clearAllMocks();
+});
+
+describe("zones on hold for new studios (HON-268)", () => {
+  it.each(["America/Vancouver", "America/Edmonton", "America/Yellowknife", "America/Winnipeg"])("%s is refused before any command runs", async (timezone) => {
+    expect(await create({ form: { ...newForm, timezone } })).toMatchObject({ status: "invalid", errors: { timezone: expect.stringContaining("available for new studios yet") } });
+    expect(h.calls).toEqual([]);
+  });
 });
 
 describe("who may run an operator command", () => {

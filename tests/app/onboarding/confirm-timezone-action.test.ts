@@ -7,6 +7,7 @@ const S = vi.hoisted(() => ({
   role: "owner",
   v2: true,
   timezone: "America/Toronto",
+  createdAt: undefined as string | undefined,
   completedAt: null as string | null,
   country: "CA" as "CA" | "US" | null,
   jurisdictionRead: "ok" as "ok" | "missing" | "read_failed",
@@ -22,7 +23,7 @@ vi.mock("@/lib/supabase/queries", () => ({
     if (S.switched) throw new Error("The page was opened for a different studio than the one now selected.");
     return {
     practitioner: { id: "p1", role: S.role, user_id: "u1" },
-    studio: { id: "s1", onboarding_v2_enabled: S.v2, timezone: S.timezone },
+    studio: { id: "s1", onboarding_v2_enabled: S.v2, timezone: S.timezone, created_at: S.createdAt },
     };
   },
 }));
@@ -59,6 +60,7 @@ beforeEach(() => {
   S.role = "owner";
   S.v2 = true;
   S.timezone = "America/Toronto";
+  S.createdAt = undefined;
   S.completedAt = null;
   S.country = "CA";
   S.jurisdictionRead = "ok";
@@ -73,6 +75,15 @@ describe("confirmStudioTimezoneAction", () => {
     expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: true });
     expect(S.updates).toEqual([{ table: "studios", values: { timezone: "America/Vancouver" }, id: "s1" }]);
     expect(S.advanced).toEqual([{ studioId: "s1", step: "timezone", next: "service" }]);
+  });
+
+  it("a new studio cannot choose a zone on hold, an existing one still can (HON-268)", async () => {
+    S.createdAt = "2027-01-02T00:00:00+00:00";
+    expect(await confirmStudioTimezoneAction("America/Edmonton")).toEqual({ ok: false, error: "timezone_held" });
+    expect(S.updates).toEqual([]);
+    expect(await confirmStudioTimezoneAction("America/Regina")).toEqual({ ok: true });
+    S.createdAt = "2027-01-01T23:59:59+00:00";
+    expect(await confirmStudioTimezoneAction("America/Edmonton")).toEqual({ ok: true });
   });
 
   it("confirming the zone the studio already has marks the step without rewriting it, and repeats converge", async () => {
