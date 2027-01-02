@@ -14,6 +14,7 @@ export const NON_SHIPPING_ROOTS = [
   [/^playwright(\.[\w.-]+)?\.config\./, "test-runner configuration"],
   [/^vitest(\.[\w.-]+)?\.config\./, "test-runner configuration"],
   [/^eslint\.config\./, "linter configuration: gates the build, never served by it"],
+  [/^hk\.pkl$/, "local Git hook configuration"],
 ];
 
 export function productionBuildScripts(root = ROOT) {
