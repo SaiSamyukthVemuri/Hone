@@ -25,7 +25,12 @@ describe("zones on hold (HON-268)", () => {
     expect(explainsZoneHold(studioTimezoneChoices("US"))).toBe(false);
   });
 
+  it("holds a zone however its name is written", () => {
+    expect(isHeldTimezone("America/YELLOWKNIFE")).toBe(true);
+  });
+
   it("keeps the zone a studio already has", () => {
+    expect(explainsZoneHold(withoutHeldTimezones(studioTimezoneChoices("CA"), "America/Vancouver"))).toBe(true);
     expect(withoutHeldTimezones(["America/Toronto", "America/Vancouver"], "America/Vancouver")).toEqual(["America/Toronto", "America/Vancouver"]);
   });
 

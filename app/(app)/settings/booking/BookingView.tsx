@@ -100,14 +100,14 @@ export async function BookingView({
           <input type="hidden" name="view" value="window" />
           <FormDirtyGuard name="booking-window" token={Date.now().toString(36)} />
         <div className="grid gap-4 md:grid-cols-3">
-          <div id="timezone" className="flex scroll-mt-24 flex-col gap-1.5">
+          <div id="timezone" className="flex min-w-0 scroll-mt-24 flex-col gap-1.5">
             <label htmlFor="timezone-select" className="text-sm font-medium">Timezone</label>
             <StudioTimezoneSelect
               id="timezone-select"
               name="timezone"
               options={timezoneOptions(zones)}
               current={studio.timezone}
-              className={fieldControlClass({ fullWidth: false })}
+              className={fieldControlClass({ fullWidth: false, className: "max-w-full" })}
             />
             {explainsZoneHold(zones) ? <p className="text-xs text-muted-foreground">{ZONE_HOLD_OWNER_MESSAGE}</p> : null}
           </div>
