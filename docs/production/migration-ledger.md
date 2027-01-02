@@ -15,17 +15,59 @@ per-rollout closeouts: [0155](../runbooks/0155-probe-inventory-linkage-rollout.m
 [0157](../runbooks/0157-whole-session-copy-rollout.md)
 
 
-## Current state (2027-01-01, after the text-consent applies)
+## Current state (2027-01-02, after the #2807 applies)
 
-The January 1 production read-back recorded 394 applied versions through `0731`. Repository > hosted: the repository maximum is `0753`; the hosted maximum is `0731`. Five repository migrations below the maximum are still pending. The claimed numbers `0670` through `0709` and `0711` through `0729` stay reserved and unhosted. A matching maximum does not imply matching schemas. The 24-hour read for this batch is due after 2027-01-02T15:02Z and needs separate evidence.
+The January 2 production read-back recorded 404 applied versions through `0753`. Repository and hosted maxima are at parity at `0753`. Five repository migrations below the maximum are still pending. The claimed numbers `0670` through `0709`, `0711` through `0727`, `0729`, `0732` through `0742`, `0751` and `0752` stay reserved and unhosted. A matching maximum does not imply matching schemas. The 24-hour read for this batch is due after 2027-01-03T17:17Z and needs separate evidence.
+
+| Field | Value |
+|---|---|
+| **Hosted (production) migration max** | **0753**, declared in `docs/production/migration-state.json` after the #2807 applies. |
+| **Repo migration max** | **0753** (`0753_practitioner_own_hours.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. `0384` is superseded by `0743` and refuses to run now that `0743` is applied. The ten files of #2807 were applied on 2027-01-02 (see *The #2807 applies*). Do not apply them again. |
+| **Next free number** | Next free number is **0754** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Project ref** | Canonical Hone production project. |
+
+### The #2807 applies
+
+On 2027-01-02 the owner applied the ten files of [#2807](https://github.com/SaiSamyukthVemuri/Hone/pull/2807) with one sealed command, from an isolated bundle that held exactly the 394 hosted versions plus these ten. Each ran as its own stage and returned APPLIED+VERIFIED with matching history and catalog pins.
+
+| Fact | Value |
+|---|---|
+| Approved head | `3a0ca0e8ba6d56c6798b1abb816754741054b018` |
+| Batch seal | `17027bd772c28d66aa608c3cce875b5a56504a61dd9b70c43c4b1944985de69e` |
+| Signed read | 2027-01-02T17:16:55Z |
+| History | 394 -> 404 rows, maximum 0731 -> 0753, version-list md5 `65a471aa1d536e01f02402a47b65b824` |
+| Separate read-only check | 404 rows, maximum 0753, all ten present |
+| Merge after it | #2807 at 2027-01-02T18:08:18Z, `7d19eb4f2a1a6361fc0b955104ae34b3cc6a9c6c` |
+| Deployment | `dpl_G5rMLtfDVhRCjHwBG5ZtK5eQtCox`, READY |
+
+| Order | Migration | Rows after it | Maximum | Reconciled (client-side UTC) | SHA-256 of the file |
+|---|---|---|---|---|---|
+| 1 | `0728_staff_only_services.sql` | 395 | `0731` | 16:10:57 | `9f9d5c5390c5c0089c9873dcca703ac4ebe920a610132df8ac97d3f6696cb215` |
+| 2 | `0743_recurring_break_extension_and_closures.sql` | 396 | `0743` | 16:12:26 | `228a327641b9fd5eb86bf4b9d83c256ce0c5b73e357ae10becfaf3051b51328f` |
+| 3 | `0744_undo_recorded_payment.sql` | 397 | `0744` | 16:27:42 | `9b63522f25dc5b3e4df03e911c49cce7de6ce9a80755d87665f50e795a0232a8` |
+| 4 | `0745_edit_appointment.sql` | 398 | `0745` | 16:29:12 | `1f8c404b91d60a6f1c114c2a77c209b4526a1bb84e4037640a229bad148bc29d` |
+| 5 | `0746_owner_studio_country_currency.sql` | 399 | `0746` | 16:30:42 | `f247e8bcb6399b38aa3423cd55c2ecc7554d620ea7d8c361c4f15bc6d2f61d0a` |
+| 6 | `0747_clinical_correction_history.sql` | 400 | `0747` | 17:07:56 | `1ed5ee9135424282182e1b427da69ff88ff3ff732624a71e83e5f80af4be5506` |
+| 7 | `0748_payment_receipts.sql` | 401 | `0748` | 17:09:25 | `2c6446a40565eeb209307024b029e896421559fa07a648ca3bc6dff79994ee71` |
+| 8 | `0749_undo_outcome_fee_guard.sql` | 402 | `0749` | 17:10:56 | `719984a8b1e1c50986bb4b8e9cace18cf13ef164412f49d2d92eeae868f39d9f` |
+| 9 | `0750_waitlist_declined_at_write_once.sql` | 403 | `0750` | 17:12:26 | `39037449c95b9809099eb07eaddab68d3f7bfb97e6331e237bab3a96ffe51ec8` |
+| 10 | `0753_practitioner_own_hours.sql` | 404 | `0753` | 17:16:54 | `d6a196ff24c8143a886ddc7c462031334aa416688dbfcc0679d7810418663591` |
+
+**What changed:** production can now keep services only staff can book (`0728`), recurring breaks that continue past booked days (`0743`), an owner's undo of a payment recorded by mistake (`0744`, `0749`), edits to an upcoming visit in place (`0745`), the studio's country and currency set by its owner (`0746`), a history of chart corrections (`0747`), numbered payment receipts (`0748`), a decline time that cannot change (`0750`) and a practitioner's own hours (`0753`).
+
+## Previous state (2027-01-01, after the text-consent applies)
+
+The January 1 production read-back recorded 394 applied versions through `0731`. Repository and hosted maxima are at parity at `0731`. Five repository migrations below the maximum are still pending. The claimed numbers `0670` through `0709` and `0711` through `0729` stay reserved and unhosted. A matching maximum does not imply matching schemas. The 24-hour read for this batch is due after 2027-01-02T15:02Z and needs separate evidence.
 
 | Field | Value |
 |---|---|
 | **Hosted (production) migration max** | **0731**, declared in `docs/production/migration-state.json` after the text-consent applies. |
-| **Repo migration max** | **0753** (`0753_practitioner_own_hours.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Repo migration max** | **0731** (`0731_personal_sms_renewal.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
 | **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
-| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. The eleven text-consent files were applied on 2027-01-01 (see *The text-consent applies*). Do not apply them again. `0728` (`0728_staff_only_services.sql`, services only staff can book) is below the hosted maximum, HELD for operator approval and NOT applied. It is applied before its application change ships. It works before or after `0743`, and its apply needs `--include-all`. `0743` (`0743_recurring_break_extension_and_closures.sql`, recurring breaks keep extending past booked days and yield to full-day closures) is above the hosted maximum, HELD for operator approval and NOT applied. It is applied before its application change ships and does not need `0384`; once it is applied, `0384` is superseded and refuses to run. It rebuilds the overlap constraint on `studio_calendar_reservations` under a full table lock, so it needs a quiet window. `0744` (`0744_undo_recorded_payment.sql`, an owner can undo a cash, e-transfer or other outside payment recorded by mistake) is above the hosted maximum, HELD for operator approval and NOT applied. It is applied before its application change ships. `0745` (`0745_edit_appointment.sql`, staff edit an upcoming visit in place) is above the hosted maximum, HELD for operator approval and NOT applied. It is applied before its application change ships, needs no other pending migration, and is best applied after `0743`, which gives cancelling the same lock order. `0746` (`0746_owner_studio_country_currency.sql`, the owner sets the studio's country and client currency in Settings) is above the hosted maximum and NOT applied. It is applied before its application change ships and adds functions only. `0747` (`0747_clinical_correction_history.sql`, corrections to chart areas, comments and clinical notes are kept in the readings history) is above the hosted maximum and NOT applied. No application code depends on it, so it may be applied before or after its release. `0748` (`0748_payment_receipts.sql`, one permanent numbered receipt for each payment and waived fee) is above the hosted maximum and NOT applied. It is applied before its application change ships. `0749` (`0749_undo_outcome_fee_guard.sql`, no undo of a cancellation or no-show while its fee is charged or could still be charged) is above the hosted maximum, HELD for operator approval and NOT applied. It is applied before its application change ships and needs no other pending migration. `0750` (`0750_waitlist_declined_at_write_once.sql`, the decline time of a waitlist invitation can be set once and never changed) is above the hosted maximum and NOT applied. No application code depends on it, so it may be applied before or after its release. `0753` (`0753_practitioner_own_hours.sql`, lets an active practitioner change their own weekly hours and dates through the existing commands) is NOT applied. It must be applied before the application change that uses it, and it moves no data. Apply these ten only from an isolated bundle that holds exactly the 394 hosted versions plus the ten, never from the repository tree: there `--include-all` would also push `0319`, `0375`, `0384`, `0443` and `0453`. Stop unless the dry run lists exactly the ten. These numbers below `0753` are reserved for other open work: `0732`, `0733`, `0734`, `0735`, `0736`, `0737`, `0738`, `0739`, `0740`, `0741`, `0742`, `0751`, `0752`. |
-| **Next free number** | Next free number is **0754** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. The eleven text-consent files were applied on 2027-01-01 (see *The text-consent applies*). Do not apply them again. |
+| **Next free number** | Next free number is **0732** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
 | **Project ref** | Canonical Hone production project. |
 
 ### The text-consent applies
