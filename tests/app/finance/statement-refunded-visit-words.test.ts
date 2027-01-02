@@ -43,7 +43,7 @@ const bill = (quotedAmountCents: number, over: Partial<AssembleSettlementRow> = 
 const formRefund = (cents: number, over: Partial<AssembleSettlementRow> = {}) => row("partial_refund", cents, { refundOf: "treatment", ...over });
 const STILL_CONFIRMING = "A payment or refund is still being confirmed, so Net may change.";
 const AWAITING = "awaiting payment confirmation";
-const REFUNDED_LINE = "Nov 3, 2026 · $50.00 CAD charged · Refunded in full; whether anything is still owed is not recorded";
+const REFUNDED_LINE = "Nov 3, 2026 · $50.00 CAD charged · Refunded in full; balance due is not shown yet";
 const same = (text: string) => [text, text, text];
 
 describe("the words beside a refunded visit: statement, print view and Billing tab", () => {

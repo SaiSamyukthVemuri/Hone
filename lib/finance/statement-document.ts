@@ -544,7 +544,7 @@ export function feeBasisLabel(fee: RecordedFee): string | null {
 
 export function awaitingVisitLine(visit: DocumentVisit, fmt: (cents: number) => string): string {
   const fee = visit.fee.state === "recorded" ? `${fmt(visit.fee.cents)} ${FEE_BASIS_LABEL[visit.fee.source].toLowerCase()}` : FEE_NOT_RECORDED_COPY;
-  const why = refundedInFull(visit) ? `${REFUNDED_IN_FULL_LABEL}; whether anything is still owed is not recorded` : visit.reasons.map((r) => UNKNOWN_REASON_COPY[r]).join("; ");
+  const why = refundedInFull(visit) ? `${REFUNDED_IN_FULL_LABEL}; balance due is not shown yet` : visit.reasons.map((r) => UNKNOWN_REASON_COPY[r]).join("; ");
   return `${formatLocalDate(visit.localDate)} · ${fee} · ${why}`;
 }
 
