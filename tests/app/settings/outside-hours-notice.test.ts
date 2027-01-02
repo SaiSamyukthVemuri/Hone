@@ -46,6 +46,7 @@ const click = async (label: string) => {
   await act(async () => button!.click());
 };
 const notices = () => [...host.querySelectorAll<HTMLElement>('[data-testid="outside-hours"]')];
+const list = (notice: HTMLElement) => notice.querySelector("ul")!;
 const saveMonday = async () => { await click("Edit Monday"); await click("Save"); };
 
 it("lists each visit with its time, client, person and a way to open it", async () => {
@@ -54,8 +55,11 @@ it("lists each visit with its time, client, person and a way to open it", async 
   expect(notices()).toEqual([]);
   await saveMonday();
   const [notice] = notices();
-  expect(notice.querySelector('[role="alert"]')!.textContent).toBe("2 booked appointments are outside working hours.");
-  expect(notice.textContent).toContain("Nothing was moved or cancelled. Open any you want to move.");
+  expect(notice.querySelector('[role="alert"]')!.textContent).toBe("2 appointments are outside your new working hours.");
+  expect(notice.textContent).toContain("Nothing has been moved or cancelled.");
+  expect(list(notice).hidden).toBe(true);
+  await click("Review appointments");
+  expect(list(notice).hidden).toBe(false);
   expect([...notice.querySelectorAll("a")].map((l) => [l.getAttribute("href"), l.textContent])).toEqual([
     ["/calendar/v1", "Tuesday, January 5, 4:30 PM to 5:30 PM, Sky Sample with Mia (opens in a new tab)"],
     ["/calendar/v2", "Wednesday, January 6, 10:00 AM to 11:00 AM, Ana Sample (opens in a new tab)"],
@@ -80,11 +84,28 @@ it.each([["visits outside", () => found()], ["a check that could not be made", (
   expect(second).not.toBe(first);
 });
 
+it("the button closes the list again, and a new save starts closed", async () => {
+  a.upsertDayDefaultAction.mockImplementation(async () => found());
+  render(studioScreen);
+  await saveMonday();
+  const button = () => notices()[0].querySelector("button")!;
+  expect(button().getAttribute("aria-expanded")).toBe("false");
+  expect(button().getAttribute("aria-controls")).toBe(list(notices()[0]).id);
+  await click("Review appointments");
+  expect(button().getAttribute("aria-expanded")).toBe("true");
+  await click("Review appointments");
+  expect(list(notices()[0]).hidden).toBe(true);
+  await click("Review appointments");
+  await saveMonday();
+  expect(list(notices()[0]).hidden).toBe(true);
+});
+
 it("uses the singular for one visit", async () => {
   a.upsertDayDefaultAction.mockResolvedValue(found(visits.slice(0, 1)));
   render(studioScreen);
   await saveMonday();
-  expect(notices()[0].textContent).toContain("1 booked appointment is outside working hours.Nothing was moved or cancelled. Open it if you want to move it.");
+  expect(notices()[0].textContent).toContain("1 appointment is outside your new working hours.Nothing has been moved or cancelled.Review appointment");
+  expect(notices()[0].querySelector("button")!.textContent).toBe("Review appointment");
 });
 
 it("says the save counted and the check did not, and a later clear check removes it", async () => {

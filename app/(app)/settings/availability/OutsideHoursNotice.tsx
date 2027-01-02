@@ -1,16 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { cx, TEXT_LINK_FEEDBACK } from "@/components/ui/control-base";
 import type { OutsideHoursCheck } from "@/lib/booking/outside-hours";
 
 const BOX = "rounded-lg bg-warning-surface px-4 py-3 text-sm text-warning-fg";
 
 export function OutsideHoursNotice({ check }: { check: OutsideHoursCheck | undefined }) {
-  const [shown, setShown] = useState({ check, save: 0 });
+  const [shown, setShown] = useState({ check, save: 0, open: false });
+  const listId = useId();
   // Constraint: a screen reader announces an alert again only when its element is new, so each save gets its own key.
-  if (shown.check !== check) setShown({ check, save: shown.save + 1 });
+  if (shown.check !== check) setShown({ check, save: shown.save + 1, open: false });
   if (!check) return null;
   if (!check.checked) {
     return (
@@ -25,14 +27,20 @@ export function OutsideHoursNotice({ check }: { check: OutsideHoursCheck | undef
   return (
     <div key={shown.save} data-testid="outside-hours" className={BOX}>
       <p role="alert" className="font-medium">
-        {one ? "1 booked appointment is outside working hours." : `${visits.length} booked appointments are outside working hours.`}
+        {one ? "1 appointment is outside your new working hours." : `${visits.length} appointments are outside your new working hours.`}
       </p>
-      <p className="mt-1">
-        {one
-          ? "Nothing was moved or cancelled. Open it if you want to move it."
-          : "Nothing was moved or cancelled. Open any you want to move."}
-      </p>
-      <ul className="mt-2 max-h-80 overflow-y-auto">
+      <p className="mt-1">Nothing has been moved or cancelled.</p>
+      <Button
+        type="button"
+        variant="secondary"
+        className="mt-3"
+        aria-expanded={shown.open}
+        aria-controls={listId}
+        onClick={() => setShown({ ...shown, open: !shown.open })}
+      >
+        {one ? "Review appointment" : "Review appointments"}
+      </Button>
+      <ul id={listId} hidden={!shown.open} className="mt-2 max-h-80 overflow-y-auto">
         {visits.map((v) => (
           <li key={v.id}>
             <Link
