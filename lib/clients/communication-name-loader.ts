@@ -4,7 +4,7 @@ import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-n
 
 export const COMMUNICATION_NAME_READ_TIMEOUT_MS = 2500;
 
-async function withTimeout<T>(work: Promise<T>, fallback: T, ms: number): Promise<T> {
+export async function withTimeout<T>(work: Promise<T>, fallback: T, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([

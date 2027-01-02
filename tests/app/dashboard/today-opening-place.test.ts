@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, type ComponentProps } from "react";
+import { act, createElement, StrictMode, type ComponentProps } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ vi.mock("@/app/(app)/dashboard/choice-actions", () => ({ chooseTodayViewAction: 
 const { TodayList } = await import("@/app/(app)/dashboard/today-list");
 const { TodayHeading, TodayRows } = await import("@/app/(app)/dashboard/today-controls");
 const { TodayRow } = await import("@/app/(app)/dashboard/today-row");
-const { openingScript, openingSpot, putRowAt, rowToHold } = await import("@/app/(app)/dashboard/today-position");
+const { movedByHand, openingScript, openingSpot, putRowAt, rowToHold } = await import("@/app/(app)/dashboard/today-position");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -223,6 +223,38 @@ describe.each([["a phone of 390 by 844", PHONE, 118], ["a phone of 375 by 667", 
     runScript();
     await wake(day());
     expect(movedTo()).toBe(55);
+  });
+});
+
+describe("input before the first list hydrates", () => {
+  const inputs = ["wheel", "touchmove", "mousedown", "keydown"];
+
+  it.each(inputs)("keeps the position chosen by %s even when there is a saved place", async (event) => {
+    screen = PANEL;
+    window.sessionStorage.setItem(TODAY_PLACE_KEY, JSON.stringify({ key: "today", throughRow: true, row: "v2", offset: 0, pageTop: 0, open: [] }));
+    firstHtml(day());
+    runScript();
+    expect(movedTo()).toBe(200);
+    window.dispatchEvent(new Event(event));
+    listOf().scrollTop = 375;
+    await wake(day());
+    expect(movedTo()).toBe(375);
+  });
+
+  it("stops recording window input on the old list when navigating away", async () => {
+    screen = PANEL;
+    firstHtml(day());
+    runScript();
+    const list = listOf();
+    act(() => { root = hydrateRoot(host, createElement(StrictMode, null, page(day()))); });
+    await frame();
+    expect(listOf()).toBe(list);
+    act(() => root.render(createElement("p", null, "Another page")));
+    expect(list.isConnected).toBe(false);
+    for (const event of inputs) {
+      window.dispatchEvent(new Event(event));
+      expect(movedByHand(list), event).toBe(false);
+    }
   });
 });
 

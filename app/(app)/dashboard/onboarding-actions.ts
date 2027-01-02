@@ -19,6 +19,7 @@ import {
 import { getOnboardingSignals } from "@/lib/onboarding/signals";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { parseStudioTimezone, studioTimezoneChoices } from "@/lib/studios/studio-timezone";
+import { isHeldTimezone } from "@/lib/studios/zone-hold";
 import {
   ONBOARDING_STEP_ORDER,
   buildOnboardingModel,
@@ -124,6 +125,7 @@ export async function confirmStudioTimezoneAction(
   const current = ctx.studio.timezone;
   const tz = parseStudioTimezone(timezone, current);
   if (!tz.ok) return { ok: false, error: tz.reason === "required" ? "timezone_required" : "timezone_invalid" };
+  if (tz.value !== current && isHeldTimezone(tz.value)) return { ok: false, error: "timezone_held" };
   const jurisdiction = await getStudioPaymentJurisdiction(ctx.studioId);
   if (!jurisdiction.ok && jurisdiction.reason === "read_failed") return { ok: false, error: "save_failed" };
   const country = jurisdiction.ok ? jurisdiction.jurisdiction.country : null;

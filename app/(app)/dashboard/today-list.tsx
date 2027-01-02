@@ -7,7 +7,7 @@ import { forgetTodayPlace, readTodayPlace, saveTodayPlace, type TodayPlace } fro
 import { chooseTodayViewAction } from "./choice-actions";
 import { TodayListContext, type TodayListState } from "./today-context";
 import {
-  PANEL_SCREEN, ROW_ID, cameBackHere, coveredAbove, firstVisibleRow, forgetGoingBack, keepPlaceWithoutBrowser, keepsItsOwnPlace, listScrollsItself, movedByHand, openingScript, openingSpot,
+  PANEL_SCREEN, ROW_ID, cameBackHere, coveredAbove, finishOpening, firstVisibleRow, forgetGoingBack, keepPlaceWithoutBrowser, keepsItsOwnPlace, listScrollsItself, movedByHand, openingScript, openingSpot,
   pageWasReopened, putRowAt, rowElement, rowInUse, rowOf, rowToHold, scrollToSpot, scrolledTo, spotAroundNow, startsAtOrBelowTop, startsInSight, tabStorage, windowIsOpen, type Spot,
 } from "./today-position";
 
@@ -155,7 +155,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
 
   useLayoutEffect(() => {
     const box = list.current;
-    if (box) delete box.dataset.placing;
+    if (box) finishOpening(box);
     if (positioned.current) return;
     positioned.current = true;
     const store = tabStorage();

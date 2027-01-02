@@ -85,7 +85,7 @@ function Row({ studio: s, signIns }: { studio: StudioRecord; signIns: Promise<Ma
   return (
     <li className={ROW}>
       <span className="min-w-0">
-        <Link href={`/admin/studios/${s.id}`} className={cx("block truncate font-medium", COVER_LINK)}>{s.name}</Link>
+        <Link href={`/admin/studios/${s.id}`} prefetch={false} className={cx("block truncate font-medium", COVER_LINK)}>{s.name}</Link>
         <span className="block truncate text-fg-muted">{s.ownerName ? `${s.ownerName}, ${s.ownerEmail}` : s.ownerEmail}</span>
       </span>
       <span className="flex min-w-0 flex-wrap content-start items-center gap-x-2 gap-y-1"><span>{s.kind.label}</span><PaymentProblem subscription={s.subscription} /></span>

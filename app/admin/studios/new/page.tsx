@@ -8,7 +8,7 @@ import { loadDraft, loadStudioCommercial, ownersChoosePlans } from "@/lib/commer
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 import { OfferWizard } from "../offer-wizard";
-import { wizardZones } from "../wizard-zones";
+import { newStudioZones } from "../wizard-zones";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -35,7 +35,7 @@ export default async function NewStudioPage({ searchParams }: { searchParams: Pr
         mode={{ kind: "create", draftId, revision: draft?.revision ?? 0 }}
         initial={draft?.form ?? (copied ? { ...EMPTY_FORM, ...offerFields(copied), freeThrough: "" } : EMPTY_FORM)}
         origin={getRequiredAppOrigin()}
-        zones={wizardZones()}
+        zones={newStudioZones()}
         planPage={ownersChoosePlans()}
         frontDesk={await readReceptionistInvites(draftId)}
       />

@@ -122,20 +122,22 @@ describe("the database commands", () => {
   });
 });
 
+const NONE_OUTSIDE = { ok: true, outsideHours: { checked: true, visits: [] } };
+
 describe("the server actions, signed in as a practitioner", () => {
   it("save, customize and reset their own week and dates", async () => {
     const a = await actions();
-    expect(await a.upsertScopedDayDefaultAction(hours(id(ME)))).toEqual({ ok: true });
-    expect(await a.upsertScopedOverrideAction(dayOff(id(ME)))).toEqual({ ok: true });
+    expect(await a.upsertScopedDayDefaultAction(hours(id(ME)))).toEqual(NONE_OUTSIDE);
+    expect(await a.upsertScopedOverrideAction(dayOff(id(ME)))).toEqual(NONE_OUTSIDE);
     let s = await schedule();
     expect(s.week.filter((r) => r.p)).toEqual([{ p: id(ME), d: Number(DOW), is_open: true, o: "11:00:00", c: "15:00:00" }]);
     expect(s.dates).toMatchObject([{ p: id(ME), d: DATE, is_open: false }]);
-    expect(await a.resetPractitionerDayAction(hours(id(ME)))).toEqual({ ok: true });
-    expect(await a.resetPractitionerOverrideAction(dayOff(id(ME)))).toEqual({ ok: true });
-    expect(await a.customizePractitionerWeekAction(form({ practitioner_id: id(ME) }))).toEqual({ ok: true });
+    expect(await a.resetPractitionerDayAction(hours(id(ME)))).toEqual(NONE_OUTSIDE);
+    expect(await a.resetPractitionerOverrideAction(dayOff(id(ME)))).toEqual(NONE_OUTSIDE);
+    expect(await a.customizePractitionerWeekAction(form({ practitioner_id: id(ME) }))).toEqual(NONE_OUTSIDE);
     s = await schedule();
     expect([s.week.filter((r) => r.p === id(ME)).length, s.dates.length]).toEqual([7, 0]);
-    expect(await a.resetPractitionerWeekAction(form({ practitioner_id: id(ME) }))).toEqual({ ok: true });
+    expect(await a.resetPractitionerWeekAction(form({ practitioner_id: id(ME) }))).toEqual(NONE_OUTSIDE);
     expect((await schedule()).week.filter((r) => r.p)).toEqual([]);
   });
 
@@ -144,7 +146,7 @@ describe("the server actions, signed in as a practitioner", () => {
     const a = await actions();
     expect(await a.createTimedBlockAction(block({ practitioner_id: id(COLLEAGUE) }))).toEqual({ ok: true });
     expect(await a.createTimedBlockAction(block({ practitioner_id: "", start_local: "15:00", end_local: "15:30" }))).toEqual({ ok: true });
-    expect(await a.upsertScopedOverrideAction(dayOff(id(COLLEAGUE)))).toEqual({ ok: true });
+    expect(await a.upsertScopedOverrideAction(dayOff(id(COLLEAGUE)))).toEqual(NONE_OUTSIDE);
     const before = await schedule();
     expect(before.blocks).toHaveLength(2);
     signInAs(ME);
@@ -188,17 +190,21 @@ describe("booking", () => {
     [studio.studioId, DATE, who])).rows.map((r) => r.t as string);
 
   it("follows the practitioner's own hours and leaves a booked visit and the colleague's day untouched", async () => {
-    await adminQuery(
-      `insert into public.appointments (id, studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status)
-       values ($1,$2,$3,$4,$5,$6,60,0,$6,'confirmed')`,
-      [randomUUID(), studio.studioId, studio.clientId, id(ME), `${DATE}T09:00:00Z`, `${DATE}T10:00:00Z`]);
-    const visit = () => adminQuery(`select to_jsonb(a) v from public.appointments a where studio_id = $1`, [studio.studioId]).then((r) => r.rows);
+    const mineId = randomUUID();
+    for (const [visitId, who, from, to] of [[mineId, id(ME), "09:00", "10:00"], [randomUUID(), id(COLLEAGUE), "10:00", "11:00"]]) {
+      await adminQuery(
+        `insert into public.appointments (id, studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status)
+         values ($1,$2,$3,$4,$5,$6,60,0,$6,'confirmed')`,
+        [visitId, studio.studioId, studio.clientId, who, `${DATE}T${from}:00Z`, `${DATE}T${to}:00Z`]);
+    }
+    const onlyMine = { ok: true, outsideHours: { checked: true, visits: [expect.objectContaining({ id: mineId, practitioner: null })] } };
+    const visit = () => adminQuery(`select to_jsonb(a) v from public.appointments a where studio_id = $1 order by id`, [studio.studioId]).then((r) => r.rows);
     const [before, colleague] = [await visit(), await offered(id(COLLEAGUE))];
     const a = await actions();
-    expect(await a.upsertScopedDayDefaultAction(hours(id(ME)))).toEqual({ ok: true });
+    expect(await a.upsertScopedDayDefaultAction(hours(id(ME)))).toEqual(onlyMine);
     const mine = await offered(id(ME));
     expect([mine[0], mine.at(-1)]).toEqual(["11:00", "14:00"]);
-    expect(await a.upsertScopedOverrideAction(dayOff(id(ME)))).toEqual({ ok: true });
+    expect(await a.upsertScopedOverrideAction(dayOff(id(ME)))).toEqual(onlyMine);
     expect(await offered(id(ME))).toEqual([]);
     expect(await offered(id(COLLEAGUE))).toEqual(colleague);
     expect(colleague[0]).toBe("09:00");

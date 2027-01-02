@@ -1,5 +1,6 @@
 import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
+import { ZONE_HOLD_OWNER_MESSAGE } from "@/lib/studios/zone-hold";
 
 export const BOOKING_SETTINGS_ERROR_SENTENCES = {
   not_owner: "Only studio owners can change booking preferences.",
@@ -13,6 +14,7 @@ export const BOOKING_SETTINGS_ERROR_SENTENCES = {
   slug_taken: "That slug is already taken. Pick another.",
   timezone_required: "Choose the studio timezone.",
   timezone_invalid: "Choose a timezone from the list.",
+  timezone_held: ZONE_HOLD_OWNER_MESSAGE,
   timezone_conflict:
     "Changing the timezone would push a blockout into a conflict with an existing calendar item. Reschedule or remove the affected appointment or block first.",
   save_failed: "Could not save your booking settings.",
