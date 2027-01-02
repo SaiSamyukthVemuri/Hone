@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
 import { useMountedByClient } from "@/components/motion/mounted-by-client";
@@ -99,6 +99,10 @@ function AddRecordForm({
   const [warning, setWarning] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [resetKey, setResetKey] = useState(0);
+  const errorRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
 
   return (
     <form
@@ -145,7 +149,7 @@ function AddRecordForm({
           </span>
         )}
         {error && (
-          <span className="text-sm text-red-600 dark:text-red-400" role="alert">
+          <span ref={errorRef} className="scroll-my-24 text-sm text-red-600 dark:text-red-400" role="alert">
             {error}
           </span>
         )}
