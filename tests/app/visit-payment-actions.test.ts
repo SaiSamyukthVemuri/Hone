@@ -264,6 +264,22 @@ describe("running or re-checking a card payment", () => {
     expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "succeeded" });
     expect(S.executeCalls).toBe(1);
   });
+  it("the payments are read after the receipt finished, so a sent receipt is not offered again", async () => {
+    S.prior = { id: "a", status: "ready", currency: "cad" };
+    const card = { kind: "card", id: PAY, amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: true, receiptSent: false };
+    S.ledger = { ...(S.ledger as object), cards: [card] };
+    let finish = () => {};
+    S.executeResult = {
+      ok: true, outcome: "succeeded", stripePaymentIntentId: "pi", stripeChargeId: "ch",
+      receipt: new Promise((resolve) => {
+        finish = () => { S.ledger = { ...(S.ledger as object), cards: [{ ...card, receiptSent: true }] }; resolve({ state: "sent", emailTo: null }); };
+      }),
+    };
+    const running = runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }));
+    await new Promise((r) => setTimeout(r, 20));
+    finish();
+    expect(await running).toMatchObject({ outcome: "succeeded", state: { ledger: { cards: [{ receiptSent: true }] } } });
+  });
 });
 describe("a refused re-check is not proof of 'not charged' while Stripe may have the charge (Codex P1)", () => {
   const refusals = ["blocked", "authorization_not_current", "lineage_mismatch", "live_mode_blocked"] as const;

@@ -247,6 +247,8 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
   f.set("confirm_charge", "true");
   f.set("expected_currency", String(row.data.currency));
   const result = await executeSessionPaymentChargeAction(f);
+  // Constraint: split checkout reads its payments once, so the receipt must be finished first.
+  if (result.ok) await result.receipt;
   revalidatePath("/dashboard");
   if (result.ok) return { outcome: "succeeded", state: await after() };
   if (result.outcome === "failed") return { outcome: "failed", message: result.error, state: await after() };

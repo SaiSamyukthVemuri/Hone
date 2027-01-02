@@ -96,6 +96,25 @@ type SendReceiptResult =
 
 type LiveReceipt = ChargeReceiptNews | { state: "sending" };
 
+const RECEIPT_NEWS_WAIT_MS = 10_000;
+const RECEIPT_NEWS_STATES = ["not_attempted", "sent", "not_sent", "unknown"];
+
+// Constraint: a silent connection, a drop or an older server's answer all count as unconfirmed.
+async function settledReceiptNews(receipt: PromiseLike<ChargeReceiptNews>): Promise<ChargeReceiptNews> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<ChargeReceiptNews>((resolve) => {
+    timer = setTimeout(() => resolve({ state: "unknown" }), RECEIPT_NEWS_WAIT_MS);
+  });
+  try {
+    const news = await Promise.race([receipt, waited]);
+    return RECEIPT_NEWS_STATES.includes(news?.state) ? news : { state: "unknown" };
+  } catch {
+    return { state: "unknown" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type PrepareAction = (formData: FormData) => Promise<PrepareResult>;
 type ExecuteAction = (formData: FormData) => Promise<ExecuteResult>;
 type SendReceiptAction = (formData: FormData) => Promise<SendReceiptResult>;
@@ -235,14 +254,12 @@ export function SessionPaymentPrepareCard({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  useEffect(() => {
+    setLiveReceipt((live) => (live?.news.state === "unknown" ? null : live));
+  }, [eligibility]);
   async function followReceipt(attemptId: string, receipt: PromiseLike<ChargeReceiptNews>) {
     setLiveReceipt({ attemptId, news: { state: "sending" } });
-    let news: ChargeReceiptNews;
-    try {
-      news = await receipt;
-    } catch {
-      news = { state: "unknown" };
-    }
+    const news = await settledReceiptNews(receipt);
     if (!mounted.current) return;
     setLiveReceipt({ attemptId, news });
     if (news.state === "sent" || news.state === "not_attempted") return;

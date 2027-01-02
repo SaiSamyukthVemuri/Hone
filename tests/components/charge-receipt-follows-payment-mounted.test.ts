@@ -12,8 +12,8 @@ vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
 }));
 
 type Receipt = Partial<Pick<SessionPaymentExistingAttemptSummary, "receiptStatus" | "receiptEmailTo" | "receiptFailureCode" | "receiptFailureMessageSafe">>;
-const attempt = (status: "ready" | "succeeded", receipt: Receipt = {}): SessionPaymentExistingAttemptSummary => ({
-  id: "attempt-1", status, amountCents: 12000, currency: "cad", createdAt: "2026-12-01T10:00:00Z",
+const attempt = (status: "ready" | "succeeded", receipt: Receipt = {}, id = "attempt-1"): SessionPaymentExistingAttemptSummary => ({
+  id, status, amountCents: 12000, currency: "cad", createdAt: "2026-12-01T10:00:00Z",
   stripePaymentIntentId: status === "ready" ? null : "pi_1", stripeChargeId: status === "ready" ? null : "ch_1", chargedAt: status === "ready" ? null : "2026-12-01T10:01:00Z",
   failedAt: null, failureCode: null, failureMessageSafe: null,
   receiptStatus: null, receiptSentAt: null, receiptEmailTo: null, receiptFailureCode: null, receiptFailureMessageSafe: null,
@@ -125,6 +125,55 @@ describe("after a charge, the payment shows first and the receipt follows", () =
     expect(text()).not.toContain("Receipt sent");
     expect(button(/^Send receipt$/)).toBeUndefined();
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Send receipt once the saved state shows that no send was started", async () => {
+    await charge();
+    await act(async () => settle({ state: "unknown" }));
+    await show(attempt("succeeded"));
+    expect(text()).not.toContain("in flight");
+    expect(button(/^Send receipt$/)).toBeDefined();
+  });
+
+  it("keeps the unconfirmed state while the saved state says a send is running", async () => {
+    await charge();
+    await act(async () => settle({ state: "unknown" }));
+    await show(attempt("succeeded", { receiptStatus: "sending" }));
+    expect(text()).toContain("A receipt send is in flight.");
+    expect(button(/^Send receipt$/)).toBeUndefined();
+  });
+
+  it("stops saying Sending when no result comes, and asks for the saved state", async () => {
+    await charge();
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+    expect(text()).toContain("Sending receipt…");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(text()).not.toContain("Sending receipt…");
+    expect(text()).toContain("A receipt send is in flight.");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats the result of an older server as unconfirmed", async () => {
+    await charge();
+    await act(async () => settle({ kind: "pending" } as unknown as ChargeReceiptNews));
+    expect(text()).toContain("A receipt send is in flight.");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing once the person has left the page", async () => {
+    await charge();
+    await act(async () => root.render(null));
+    await act(async () => settle({ state: "not_sent", message: "Not sent." }));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(onSettlementRecorded).not.toHaveBeenCalled();
+  });
+
+  it("does not show one payment's receipt result on another payment", async () => {
+    await charge();
+    await act(async () => settle({ state: "sent", emailTo: "client@example.com" }));
+    await show(attempt("succeeded", {}, "attempt-2"));
+    expect(text()).not.toContain("Receipt sent");
+    expect(button(/^Send receipt$/)).toBeDefined();
   });
 
   it("a page opened later shows only what is saved", async () => {
