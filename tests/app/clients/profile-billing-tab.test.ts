@@ -165,6 +165,7 @@ const props = (over: Record<string, unknown> = {}) => ({
   latestSignatures: [],
   cardSetupKeyOk: true,
   pricing: [],
+  today: "2026-12-12",
   canEditPricing: true,
   deletePricingAction: async () => {},
   addPricingAction: (async () => ({ ok: true })) as never,
@@ -208,6 +209,14 @@ describe("the Billing tab matches the reference layout", () => {
     expect(aside!.indexOf("Payment method")).toBeLessThan(aside!.indexOf("Pricing"));
     expect(aside).toContain("No custom pricing. Studio defaults apply.");
     expect(aside).toContain("Add pricing");
+  });
+
+  it("warns under the prices when one service has two prices from the same date, and not for a later price", () => {
+    const price = (id: string, effective_from: string, price_cents: number) => ({ id, service_name: "Electrolysis", effective_from, price_cents, notes: null });
+    const warning = "Electrolysis has more than one price from the same date";
+    expect(render({ pricing: [price("p1", "2026-12-01", 9000), price("p2", "2026-12-01", 7000)] })).toContain(warning);
+    expect(render({ pricing: [price("p1", "2026-12-01", 9000), price("p2", "2026-12-02", 7000)] })).not.toContain(warning);
+    expect(render({ pricing: [price("p1", "2026-12-20", 9000), price("p2", "2026-12-20", 7000)] })).not.toContain(warning);
   });
 
   it("never renders the statement's own client name", () => {

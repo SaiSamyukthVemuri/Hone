@@ -6,6 +6,7 @@ import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
 import { cx, FOCUS_RING, TEXT_LINK_FEEDBACK } from "@/components/ui/control-base";
+import { findBlockingPriceConflicts } from "@/lib/billing/client-pricing-conflicts";
 import type { ProfileConsentSignature, ProfileConsentTemplate } from "@/lib/consent/queries";
 import type { ActiveCardSummary } from "@/lib/payment-methods/queries";
 import type { ClientPricing } from "@/lib/types/database";
@@ -26,6 +27,7 @@ export type BillingTabProps = {
   latestSignatures: ProfileConsentSignature[];
   cardSetupKeyOk: boolean;
   pricing: ClientPricing[];
+  today: string;
   canEditPricing: boolean;
   deletePricingAction: PricingAction;
   addPricingAction: AddPricingAction;
@@ -147,6 +149,7 @@ export function BillingTab({
   latestSignatures,
   cardSetupKeyOk,
   pricing,
+  today,
   canEditPricing,
   deletePricingAction,
   addPricingAction,
@@ -217,6 +220,16 @@ export function BillingTab({
                   ))}
                 </ul>
               )}
+              {findBlockingPriceConflicts(pricing, today).map((conflict) => (
+                <p
+                  key={conflict.serviceName}
+                  role="alert"
+                  data-testid="pricing-same-date-conflict"
+                  className="mt-3 rounded-md bg-warning-surface p-3 text-[13px] text-warning-fg [overflow-wrap:anywhere]"
+                >
+                  {conflict.serviceName} has more than one price from the same date, so Hone can’t charge for it. Delete the prices you don’t want.
+                </p>
+              ))}
               {canEditPricing && (
                 <details className="group mt-3">
                   <summary
