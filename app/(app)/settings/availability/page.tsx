@@ -256,6 +256,7 @@ export default async function AvailabilitySettingsPage({
       <Header />
       {scopeSelector}
       <PractitionerWeekEditor
+        key={current.id}
         practitionerId={current.id}
         practitionerName={current.display_name}
         practitionerColor={current.color}

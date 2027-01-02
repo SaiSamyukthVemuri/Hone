@@ -2,8 +2,8 @@
 
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { PendingButton } from "@/components/pending-button";
-import { actionFailureMessage, type ActionResult } from "@/lib/actions/action-result";
-import { memo, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { actionFailureMessage } from "@/lib/actions/action-result";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type {
   StudioAvailabilityDefault,
   StudioAvailabilityOverride,
@@ -18,6 +18,8 @@ import {
   upsertDayDefaultAction,
   upsertOverrideAction,
 } from "./actions";
+import { OutsideHoursNotice } from "./OutsideHoursNotice";
+import type { OutsideHoursCheck, SavedHoursResult } from "@/lib/booking/outside-hours";
 import { SectionLabel } from "@/components/ui/section-label";
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
@@ -207,6 +209,9 @@ export function dayDefaultFormData(dow: number, draft: DayState): FormData {
   return fd;
 }
 
+type SavedAt = "week" | "date";
+type SavedNotice = { at: SavedAt; check: OutsideHoursCheck | undefined };
+
 type Props = {
   studioSlug: string;
   appOrigin: string;
@@ -237,6 +242,10 @@ export function AvailabilityClient({
   const [applyingPreset, setApplyingPreset] = useState<
     (typeof PRESETS)[number] | null
   >(null);
+
+  const [notice, setNotice] = useState<SavedNotice>();
+  const noticeAt = (at: SavedAt) => (notice?.at === at ? notice.check : undefined);
+  const onDateSaved = useCallback((check: OutsideHoursCheck | undefined) => setNotice({ at: "date", check }), []);
 
   const [openedDraft, setOpenedDraft] = useState<{ is_open: boolean; open_time: string; close_time: string } | null>(null);
   useUnsavedChangesGuard(
@@ -308,6 +317,7 @@ export function AvailabilityClient({
         return next;
       });
       setSavedFor(editingDow);
+      setNotice({ at: "week", check: result.outsideHours });
       window.setTimeout(() => setSavedFor(null), 1500);
       closeEditor();
     } catch (e) {
@@ -371,6 +381,7 @@ export function AvailabilityClient({
           });
         }
         setDays(next);
+        setNotice({ at: "week", check: result.outsideHours });
         setPendingPreset((cur) => settlePendingPreset(cur, preset));
       } catch (e) {
         setError(actionFailureMessage(e, "Could not apply this preset. Check your connection and try again."));
@@ -487,6 +498,8 @@ export function AvailabilityClient({
           </div>
         </div>
 
+        <OutsideHoursNotice check={noticeAt("week")} />
+
         {editingDow != null && draft && (
           <DayEditor
             dow={editingDow}
@@ -560,7 +573,7 @@ export function AvailabilityClient({
         </div>
       </section>
 
-      <OverridesSection overrides={overrides} />
+      <OverridesSection overrides={overrides} outsideHours={noticeAt("date")} onSaved={onDateSaved} />
 
       <BlockoutsSection blockouts={blockouts} />
     </div>
@@ -834,7 +847,12 @@ function TimeField({
   );
 }
 
-function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<ActionResult>; id: string }) {
+function RemoveRowForm({ action, id, effectiveDate, onRemoved }: {
+  action: (fd: FormData) => Promise<SavedHoursResult>;
+  id: string;
+  effectiveDate?: string;
+  onRemoved?: (check: OutsideHoursCheck | undefined) => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
@@ -850,6 +868,7 @@ function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<Actio
         try {
           const result = await action(new FormData(event.currentTarget));
           if (!result.ok) setError(result.error);
+          else onRemoved?.(result.outsideHours);
         } catch (e) {
           setError(actionFailureMessage(e));
         } finally {
@@ -860,6 +879,7 @@ function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<Actio
       className="flex flex-col items-end gap-1"
     >
       <input type="hidden" name="id" value={id} />
+      {effectiveDate ? <input type="hidden" name="effective_date" value={effectiveDate} /> : null}
       <PendingButton variant="secondary" size="sm" pending={pending}>
         Remove
       </PendingButton>
@@ -874,8 +894,12 @@ function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<Actio
 
 const OverridesSection = memo(function OverridesSection({
   overrides,
+  outsideHours,
+  onSaved,
 }: {
   overrides: StudioAvailabilityOverride[];
+  outsideHours: OutsideHoursCheck | undefined;
+  onSaved: (check: OutsideHoursCheck | undefined) => void;
 }) {
   const [adding, setAdding] = useState(false);
 
@@ -902,7 +926,9 @@ const OverridesSection = memo(function OverridesSection({
         )}
       </div>
 
-      {adding && <AddOverrideForm onDone={() => setAdding(false)} />}
+      <OutsideHoursNotice check={outsideHours} />
+
+      {adding && <AddOverrideForm onDone={() => setAdding(false)} onSaved={onSaved} />}
 
       {overrides.length === 0 ? (
         <p className="rounded-md border border-neutral-200 bg-white px-4 py-6 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
@@ -926,7 +952,7 @@ const OverridesSection = memo(function OverridesSection({
                   {o.note ? ` · ${o.note}` : ""}
                 </span>
               </div>
-              <RemoveRowForm action={deleteOverrideAction} id={o.id} />
+              <RemoveRowForm action={deleteOverrideAction} id={o.id} effectiveDate={o.effective_date} onRemoved={onSaved} />
             </li>
           ))}
         </ul>
@@ -935,7 +961,7 @@ const OverridesSection = memo(function OverridesSection({
   );
 });
 
-function AddOverrideForm({ onDone }: { onDone: () => void }) {
+function AddOverrideForm({ onDone, onSaved }: { onDone: () => void; onSaved: (check: OutsideHoursCheck | undefined) => void }) {
   const [date, setDate] = useState("");
   const [isOpenToggle, setIsOpenToggle] = useState(true);
   const [openTime, setOpenTime] = useState(DEFAULT_OPEN);
@@ -982,6 +1008,7 @@ function AddOverrideForm({ onDone }: { onDone: () => void }) {
           setError(result.error);
           return;
         }
+        onSaved(result.outsideHours);
         onDone();
       } catch (e) {
         setError(actionFailureMessage(e));
