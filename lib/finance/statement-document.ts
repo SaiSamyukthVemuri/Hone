@@ -1,5 +1,5 @@
 import { clientDisplayName } from "@/lib/clients/identity";
-import { AMOUNT_KINDS, COLLECTED_KINDS, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
+import { AMOUNT_KINDS, COLLECTED_KINDS, treatmentMoney, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
 
 export const TOTAL_PAID_DEFINITION =
   "Net collected is money recorded as collected and kept, including a cancellation or no-show fee only once its payment is confirmed. Gross collected also counts payments that were later refunded.";
@@ -245,6 +245,20 @@ const REFUNDED_KINDS: readonly StatementKind[] = ["refunded_card_session", "refu
 
 export function keptCents(d: Pick<DocumentVisit, "paidCents" | "lines">): number {
   return Math.max(0, d.paidCents - sumKinds([...d.lines], ["refunded_partial"]));
+}
+
+export const REFUNDED_IN_FULL_LABEL = "Refunded in full";
+
+// Constraint: an unpaid bill, a refund below the fee or a still-owing note is never refunded in full.
+export function refundedInFull(v: Pick<DocumentVisit, "state" | "reasons" | "fee" | "paidCents" | "waivedCents" | "lines">): boolean {
+  const returned = treatmentMoney(v.lines).refundedCents;
+  return (
+    (v.state === "paid" || v.state === "adjusted" || v.reasons.includes("refund_credit_unverified")) &&
+    returned > 0 &&
+    keptCents(v) === 0 &&
+    (v.fee.state !== "recorded" || returned + v.waivedCents >= v.fee.cents) &&
+    !v.lines.some((l) => l.kind === "still_owes_note")
+  );
 }
 
 export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
@@ -506,8 +520,14 @@ export function collectedFigures(doc: Pick<StatementDocument, "totals" | "visits
   return { grossCents, refundedCents: doc.totals.refundedCents, netCents: grossCents - doc.totals.refundedCents };
 }
 
-export function awaitingSummary(doc: Pick<StatementDocument, "awaiting">): string | null {
-  return doc.awaiting.length > 0 ? `${visitCountPhrase(doc.awaiting.length)} awaiting payment confirmation` : null;
+export function unconfirmedVisitCount(doc: Pick<StatementDocument, "awaiting" | "visits">): number {
+  const refunded = new Set(doc.visits.filter(refundedInFull).map((v) => v.appointmentId));
+  return doc.awaiting.filter((a) => !refunded.has(a.appointmentId)).length;
+}
+
+export function awaitingSummary(doc: Pick<StatementDocument, "awaiting" | "visits">): string | null {
+  const count = unconfirmedVisitCount(doc);
+  return count > 0 ? `${visitCountPhrase(count)} awaiting payment confirmation` : null;
 }
 
 export function paidSummaryLine(doc: StatementDocument, fmt: (cents: number) => string): string {
@@ -524,7 +544,7 @@ export function feeBasisLabel(fee: RecordedFee): string | null {
 
 export function awaitingVisitLine(visit: DocumentVisit, fmt: (cents: number) => string): string {
   const fee = visit.fee.state === "recorded" ? `${fmt(visit.fee.cents)} ${FEE_BASIS_LABEL[visit.fee.source].toLowerCase()}` : FEE_NOT_RECORDED_COPY;
-  const why = visit.reasons.map((r) => UNKNOWN_REASON_COPY[r]).join("; ");
+  const why = refundedInFull(visit) ? `${REFUNDED_IN_FULL_LABEL}; balance due is not shown yet` : visit.reasons.map((r) => UNKNOWN_REASON_COPY[r]).join("; ");
   return `${formatLocalDate(visit.localDate)} · ${fee} · ${why}`;
 }
 
