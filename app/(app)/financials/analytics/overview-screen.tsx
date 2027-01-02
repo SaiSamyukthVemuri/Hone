@@ -196,7 +196,7 @@ function ChangeLine({ change, cmp }: { change: Change; cmp: string }) {
   return <p className="text-sm text-fg-muted">{changeText(change, cmp)}</p>;
 }
 
-const STATEMENTS_DIFFERENCE = "Collected here leaves out a single card payment refunded in full. Take the other refunds off as well to get Net collected.";
+const STATEMENTS_DIFFERENCE = "Collected here leaves out a card payment refunded in full, unless it was part of a split checkout. Take the other refunds off as well to get Net collected.";
 
 function differenceText(d: CollectedDifference, fmt: (c: number) => string): string {
   return d.direction === "same" ? "No change in collected" : `${fmt(d.cents)} ${d.direction} collected`;

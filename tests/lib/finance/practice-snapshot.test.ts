@@ -250,7 +250,7 @@ describe("collected revenue", () => {
     visit("a", TODAY);
     settled("a", 5000);
     settled("a", 3000, { currency: "usd", quoted_amount_cents: null });
-    expect((await snapshot()).view.periods[0]!.collected).toEqual({ amount: "$50.00", notes: ["1 payment to check, left out"] });
+    expect((await snapshot()).view.periods[0]!.collected).toEqual({ amount: "$50.00", notes: ["1 payment or refund to check, left out"] });
   });
 });
 
@@ -385,7 +385,7 @@ describe("the Statement and the Practice Snapshot agree: gross collected less re
   const cases: [string, () => void, { gross: number; refunds: number; net: number }][] = [
     ["a full refund", () => card("v", 10000, fullyRefunded(10000)), { gross: 10000, refunds: 10000, net: 0 }],
     ["a partial refund", () => { bill("v", 10000); external("v", "paid_cash", 10000); refund("v", 2500, { external_payment_id: "ex-v-paid_cash" }); }, { gross: 10000, refunds: 2500, net: 7500 }],
-    ["a waived visit", () => settled("v", null, { method: "waived", quoted_amount_cents: 9000 }), { gross: 0, refunds: 0, net: 0 }],
+    ["a waived visit", () => settled("v", 9000, { method: "waived", quoted_amount_cents: 9000 }), { gross: 0, refunds: 0, net: 0 }],
     ["sales tax in the payment", () => settled("v", 11300, { quoted_amount_cents: 10000 }), { gross: 11300, refunds: 0, net: 11300 }],
     ["sales tax, all of it refunded", () => card("v", 11300, fullyRefunded(11300)), { gross: 11300, refunds: 11300, net: 0 }],
     ["a no-show fee", () => card("v", 4000, { charge_reason: "no_show_fee" }), { gross: 4000, refunds: 0, net: 4000 }],
@@ -416,7 +416,7 @@ describe("the Statement and the Practice Snapshot agree: gross collected less re
     external("part", "paid_cash", 13000);
     refund("part", 2500, { external_payment_id: "ex-part-paid_cash" });
     visit("waived", MONDAY);
-    settled("waived", null, { method: "waived", quoted_amount_cents: 9000 });
+    settled("waived", 9000, { method: "waived", quoted_amount_cents: 9000 });
     visit("missed", EARLIER, { status: "no_show" });
     card("missed", 4000, { charge_reason: "no_show_fee" });
     visit("october", LAST_MONTH);
@@ -437,10 +437,20 @@ describe("the Statement and the Practice Snapshot agree: gross collected less re
   it("a payment that is still to be checked is said on both screens, in the same words", async () => {
     visit("v", TODAY);
     card("v", 12000, { refund_status: "pending", refund_amount_cents: 3000, stripe_refund_status: "pending", stripe_refund_id: "re" });
-    const words = "1 payment to check, left out";
+    const words = "1 payment or refund to check, left out";
     expect((await snapshot()).view.periods[2]!.collected.notes).toEqual([words]);
     expect((await statement("2026-11")).card).toContain(words);
     expect((await statement("2026-10")).card).not.toContain("to check");
+  });
+  it("a refund still waiting at Stripe is said, and its payment stays in the figures", async () => {
+    visit("v", TODAY);
+    bill("v", 12000);
+    card("v", 12000, { id: "split", visit_bill_id: "bill-v" });
+    refund("v", 3000, { attempt_id: "split", status: "pending_stripe" });
+    const november = await statement("2026-11");
+    expect(november.money).toEqual({ gross: 12000, refunds: 0, net: 12000 });
+    expect(november.card).toContain("1 payment or refund to check, left out");
+    expect((await snapshot()).view.periods[2]!.collected).toEqual({ amount: "$120.00", notes: ["1 payment or refund to check, left out"] });
   });
   it("a month with only a full refund is not called a month with no money", async () => {
     visit("v", TODAY);
