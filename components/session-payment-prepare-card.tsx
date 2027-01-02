@@ -12,6 +12,7 @@ import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type Checkou
 import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import type {
+  ChargeReceiptNews,
   SessionPaymentEligibility,
   SessionPaymentExistingAttemptSummary,
 } from "@/lib/billing/session-payment-types";
@@ -73,6 +74,7 @@ type ExecuteResult =
       outcome: "succeeded";
       stripePaymentIntentId: string;
       stripeChargeId: string | null;
+      receipt?: PromiseLike<ChargeReceiptNews>;
     }
   | {
       ok: false;
@@ -91,6 +93,27 @@ type SendReceiptResult =
       emailTo?: string;
       sentAt?: string | null;
     };
+
+type LiveReceipt = ChargeReceiptNews | { state: "sending" };
+
+const RECEIPT_NEWS_WAIT_MS = 10_000;
+const RECEIPT_NEWS_STATES = ["not_attempted", "sent", "not_sent", "unknown"];
+
+// Constraint: a silent connection, a drop or an older server's answer all count as unconfirmed.
+async function settledReceiptNews(receipt: PromiseLike<ChargeReceiptNews>): Promise<ChargeReceiptNews> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<ChargeReceiptNews>((resolve) => {
+    timer = setTimeout(() => resolve({ state: "unknown" }), RECEIPT_NEWS_WAIT_MS);
+  });
+  try {
+    const news = await Promise.race([receipt, waited]);
+    return RECEIPT_NEWS_STATES.includes(news?.state) ? news : { state: "unknown" };
+  } catch {
+    return { state: "unknown" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 type PrepareAction = (formData: FormData) => Promise<PrepareResult>;
 type ExecuteAction = (formData: FormData) => Promise<ExecuteResult>;
@@ -224,6 +247,25 @@ export function SessionPaymentPrepareCard({
   const [chargeFocusAttemptId, setChargeFocusAttemptId] = useState<string | null>(null);
   const [reopen, setReopen] = useState<PrepareFormReopen | null>(null);
   const [entry, setEntry] = useState<PrepareFormEntry | null>(null);
+
+  const [liveReceipt, setLiveReceipt] = useState<{ attemptId: string; news: LiveReceipt } | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    setLiveReceipt((live) => (live?.news.state === "unknown" ? null : live));
+  }, [eligibility]);
+  async function followReceipt(attemptId: string, receipt: PromiseLike<ChargeReceiptNews>) {
+    setLiveReceipt({ attemptId, news: { state: "sending" } });
+    const news = await settledReceiptNews(receipt);
+    if (!mounted.current) return;
+    setLiveReceipt({ attemptId, news });
+    if (news.state === "sent" || news.state === "not_attempted") return;
+    router.refresh();
+    try { await onSettlementRecorded?.(); } catch { }
+  }
 
   const prepareJustSucceeded =
     preparedAttempt !== null && !eligibility.existingAttempts.some((a) => a.id === preparedAttempt.attemptId)
@@ -413,6 +455,8 @@ export function SessionPaymentPrepareCard({
           cancelReadyAction={cancelReadyAction}
           onAmountReopened={reopenAmount}
           onChargeFailed={setChargeFocusAttemptId}
+          onReceiptStarted={followReceipt}
+          liveReceipt={liveReceipt?.attemptId === activeAttempt.id ? liveReceipt.news : null}
           focusOnMount={chargeFocusAttemptId === activeAttempt.id}
           reopenPending={reopen !== null && reopen.cancelledAttemptId === activeAttempt.id}
           sessionId={sessionId}
@@ -625,6 +669,8 @@ function AttemptStatusPanel({
   cancelReadyAction,
   onAmountReopened,
   onChargeFailed,
+  onReceiptStarted,
+  liveReceipt,
   focusOnMount,
   reopenPending,
 }: {
@@ -640,6 +686,8 @@ function AttemptStatusPanel({
   cancelReadyAction?: CancelReadyAction;
   onAmountReopened: (attemptId: string, previousCents: number) => void;
   onChargeFailed: (attemptId: string) => void;
+  onReceiptStarted: (attemptId: string, receipt: PromiseLike<ChargeReceiptNews>) => void;
+  liveReceipt: LiveReceipt | null;
   focusOnMount: boolean;
   reopenPending: boolean;
 }) {
@@ -657,6 +705,7 @@ function AttemptStatusPanel({
           cancelReadyAction={cancelReadyAction}
           onAmountReopened={onAmountReopened}
           onChargeFailed={onChargeFailed}
+          onReceiptStarted={onReceiptStarted}
           reopenPending={reopenPending}
         />
       );
@@ -670,6 +719,7 @@ function AttemptStatusPanel({
           clientId={clientId}
           isOwner={isOwner}
           sendReceiptAction={sendReceiptAction}
+          liveReceipt={liveReceipt}
           refundAction={refundAction}
         />
       );
@@ -697,6 +747,7 @@ function ReadyPanel({
   cancelReadyAction,
   onAmountReopened,
   onChargeFailed,
+  onReceiptStarted,
   reopenPending,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
@@ -709,6 +760,7 @@ function ReadyPanel({
   cancelReadyAction?: CancelReadyAction;
   onAmountReopened: (attemptId: string, previousCents: number) => void;
   onChargeFailed: (attemptId: string) => void;
+  onReceiptStarted: (attemptId: string, receipt: PromiseLike<ChargeReceiptNews>) => void;
   reopenPending: boolean;
 }) {
   const visitBilled = useContext(VisitBilledContext);
@@ -924,6 +976,7 @@ function ReadyPanel({
                     }
                     if (r.ok) {
                       emitCheckoutComplete();
+                      if (r.receipt) onReceiptStarted(attempt.id, r.receipt);
                       setExecuteSuccess({
                         paymentIntentId: r.stripePaymentIntentId,
                         chargeId: r.stripeChargeId,
@@ -995,6 +1048,7 @@ function SucceededPanel({
   clientId,
   isOwner,
   sendReceiptAction,
+  liveReceipt,
   refundAction,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
@@ -1002,6 +1056,7 @@ function SucceededPanel({
   clientId: string;
   isOwner: boolean;
   sendReceiptAction: SendReceiptAction;
+  liveReceipt: LiveReceipt | null;
   refundAction: RefundAction;
 }) {
   const summary = derivePaymentSummary(attempt);
@@ -1042,6 +1097,7 @@ function SucceededPanel({
           sessionId={sessionId}
           clientId={clientId}
           sendReceiptAction={sendReceiptAction}
+          liveReceipt={liveReceipt}
         />
 
         <RefundSubPanelGate
@@ -1066,11 +1122,13 @@ function ReceiptSubPanel({
   sessionId,
   clientId,
   sendReceiptAction,
+  liveReceipt,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   sessionId: string;
   clientId: string;
   sendReceiptAction: SendReceiptAction;
+  liveReceipt: LiveReceipt | null;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -1079,6 +1137,10 @@ function ReceiptSubPanel({
   const persistedSent = attempt.receiptStatus === "sent";
   const persistedFailed = attempt.receiptStatus === "failed";
   const persistedSending = attempt.receiptStatus === "sending";
+  const live = persistedSent || persistedFailed || localSent ? null : liveReceipt;
+  const sendingNow = live?.state === "sending";
+  const liveSent = live?.state === "sent" ? live : null;
+  const unconfirmed = live ? live.state === "unknown" || (live.state === "not_attempted" && persistedSending) : persistedSending && !localSent;
 
   return (
     <div className="mt-3 flex flex-col gap-2 rounded-md border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950">
@@ -1096,12 +1158,14 @@ function ReceiptSubPanel({
         </PendingLink>
       )}
 
-      {(persistedSent || localSent) && (
+      {sendingNow && <ReceiptStatus line={{ kind: "sending" }} />}
+
+      {(persistedSent || localSent || liveSent) && (
         <ReceiptStatus
           line={{
             kind: "sent",
             masked:
-              maskReceiptEmail(localSent?.emailTo ?? attempt.receiptEmailTo) ||
+              maskReceiptEmail(localSent?.emailTo ?? liveSent?.emailTo ?? attempt.receiptEmailTo) ||
               null,
           }}
         >
@@ -1126,20 +1190,23 @@ function ReceiptSubPanel({
         </div>
       )}
 
-      {persistedSending && !localSent && (
+      {unconfirmed && (
         <p className="text-xs text-neutral-600 dark:text-neutral-400">
           A receipt send is in flight. Refresh to see the latest state.
         </p>
       )}
 
-      {error && (
+      {(error || live?.state === "not_sent") && (
         <p className="text-xs text-red-700 dark:text-red-400" role="alert">
-          {error}
+          {error ?? (live?.state === "not_sent" ? live.message : null)}
         </p>
       )}
 
       {!persistedSent &&
         !persistedSending &&
+        !sendingNow &&
+        !liveSent &&
+        !unconfirmed &&
         !localSent && (
           <>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">

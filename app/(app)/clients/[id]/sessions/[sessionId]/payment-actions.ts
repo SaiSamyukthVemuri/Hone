@@ -18,6 +18,7 @@ import {
   getSessionPaymentEligibility,
 } from "@/lib/billing/session-payment-eligibility";
 import {
+  type ChargeReceiptNews,
   SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
   SESSION_PAYMENT_INTERNAL_NOTE_MAX_LENGTH,
 } from "@/lib/billing/session-payment-types";
@@ -36,7 +37,8 @@ import {
 } from "@/lib/billing/payment-receipt";
 import {
   autoSendReceiptAfterCharge,
-  type AutoReceiptOutcome,
+  keepRunningAfterAnswer,
+  receiptNews,
 } from "@/lib/billing/auto-payment-receipt";
 import {
   refundPaymentChargeAttempt,
@@ -408,7 +410,7 @@ export type ExecuteSessionPaymentResult =
       outcome: "succeeded";
       stripePaymentIntentId: string;
       stripeChargeId: string | null;
-      receipt?: AutoReceiptOutcome;
+      receipt: Promise<ChargeReceiptNews>;
     }
   | {
       ok: false;
@@ -525,12 +527,15 @@ export async function executeSessionPaymentChargeAction(
   if (result.ok) {
     captureServerEvent("payment_charge_executed");
 
-    const receipt = await autoSendReceiptAfterCharge({
+    const sending = autoSendReceiptAfterCharge({
       charge: result,
       attemptId,
       studioId,
       practitionerId,
     });
+    const receipt = sending.then(receiptNews, (): ChargeReceiptNews => ({ state: "unknown" }));
+    // Constraint: the payment is saved, so the answer leaves now and the receipt result follows in it.
+    if (!keepRunningAfterAnswer(receipt)) await receipt;
 
     return {
       ok: true,

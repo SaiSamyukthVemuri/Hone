@@ -70,6 +70,12 @@ export type SessionPaymentExistingAttemptSummary = {
   refundFailureMessageSafe: string | null;
 };
 
+export type ChargeReceiptNews =
+  | { state: "not_attempted" }
+  | { state: "sent"; emailTo: string | null }
+  | { state: "not_sent"; message: string }
+  | { state: "unknown" };
+
 export type SessionPaymentEligibility =
   | {
       eligible: true;
