@@ -142,12 +142,9 @@ export function ConsentTemplatesEditor({
           onCancel={() => setAdding(false)}
           onSubmit={async (fd) => {
             const r = await createAction(fd);
-            if (!r.ok) {
-              setError(r.error);
-              return false;
-            }
+            if (!r.ok) return r.error;
             setAdding(false);
-            return true;
+            return null;
           }}
         />
       )}
@@ -178,12 +175,9 @@ export function ConsentTemplatesEditor({
                       onSubmit={async (fd) => {
                         fd.set("id", t.id);
                         const r = await updateAction(fd);
-                        if (!r.ok) {
-                          setError(r.error);
-                          return false;
-                        }
+                        if (!r.ok) return r.error;
                         setEditingId(null);
-                        return true;
+                        return null;
                       }}
                     />
                   </li>
@@ -326,7 +320,7 @@ function TemplateForm({
   mode: "create" | "edit";
   initial: ConsentFormTemplate | null;
   onCancel: () => void;
-  onSubmit: (formData: FormData) => Promise<boolean>;
+  onSubmit: (formData: FormData) => Promise<string | null>;
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -370,8 +364,8 @@ function TemplateForm({
     fd.set("body", b);
     fd.set("form_type", formType);
     startTransition(async () => {
-      const ok = await onSubmit(fd);
-      if (!ok) return;
+      const refused = await onSubmit(fd);
+      if (refused) setError(refused);
     });
   }
 

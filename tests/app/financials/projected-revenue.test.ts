@@ -135,10 +135,10 @@ describe("projected revenue on the Business overview", () => {
     expect(text).not.toMatch(/CAD|USD/);
   });
   it("keeps completed services and money received apart", async () => {
-    expect(words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: "cad" })))).toBe("Completed so far $300.00 CAD Collected for this week's visits $250.00 CAD , 1 payment to check, not in the amount");
+    expect(words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: "cad" })))).toBe("Completed so far $300.00 CAD Collected for this week's visits $250.00 CAD , 1 payment or refund to check, not in the amount");
     h.soFar.mockResolvedValue({ completed: null, collected: { cents: 1000, refunds: { paid: 1750, returned: 750 }, toCheck: 0 } });
     const text = words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: "usd" })));
-    expect(text).toContain("Gross collected $17.50 USD Refunded $7.50 USD Net collected for this week's visits $10.00 USD");
+    expect(text).toContain("Gross collected $17.50 USD Refunds $7.50 USD Net collected for this week's visits $10.00 USD");
     h.soFar.mockResolvedValue({ completed: null, collected: null });
     expect(words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: null })))).not.toContain("$");
   });
