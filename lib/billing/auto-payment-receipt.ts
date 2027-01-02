@@ -4,6 +4,7 @@ import {
   type SendPaymentChargeReceiptResult,
 } from "@/lib/billing/payment-receipt";
 import type { SessionPaymentChargeResult } from "@/lib/billing/session-payment-charge";
+import type { ChargeReceiptNews } from "@/lib/billing/session-payment-types";
 import { recordOpsAlert, type OpsAlertInput } from "@/lib/ops/alerts";
 import { thrownErrorClass, type ThrownErrorClass } from "@/lib/logging/error-class";
 
@@ -298,5 +299,24 @@ export function describeAutoReceipt(
       return "needs_attention";
     default:
       return "needs_attention";
+  }
+}
+
+// Constraint: false means nothing keeps the runtime open for this work, so the caller must await it.
+export function keepRunningAfterAnswer(work: Promise<unknown>): boolean {
+  return tryRegister(after, work);
+}
+
+export function receiptNews(outcome: AutoReceiptOutcome): ChargeReceiptNews {
+  const result = "result" in outcome ? outcome.result : null;
+  switch (describeAutoReceipt(outcome)) {
+    case "sent":
+      return { state: "sent", emailTo: result?.emailTo ?? null };
+    case "needs_attention":
+      return result && !result.ok ? { state: "not_sent", message: result.message } : { state: "unknown" };
+    case "pending":
+      return { state: "unknown" };
+    case "not_attempted":
+      return { state: "not_attempted" };
   }
 }
