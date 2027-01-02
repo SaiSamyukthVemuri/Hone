@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { classify } from "../classify-changes.mjs";
+import { isDocsPath } from "../docs-paths.mjs";
 
 // Constraint: the one deployed decision. The canonical guard and the record refresh both import it.
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -31,7 +31,7 @@ export function nonShippingReason(file) {
 }
 
 export function isDeployed(file) {
-  return nonShippingReason(file) === null && !classify([file]).docs_only;
+  return nonShippingReason(file) === null && !isDocsPath(file.trim());
 }
 
 export function mergeChanges(files) {

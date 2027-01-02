@@ -324,6 +324,11 @@ describe("plan: what a deterministic refresh refuses to paper over", () => {
     expect(mergeChanges(["scripts/ci-plan.mjs", "tests/a.test.ts", "e2e/a.spec.ts", ".github/workflows/ci.yml", "docs/a.md"]).runtime).toBe(false);
     expect(mergeChanges(["components/a.tsx"]).runtime).toBe(true);
   });
+
+  it("trims paths for the docs check without hiding runtime changes", () => {
+    expect(mergeChanges([" docs/production/migration-state.json ", " README.md "]).runtime).toBe(false);
+    expect(mergeChanges([" docs/production/migration-state.json ", "lib/x.ts"]).runtime).toBe(true);
+  });
 });
 
 /** Render the plan into the repository and land it as GitHub would squash it. */
