@@ -53,7 +53,7 @@ export default defineConfig({
   // One worker: the specs share the local DB + the run-scoped fake Stripe ledger
   // and each seeds its own uniquely-scoped scenario, so serial keeps them clean.
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  retries: 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["junit", { outputFile: `junit-results/playwright-${process.pid}.xml`, includeProjectInTestName: true }]] : "list",
   use: {
     baseURL: PAYMENT_E2E_APP_ORIGIN,
