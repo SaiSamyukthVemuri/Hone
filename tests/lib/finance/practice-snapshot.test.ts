@@ -434,11 +434,30 @@ describe("the Statement and the Practice Snapshot agree: gross collected less re
     expect(november.card).toContain("Refunds|$47.00|Net collected|$145.00|");
     expect(november.html).toContain("Gross collected $192.00 CAD · Refunds $47.00 CAD · Net collected $145.00 CAD");
   });
+  it("a payment that is still to be checked is said on both screens, in the same words", async () => {
+    visit("v", TODAY);
+    card("v", 12000, { refund_status: "pending", refund_amount_cents: 3000, stripe_refund_status: "pending", stripe_refund_id: "re" });
+    const words = "1 payment to check, left out";
+    expect((await snapshot()).view.periods[2]!.collected.notes).toEqual([words]);
+    expect((await statement("2026-11")).card).toContain(words);
+    expect((await statement("2026-10")).card).not.toContain("to check");
+  });
   it("a month with only a full refund is not called a month with no money", async () => {
     visit("v", TODAY);
     card("v", 10000, fullyRefunded(10000));
     const { card: summary } = await statement("2026-11");
     expect(summary).toContain("Gross collected|$100.00");
     expect(summary).not.toContain("No recorded money");
+  });
+});
+
+describe("the name of a period", () => {
+  it.each([
+    [0, ["Today", "This week", "This month"]],
+    [1, ["Yesterday", "Last week", "Last month"]],
+    [2, ["2 days ago", "2 weeks ago", "2 months ago"]],
+    [3, ["3 days ago", "3 weeks ago", "3 months ago"]],
+  ])("%i back", async (back, labels) => {
+    expect((await snapshot(back)).view.periods.map((p) => p.label)).toEqual(labels);
   });
 });

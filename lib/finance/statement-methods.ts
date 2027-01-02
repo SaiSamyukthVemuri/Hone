@@ -31,6 +31,12 @@ export function methodBreakdown(doc: Pick<StatementDocument, "visits" | "feeItem
 type BucketMoney = Pick<StatementBucket, "kinds" | "collectedCents">;
 
 // Constraint: collectedCents leaves out payments refunded in full, so they are added back to get gross.
+export function paymentsToCheck({ kinds }: Pick<StatementBucket, "kinds">): number {
+  return kinds.unresolved.count + kinds.unreadable.count + kinds.other_currency.count;
+}
+
+export const paymentsToCheckText = (n: number) => `${n} ${n === 1 ? "payment" : "payments"} to check, left out`;
+
 export function bucketMoneySummary({ kinds, collectedCents }: BucketMoney): VisitMoneySummary {
   const partRefunds = kinds.refunded_partial.cents;
   const refunds = kinds.refunded_card_session.cents + kinds.refunded_card_fee.cents + partRefunds;

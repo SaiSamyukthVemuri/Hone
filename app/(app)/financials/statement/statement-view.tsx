@@ -36,7 +36,7 @@ import {
   STATEMENT_WRITE_OFFS_NOTE,
   unreadableFormsLine,
 } from "@/lib/finance/statement-copy";
-import { bucketMethodBreakdown, bucketMoneySummary, SHORT_METHOD_LABEL, studioVisitStatus, visitCollectedCents, type VisitStatus } from "@/lib/finance/statement-methods";
+import { bucketMethodBreakdown, bucketMoneySummary, paymentsToCheck, paymentsToCheckText, SHORT_METHOD_LABEL, studioVisitStatus, visitCollectedCents, type VisitStatus } from "@/lib/finance/statement-methods";
 import { STATEMENT_MONEY_LABELS, moneyRows } from "@/lib/billing/visit-money";
 import { COLLECTED_COLUMN_NOTE } from "@/lib/finance/statement-document";
 import { clientStatementHref } from "@/lib/finance/statement-screen";
@@ -103,6 +103,7 @@ function Section({ bucket, format }: { bucket: StatementBucket; format: (c: numb
 function SummaryCard({ bucket, visitCount, monthLabel, studioName, format }: { bucket: StatementBucket; visitCount: number; monthLabel: string; studioName?: string | null; format: (c: number) => string }) {
   const money = bucketMoneySummary(bucket);
   const methods = bucketMethodBreakdown(bucket);
+  const toCheck = paymentsToCheck(bucket);
   const { amount, unit } = splitCurrency(format(money.collectedCents));
   return (
     <section aria-label="Summary" className={cx("grid items-center gap-[30px] rounded-[14px] px-[18px] py-[18px] min-[781px]:px-[30px] min-[781px]:py-[25px] max-[540px]:grid-cols-1 sm:grid-cols-2", SUMMARY_TONE)}>
@@ -119,6 +120,7 @@ function SummaryCard({ bucket, visitCount, monthLabel, studioName, format }: { b
           ))}
         </dl>
         <p className="text-sm text-fg-muted">{visitCount} {visitCount === 1 ? "visit" : "visits"} with recorded money</p>
+        {toCheck > 0 ? <p className="text-sm text-fg-muted">{paymentsToCheckText(toCheck)}</p> : null}
       </div>
       <div className="border-line sm:border-l sm:pl-[30px] max-[540px]:border-t max-[540px]:pt-3">
         <h2 className="text-base font-semibold text-fg">Collected by method (gross)</h2>

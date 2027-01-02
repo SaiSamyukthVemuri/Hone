@@ -40,7 +40,7 @@ export function snapshotRanges(todayLocal: string, back: number): SnapshotRange[
       week: () => `${day(startLocal, { month: "short", day: "numeric" })} to ${day(last, { month: "short", day: "numeric", year: "numeric" })}`,
       month: () => day(startLocal, { month: "long", year: "numeric" }),
     }[key]();
-    return { key, label: NAMES[key][back as 0 | 1] ?? `${back} ${NAMES[key][2]}`, dates, startLocal, endLocalExclusive };
+    return { key, label: back < 2 ? NAMES[key][back]! : `${back} ${NAMES[key][2]}`, dates, startLocal, endLocalExclusive };
   });
 }
 
