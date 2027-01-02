@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
@@ -46,12 +48,19 @@ const db = {
 } as unknown as SupabaseClient;
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: unknown }) => createElement("a", { href: String(href) }, children as never), useLinkStatus: () => ({ pending: false }) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => h.money }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => db }));
 
 const { loadPracticeSnapshot, practiceSnapshotView } = await import("@/lib/finance/practice-snapshot");
 const { loadBookedAhead, loadWeekSoFar } = await import("@/lib/finance/booked-ahead");
 const { loadOverview } = await import("@/lib/business-analytics/server/overview-read");
+
+const { loadStatementView } = await import("@/lib/finance/statement-read");
+const { bucketMethodBreakdown, bucketMoneySummary } = await import("@/lib/finance/statement-methods");
+const { formatStatementMoney } = await import("@/lib/finance/statement-money");
+const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");
 
 const S = "22222222-2222-4222-8222-222222222222";
 const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -208,7 +217,7 @@ describe("collected revenue", () => {
     refund("part", 2500, { external_payment_id: "ex-part-paid_cash" });
     const { today, view } = await snapshot();
     expect(today.collected).toEqual({ cents: 10500, toCheck: 0, refunds: { paid: 15200, returned: 4700 } });
-    expect(view.periods[0]!.collected).toEqual({ amount: "$105.00", notes: ["$47.00 refunded, taken off"] });
+    expect(view.periods[0]!.collected).toEqual({ amount: "$105.00", notes: ["Refunds $47.00, taken off"] });
   });
   it("a waived visit keeps its booked value and collects nothing", async () => {
     visit("a", TODAY);
@@ -359,5 +368,77 @@ describe("reconciles with the reports that are already there", () => {
     const { collected } = (await snapshot(1, december)).month;
     expect([collected?.cents, read.view.collected.value.headlineCents]).toEqual([38000, 41000]);
     expect(read.view.collected.value.headlineCents - collected!.cents).toBe(collected!.refunds!.returned);
+  });
+});
+
+describe("the Statement and the Practice Snapshot agree: gross collected less refunds is net collected", () => {
+  const LAST_MONTH = "2026-10-14T15:00:00Z";
+  const fullyRefunded = (cents: number) => ({ refund_status: "succeeded", refund_amount_cents: cents, stripe_refund_status: "succeeded", stripe_refund_id: "re", stripe_charge_refund_event_id: "evt" });
+  const statement = async (month: "2026-10" | "2026-11") => {
+    const view = await loadStatementView({ role: "owner" }, studio, month, "cad", db);
+    if (view.access !== "granted" || !view.ok) throw new Error("no statement");
+    const html = renderToStaticMarkup(createElement(StatementView as never, { view, currency: "cad", format: (c: number) => formatStatementMoney(c, "cad"), maxMonth: "2026-11", page: 1, studioName: "Studio One" }));
+    const from = html.indexOf('aria-label="Summary"');
+    const { collectedCents: gross, refundedCents: refunds, netCents: net } = bucketMoneySummary(view.statement.all);
+    return { money: { gross, refunds, net }, methods: bucketMethodBreakdown(view.statement.all), card: html.slice(from, html.indexOf("</section>", from)).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"), html };
+  };
+  const cases: [string, () => void, { gross: number; refunds: number; net: number }][] = [
+    ["a full refund", () => card("v", 10000, fullyRefunded(10000)), { gross: 10000, refunds: 10000, net: 0 }],
+    ["a partial refund", () => { bill("v", 10000); external("v", "paid_cash", 10000); refund("v", 2500, { external_payment_id: "ex-v-paid_cash" }); }, { gross: 10000, refunds: 2500, net: 7500 }],
+    ["a waived visit", () => settled("v", null, { method: "waived", quoted_amount_cents: 9000 }), { gross: 0, refunds: 0, net: 0 }],
+    ["sales tax in the payment", () => settled("v", 11300, { quoted_amount_cents: 10000 }), { gross: 11300, refunds: 0, net: 11300 }],
+    ["sales tax, all of it refunded", () => card("v", 11300, fullyRefunded(11300)), { gross: 11300, refunds: 11300, net: 0 }],
+    ["a no-show fee", () => card("v", 4000, { charge_reason: "no_show_fee" }), { gross: 4000, refunds: 0, net: 4000 }],
+    ["a late-cancellation fee, refunded in full", () => card("v", 4000, { charge_reason: "late_cancellation_fee", ...fullyRefunded(4000) }), { gross: 4000, refunds: 4000, net: 0 }],
+  ];
+  const starts = (name: string, at: string) => visit("v", at, name.includes("no-show") ? { status: "no_show" } : name.includes("cancellation") ? { status: "cancelled" } : {});
+
+  it.each(cases)("%s, this month", async (name, pay, money) => {
+    starts(name, TODAY);
+    pay();
+    const [st, snap] = [await statement("2026-11"), await snapshot()];
+    expect(st.money).toEqual(money);
+    expect([snap.today, snap.week, snap.month].map((p) => p.collected?.cents)).toEqual([money.net, money.net, money.net]);
+  });
+  it.each(cases)("%s, last month", async (name, pay, money) => {
+    starts(name, LAST_MONTH);
+    pay();
+    expect((await statement("2026-10")).money).toEqual(money);
+    expect((await snapshot(1)).month.collected?.cents).toBe(money.net);
+    expect((await statement("2026-11")).money).toEqual({ gross: 0, refunds: 0, net: 0 });
+    expect((await snapshot()).month.collected?.cents).toBe(0);
+  });
+  it("everything together: each period has its own money, and the Statement prints the three figures", async () => {
+    visit("full", TODAY);
+    card("full", 2200, fullyRefunded(2200));
+    visit("part", MONDAY);
+    bill("part", 13000);
+    external("part", "paid_cash", 13000);
+    refund("part", 2500, { external_payment_id: "ex-part-paid_cash" });
+    visit("waived", MONDAY);
+    settled("waived", null, { method: "waived", quoted_amount_cents: 9000 });
+    visit("missed", EARLIER, { status: "no_show" });
+    card("missed", 4000, { charge_reason: "no_show_fee" });
+    visit("october", LAST_MONTH);
+    settled("october", 11300, { quoted_amount_cents: 10000 });
+
+    const snap = await snapshot();
+    expect([snap.today, snap.week, snap.month].map((p) => p.collected?.cents)).toEqual([0, 10500, 14500]);
+    const november = await statement("2026-11");
+    expect(november.money).toEqual({ gross: 19200, refunds: 4700, net: 14500 });
+    expect((await statement("2026-10")).money).toEqual({ gross: 11300, refunds: 0, net: 11300 });
+    expect((await snapshot(1)).month.collected?.cents).toBe(11300);
+
+    expect(november.methods!.map((m) => [m.kind, m.cents])).toEqual([["collected_card_session", 2200], ["collected_card_fee", 4000], ["collected_cash", 13000]]);
+    expect(november.card).toContain("Gross collected|$192.00");
+    expect(november.card).toContain("Refunds|$47.00|Net collected|$145.00|");
+    expect(november.html).toContain("Gross collected $192.00 CAD · Refunds $47.00 CAD · Net collected $145.00 CAD");
+  });
+  it("a month with only a full refund is not called a month with no money", async () => {
+    visit("v", TODAY);
+    card("v", 10000, fullyRefunded(10000));
+    const { card: summary } = await statement("2026-11");
+    expect(summary).toContain("Gross collected|$100.00");
+    expect(summary).not.toContain("No recorded money");
   });
 });

@@ -939,7 +939,7 @@ test("an owner starts on the dashboard, opens Business, then Statements, and cho
     await picker.getByLabel("Month").fill("2026-01");
     await page.waitForURL("**/financials/statement?month=2026-01");
     await expect(page.getByRole("heading", { name: "Monthly statements" })).toBeVisible();
-    await expect(page.getByText("January 2026 · Total collected")).toBeVisible();
+    await expect(page.getByText("January 2026 · Gross collected")).toBeVisible();
     await expect(picker.getByLabel("Month")).toHaveValue("2026-01");
   } finally {
     await sql(`delete from public.studio_payment_jurisdictions where studio_id = $1 and verification_reference = 'e2e business menu statement'`, [seed.studioId]);

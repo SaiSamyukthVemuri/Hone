@@ -191,11 +191,11 @@ describe("the Billing tab matches the reference layout", () => {
     expect(metrics).toContain(">3<");
   });
 
-  it("PD-P17-01: Net collected is the primary figure, with Gross collected and Refunded beside it", () => {
+  it("PD-P17-01: Net collected is the primary figure, with Gross collected and Refunds beside it", () => {
     const out = render({ billing: { ...billingViewFromStatement(doc, fmt), netCollected: "$70.00", grossCollected: "$100.00", refunded: "$30.00" } });
     const net = out.split('data-testid="billing-net-collected"')[1]!.split('data-testid="billing-outstanding"')[0]!;
     expect(net).toMatch(/<strong[^>]*>\$70\.00<\/strong>/);
-    expect(net).toMatch(/data-testid="billing-collected-breakdown"[^>]*>Gross collected \$100\.00 · Refunded \$30\.00<\/span>/);
+    expect(net).toMatch(/data-testid="billing-collected-breakdown"[^>]*>Gross collected \$100\.00 · Refunds \$30\.00<\/span>/);
     expect(out).not.toContain("billing-total-paid");
   });
 
@@ -258,7 +258,7 @@ describe("a partly paid visit reads Part paid, never Not paid", () => {
 });
 
 describe("a fully refunded payment stays a recorded payment (Codex 4901505065)", () => {
-  it("counts the refunded card payment, keeps its method and its amount, and agrees with Gross collected, Refunded and Net collected", async () => {
+  it("counts the refunded card payment, keeps its method and its amount, and agrees with Gross collected, Refunds and Net collected", async () => {
     const { buildStatementDocument } = await import("@/lib/finance/statement-document");
     const r = buildStatementDocument({
       studioId: "s", identity: { studioName: "S", legalEntityName: null, address: null, contactEmail: null }, client: { id: "c", name: "C" },

@@ -43,17 +43,17 @@ describe("the default statement CSV is the legacy format, byte for byte what mai
   });
 });
 
-describe("format v2 carries Gross collected, Refunded and Net collected", () => {
+describe("format v2 carries Gross collected, Refunds and Net collected", () => {
   const d = legacyFixtureDocument();
   const rows = statementCsvLines(d, 2, "v2");
   const hdr = (k: string) => rows.find((r) => r[0] === k)?.[1];
   const head = rows.findIndex((r) => r[0] === "row_type");
-  it("the header rows are Gross collected, Refunded, Net collected, with no Paid row", () => {
+  it("the header rows are Gross collected, Refunds, Net collected, with no Paid row", () => {
     const c = collectedFigures(d);
-    expect([hdr("Gross collected"), hdr("Refunded"), hdr("Net collected")]).toEqual(["415.00", "145.00", "270.00"]);
+    expect([hdr("Gross collected"), hdr("Refunds"), hdr("Net collected")]).toEqual(["415.00", "145.00", "270.00"]);
     expect(c).toEqual({ grossCents: 41500, refundedCents: 14500, netCents: 27000 });
     expect(rows.some((r) => r[0] === "Paid")).toBe(false);
-    expect(rows.slice(8, 11).map((r) => r[0])).toEqual(["Gross collected", "Refunded", "Net collected"]);
+    expect(rows.slice(8, 11).map((r) => r[0])).toEqual(["Gross collected", "Refunds", "Net collected"]);
   });
   it("the columns name gross_collected where legacy says paid; everything else is the legacy column order", () => {
     expect([...STATEMENT_CSV_COLUMNS_V2]).toEqual([...STATEMENT_CSV_COLUMNS].map((c) => (c === "paid" ? "gross_collected" : c)));
@@ -116,8 +116,8 @@ describe("format v2 carries Gross collected, Refunded and Net collected", () => 
     if (!r.ok) throw new Error(r.error);
     const v2 = statementCsvLines(r.document, 0, "v2");
     const h = (k: string) => v2.find((x) => x[0] === k)?.[1];
-    expect([h("Gross collected"), h("Refunded"), h("Net collected")]).toEqual(["100.00", "40.00", "60.00"]);
-    expect(paidSummaryLine(r.document, (c) => `$${(c / 100).toFixed(2)}`)).toBe("Gross collected $100.00 · Refunded $40.00 · Net collected $60.00");
+    expect([h("Gross collected"), h("Refunds"), h("Net collected")]).toEqual(["100.00", "40.00", "60.00"]);
+    expect(paidSummaryLine(r.document, (c) => `$${(c / 100).toFixed(2)}`)).toBe("Gross collected $100.00 · Refunds $40.00 · Net collected $60.00");
   });
 });
 

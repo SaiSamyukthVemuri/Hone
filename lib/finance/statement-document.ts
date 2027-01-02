@@ -512,7 +512,7 @@ export function awaitingSummary(doc: Pick<StatementDocument, "awaiting">): strin
 
 export function paidSummaryLine(doc: StatementDocument, fmt: (cents: number) => string): string {
   const c = collectedFigures(doc);
-  const parts = [`Gross collected ${fmt(c.grossCents)}`, `Refunded ${fmt(c.refundedCents)}`, `Net collected ${fmt(c.netCents)}`];
+  const parts = [`Gross collected ${fmt(c.grossCents)}`, `Refunds ${fmt(c.refundedCents)}`, `Net collected ${fmt(c.netCents)}`];
   const awaiting = awaitingSummary(doc);
   if (awaiting) parts.push(awaiting);
   return parts.join(" · ");

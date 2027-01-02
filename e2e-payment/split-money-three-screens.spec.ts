@@ -278,7 +278,7 @@ test("a Stripe TEST card payment and its refund add nothing to the studio statem
 
   await page.goto("/financials/statement");
   const summary = page.getByRole("region", { name: "Summary" });
-  await expect(summary).toContainText("Total collected");
+  await expect(summary).toContainText("Gross collected");
   await expect(summary).toContainText("$125.00");
   await expect(summary).not.toContainText("$225.00");
   await expect(summary).not.toContainText("$185.00");

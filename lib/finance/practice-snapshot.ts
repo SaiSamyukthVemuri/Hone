@@ -134,7 +134,7 @@ function collectedAmount(collected: Collected): SnapshotAmount {
   if (!collected) return NOT_READ;
   return {
     amount: formatExact(collected.cents),
-    notes: [...(collected.refunds ? [`${formatExact(collected.refunds.returned)} refunded, taken off`] : []), ...count(collected.toCheck, "payment to check, left out", "payments to check, left out")],
+    notes: [...(collected.refunds ? [`Refunds ${formatExact(collected.refunds.returned)}, taken off`] : []), ...count(collected.toCheck, "payment to check, left out", "payments to check, left out")],
   };
 }
 

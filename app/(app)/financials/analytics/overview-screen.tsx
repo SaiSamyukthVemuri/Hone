@@ -196,6 +196,8 @@ function ChangeLine({ change, cmp }: { change: Change; cmp: string }) {
   return <p className="text-sm text-fg-muted">{changeText(change, cmp)}</p>;
 }
 
+const STATEMENTS_DIFFERENCE = "Collected here leaves out payments refunded in full. Take the part refunds off as well to get Net collected.";
+
 function differenceText(d: CollectedDifference, fmt: (c: number) => string): string {
   return d.direction === "same" ? "No change in collected" : `${fmt(d.cents)} ${d.direction} collected`;
 }
@@ -204,9 +206,9 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
   const cmp = view.comparisonLabel;
   const claim =
     view.statementsClaim.kind === "one_whole_month"
-      ? "This is a whole calendar month, so its collected total can be compared with that month on Statements."
+      ? `This is a whole calendar month, so it can be compared with that month on Statements. ${STATEMENTS_DIFFERENCE}`
       : view.statementsClaim.kind === "several_whole_months"
-        ? "These are whole calendar months. Each month's collected total can be compared with that month on Statements."
+        ? `These are whole calendar months, so each can be compared with that month on Statements. ${STATEMENTS_DIFFERENCE}`
         : "This period is not whole months, so it is not compared with a Statements page. It follows the same rules applied to the same dates.";
   const chartIsMoney = params.series === "money";
   const showing =

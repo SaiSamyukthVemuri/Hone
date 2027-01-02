@@ -115,7 +115,7 @@ describe("the CSV route", () => {
     expect(await hist.text()).toContain("Not completed,2026-11-02");
     expect(await (await call("?month=2026-11")).text()).not.toContain("Not completed,");
   });
-  it("PD-P17-01: with no format the file keeps the legacy Paid row and paid column; format=v2 carries Gross collected, Refunded and Net collected", async () => {
+  it("PD-P17-01: with no format the file keeps the legacy Paid row and paid column; format=v2 carries Gross collected, Refunds and Net collected", async () => {
     h.read.mockResolvedValue(granted({ visits: [visit(), visit({ appointmentId: "a2", localDate: "2026-11-04", lines: [{ kind: "refunded_card_session", cents: 6000, source: "card" }] })] }));
     const legacy = await (await call("?month=2026-11")).text();
     expect(legacy).toContain("\nPaid,60.00\nRefunded,60.00\nWaived,");
@@ -125,7 +125,7 @@ describe("the CSV route", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("content-disposition")).toBe('attachment; filename="statement-2026-11-v2.csv"');
     const v2 = await r.text();
-    expect(v2).toContain("\nGross collected,120.00\nRefunded,60.00\nNet collected,60.00\nWaived,");
+    expect(v2).toContain("\nGross collected,120.00\nRefunds,60.00\nNet collected,60.00\nWaived,");
     expect(v2).toContain(",reasons,gross_collected,refunded,");
     expect(v2).not.toMatch(/\nPaid,/);
   });
@@ -189,7 +189,7 @@ describe("the print view", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-07", lines: [] });
     const out = html(printDoc([visit(), unpaid]), 2);
     expect(out).toContain("Gross collected $60.00");
-    expect(out).toContain("Refunded $0.00 · Net collected $60.00");
+    expect(out).toContain("Refunds $0.00 · Net collected $60.00");
     expect(out).toMatch(/>1 visit awaiting payment confirmation</);
     expect(out).toMatch(/Balance due is not shown yet/);
     expect(out).toMatch(/Nov 7, 2026 · \$60\.00 agreed fee · No payment recorded/);
