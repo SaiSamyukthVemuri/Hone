@@ -89,7 +89,7 @@ describe("which booked visits are outside the hours", () => {
       visit("past", "2027-01-04T06:00:00Z", "2027-01-04T07:00:00Z"),
     ] }))).toEqual(["mine"]);
   });
-  it("for the studio, judges each person by their own hours and names them, sorted by start", async () => {
+  it("for the studio, leaves out a person with their own hours and names the others, sorted by start", async () => {
     const visits = [
       visit("b-studio-hours", "2027-01-06T18:00:00Z", "2027-01-06T19:00:00Z"),
       visit("own-evening", "2027-01-05T18:00:00Z", "2027-01-05T19:00:00Z", { practitioner_id: OTHER, practitioner: { display_name: "Ana" } }),
@@ -98,7 +98,7 @@ describe("which booked visits are outside the hours", () => {
     ];
     const hours = [...week(null, "09:00:00", "17:00:00"), ...week(OTHER, "12:00:00", "20:00:00")];
     const list = await run({ visits, hours }, null);
-    expect(list.map((v) => [v.id, v.practitioner])).toEqual([["a-own-morning", "Ana"], ["b-studio-hours", "Mia"], ["c-nobody", null]]);
+    expect(list.map((v) => [v.id, v.practitioner])).toEqual([["b-studio-hours", "Mia"], ["c-nobody", null]]);
     expect(ids(await run({ visits, hours }, null, { practitioner_capacity_enabled: false }))).toEqual(["own-evening", "b-studio-hours", "c-nobody"]);
   });
   it("finds a visit after the first pages, far ahead, and honours that date's special hours", async () => {
@@ -153,6 +153,17 @@ describe("only the days the save touched", () => {
     const edges = [at("day-before", "2027-01-19T23:30", "2027-01-19T23:45"), at("first", "2027-01-20T00:00", "2027-01-20T00:30"), at("last", "2027-01-20T23:30", "2027-01-20T23:59"), at("day-after", "2027-01-21T00:00", "2027-01-21T00:30")];
     expect(ids(await run({ visits: edges }, ME, { timezone }, { date: "2027-01-20" }))).toEqual(["first", "last"]);
     expect(ids(await run({ visits: edges }, ME, { timezone }, { weekday: 3 }))).toEqual(["first", "last"]);
+  });
+  it("leaves out a day whose hours this save did not set", async () => {
+    const ownDate = [date("2027-01-05", OTHER, "09:00:00", "17:00:00")];
+    expect(ids(await run({ visits, dates: ownDate }, null, {}, { weekday: 2 }))).toEqual(["tue", "next-tue"]);
+    expect(ids(await run({ visits, dates: ownDate }, null, {}, { date: "2027-01-05" }))).toEqual(["tue"]);
+    const closed = [date("2027-01-05", null, null, null)];
+    expect(ids(await run({ visits, dates: closed }, ME, {}, { weekday: 2 }))).toEqual(["next-tue"]);
+  });
+  it("after the studio removes a date, still counts a person whose own weekday then applies", async () => {
+    const hours = [...week(null, "09:00:00", "20:00:00"), ...week(OTHER, "09:00:00", "17:00:00")];
+    expect(ids(await run({ visits, hours }, null, {}, { date: "2027-01-05" }))).toEqual(["tue-colleague"]);
   });
   it("reads only the rows around one date", async () => {
     const far = Array.from({ length: 1100 }, (_, i) => late(`far-${i}`, "2027-03-01"));
