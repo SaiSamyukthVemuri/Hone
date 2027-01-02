@@ -417,7 +417,16 @@ describe("PR CI — path-aware lane selection", () => {
   it("diffs against the PR merge base, not merely the previous commit", () => {
     expect(CI).toMatch(/pull_request\.base\.sha/);
     expect(CI).toMatch(/git merge-base/);
-    expect(CI).toMatch(/fetch-depth: 0/);
+  });
+
+  it("keeps full history and omits past blobs only for changed-path detection", () => {
+    const checkouts = executableUses("ci.yml", yaml.load(CI))
+      .filter((u) => canonicalActionIdentity(u.value) === "actions/checkout");
+    for (const job of ["changes", "validate", "records-preflight", "canonical-record"]) {
+      const inputs = checkouts.find((u) => u.where.startsWith(`jobs.${job}.steps[`))?.with;
+      expect(inputs?.["fetch-depth"], job).toBe(0);
+      expect(inputs?.filter, job).toBe(job === "changes" ? "blob:none" : undefined);
+    }
   });
 
   it("emits every documented boolean output", () => {
