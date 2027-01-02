@@ -1,0 +1,451 @@
+{
+  "app/(app)/calendar/AppointmentOverlapChooser.tsx": {
+    "TS2532": 1
+  },
+  "app/(app)/calendar/CalendarFindTime.tsx": {
+    "TS2322": 1
+  },
+  "app/(app)/calendar/CalendarMobileDayView.tsx": {
+    "TS18048": 2,
+    "TS2532": 4
+  },
+  "app/(app)/calendar/CalendarOpeningPreview.tsx": {
+    "TS18048": 4
+  },
+  "app/(app)/calendar/DayColumn.tsx": {
+    "TS18048": 15,
+    "TS2322": 1,
+    "TS2345": 3
+  },
+  "app/(app)/calendar/MobileDayTimeline.tsx": {
+    "TS18048": 21
+  },
+  "app/(app)/calendar/MoveAppointmentDialog.tsx": {
+    "TS18048": 2
+  },
+  "app/(app)/calendar/PractitionerWeek.tsx": {
+    "TS2532": 1
+  },
+  "app/(app)/calendar/QuickBookDrawer.tsx": {
+    "TS18048": 1,
+    "TS2345": 1
+  },
+  "app/(app)/calendar/appointment-repair-actions.ts": {
+    "TS2322": 8
+  },
+  "app/(app)/calendar/find-time-actions.ts": {
+    "TS18048": 2
+  },
+  "app/(app)/calendar/move-confirm-state.ts": {
+    "TS2322": 1,
+    "TS2532": 1
+  },
+  "app/(app)/calendar/page.tsx": {
+    "TS18048": 2,
+    "TS2769": 2
+  },
+  "app/(app)/clients/[id]/actions.ts": {
+    "TS2345": 1,
+    "TS2532": 1
+  },
+  "app/(app)/clients/[id]/intake/actions.ts": {
+    "TS2532": 3
+  },
+  "app/(app)/clients/[id]/intake/assist/AssistedIntakeEditor.tsx": {
+    "TS2345": 4
+  },
+  "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": {
+    "TS18048": 4,
+    "TS2345": 1
+  },
+  "app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx": {
+    "TS2322": 1
+  },
+  "app/(app)/clients/[id]/treatment-plans-actions.ts": {
+    "TS2322": 2
+  },
+  "app/(app)/clients/new/actions.ts": {
+    "TS18048": 1,
+    "TS2345": 1,
+    "TS2532": 1
+  },
+  "app/(app)/dashboard/onboarding/OnboardingModal.tsx": {
+    "TS18048": 2
+  },
+  "app/(app)/dashboard/onboarding/OnboardingWizard.tsx": {
+    "TS18048": 27
+  },
+  "app/(app)/financials/analytics/charts.tsx": {
+    "TS2345": 1
+  },
+  "app/(app)/financials/analytics/clients/export.csv/route.ts": {
+    "TS2322": 1
+  },
+  "app/(app)/financials/analytics/export.csv/route.ts": {
+    "TS2322": 1
+  },
+  "app/(app)/settings/availability/AvailabilityClient.tsx": {
+    "TS18048": 2,
+    "TS2322": 1
+  },
+  "app/(app)/settings/availability/PractitionerWeekEditor.tsx": {
+    "TS18048": 3
+  },
+  "app/(app)/settings/availability/actions.ts": {
+    "TS18048": 1,
+    "TS2769": 1
+  },
+  "app/(app)/settings/data/actions.ts": {
+    "TS2322": 1
+  },
+  "app/(app)/settings/page.tsx": {
+    "TS2532": 3
+  },
+  "app/(app)/settings/profile/google-calendar-actions.ts": {
+    "TS2322": 2
+  },
+  "app/(app)/settings/studio/client-portal/PortalEditor.tsx": {
+    "TS2322": 2
+  },
+  "app/(app)/settings/tracking/TrackingProviderSelector.tsx": {
+    "TS18048": 2,
+    "TS2322": 2
+  },
+  "app/(app)/settings/waitlist/page.tsx": {
+    "TS18048": 1
+  },
+  "app/(desk)/desk/DeskBooking.tsx": {
+    "TS2532": 1
+  },
+  "app/(desk)/desk/DeskCalendar.tsx": {
+    "TS2322": 1,
+    "TS2345": 2,
+    "TS2532": 2
+  },
+  "app/(desk)/desk/booking-actions.ts": {
+    "TS2322": 2
+  },
+  "app/(desk)/desk/page.tsx": {
+    "TS2345": 2
+  },
+  "app/_components/MarkdownLiteBlock.tsx": {
+    "TS2322": 1,
+    "TS2345": 2
+  },
+  "app/_components/PublicPolicyReminderCard.tsx": {
+    "TS2322": 1,
+    "TS2345": 2
+  },
+  "app/_components/marketing/MobileNav.tsx": {
+    "TS18048": 2
+  },
+  "app/api/cron/materialize-recurring-breaks/route.ts": {
+    "TS18048": 1,
+    "TS2769": 1
+  },
+  "app/book/[slug]/PublicBookForm.tsx": {
+    "TS18048": 2,
+    "TS2345": 2
+  },
+  "app/intake/[token]/actions.ts": {
+    "TS2532": 1
+  },
+  "app/reschedule/[token]/RescheduleForm.tsx": {
+    "TS18048": 3,
+    "TS2345": 2,
+    "TS2769": 1
+  },
+  "components/charting-visit-draft.tsx": {
+    "TS18048": 4,
+    "TS2322": 3,
+    "TS2532": 2
+  },
+  "components/client-birthday-card.tsx": {
+    "TS2345": 2
+  },
+  "components/confirm-dialog.tsx": {
+    "TS18048": 2
+  },
+  "components/settings/hash-redirect.tsx": {
+    "TS2322": 1
+  },
+  "components/settings/settings-shell.tsx": {
+    "TS2532": 1
+  },
+  "components/treatment-plan-attachment.tsx": {
+    "TS18048": 2
+  },
+  "components/treatment-time-card.tsx": {
+    "TS2532": 1
+  },
+  "lib/admin/staff-sign-in.ts": {
+    "TS2345": 3
+  },
+  "lib/admin/studio-list-sign-in.ts": {
+    "TS2532": 1
+  },
+  "lib/billing/cad-amount.ts": {
+    "TS2532": 1
+  },
+  "lib/billing/session-payment-amount.ts": {
+    "TS18048": 3,
+    "TS2532": 1
+  },
+  "lib/billing/tax/engine.ts": {
+    "TS2532": 3
+  },
+  "lib/booking/availability-history.ts": {
+    "TS2322": 1
+  },
+  "lib/booking/queries.ts": {
+    "TS2532": 1
+  },
+  "lib/booking/reporting-period.ts": {
+    "TS18048": 2
+  },
+  "lib/booking/service-order.ts": {
+    "TS2345": 1
+  },
+  "lib/booking/tokens.ts": {
+    "TS2345": 2,
+    "TS2769": 1
+  },
+  "lib/business-analytics/chart-geometry.ts": {
+    "TS2532": 2
+  },
+  "lib/business-analytics/period.ts": {
+    "TS2322": 2
+  },
+  "lib/business-analytics/service-value.ts": {
+    "TS2322": 1
+  },
+  "lib/business-analytics/visit-metrics.ts": {
+    "TS2322": 1,
+    "TS2345": 1
+  },
+  "lib/business-analytics/waitlist-model.ts": {
+    "TS2322": 2,
+    "TS2532": 2
+  },
+  "lib/calendar/calendar-load-range.ts": {
+    "TS18048": 2,
+    "TS2769": 1
+  },
+  "lib/calendar/change-probe-read.ts": {
+    "TS2532": 1
+  },
+  "lib/calendar/day-availability.ts": {
+    "TS2322": 1,
+    "TS2345": 2
+  },
+  "lib/calendar/practitioner-identity.ts": {
+    "TS2488": 1
+  },
+  "lib/clients/birthday-queries.ts": {
+    "TS2345": 2
+  },
+  "lib/clients/directory-read.ts": {
+    "TS2532": 1
+  },
+  "lib/clients/last-visit-filter.ts": {
+    "TS18048": 2,
+    "TS2345": 1
+  },
+  "lib/clients/last-visit.ts": {
+    "TS2345": 2,
+    "TS2532": 1
+  },
+  "lib/clients/legal-identity.ts": {
+    "TS2532": 1
+  },
+  "lib/clients/possible-duplicate.ts": {
+    "TS2532": 1
+  },
+  "lib/clients/profile-tabs.ts": {
+    "TS2322": 1
+  },
+  "lib/clinical-notes/section-data.ts": {
+    "TS2532": 2
+  },
+  "lib/cron/reminder-scan-coordinator.ts": {
+    "TS18048": 17,
+    "TS2322": 3,
+    "TS2345": 22
+  },
+  "lib/dashboard/day-navigation.ts": {
+    "TS18048": 2,
+    "TS2769": 2
+  },
+  "lib/dashboard/next-visit-for-roster.ts": {
+    "TS2532": 1
+  },
+  "lib/desk/membership.ts": {
+    "TS2345": 1
+  },
+  "lib/email/booking-reference.ts": {
+    "TS2532": 1
+  },
+  "lib/email/e2e-fake-resend.ts": {
+    "TS2345": 1
+  },
+  "lib/email/markdown-lite.ts": {
+    "TS2345": 1,
+    "TS2532": 1
+  },
+  "lib/export/paginate.ts": {
+    "TS2345": 2
+  },
+  "lib/export/provenance.ts": {
+    "TS2532": 1
+  },
+  "lib/finance/statement-csv.ts": {
+    "TS18048": 6,
+    "TS2345": 1
+  },
+  "lib/finance/statement-directory-read.ts": {
+    "TS2532": 1
+  },
+  "lib/finance/statement-document.ts": {
+    "TS2322": 1
+  },
+  "lib/finance/statement-methods.ts": {
+    "TS2532": 1
+  },
+  "lib/finance/statement-money-read.ts": {
+    "TS18048": 2
+  },
+  "lib/finance/statement-money.ts": {
+    "TS2322": 2
+  },
+  "lib/google-calendar/destination-scopes.ts": {
+    "TS2322": 1
+  },
+  "lib/google-calendar/sync/worker-runtime.ts": {
+    "TS18048": 3,
+    "TS2345": 1
+  },
+  "lib/google-calendar/token-crypto.ts": {
+    "TS2769": 3
+  },
+  "lib/images/treatment-images.ts": {
+    "TS18048": 2,
+    "TS2345": 2
+  },
+  "lib/images/upload-batch.ts": {
+    "TS18048": 2,
+    "TS2345": 3,
+    "TS2532": 1
+  },
+  "lib/import/quick-import.ts": {
+    "TS18048": 1
+  },
+  "lib/intake/tokens.ts": {
+    "TS2345": 2,
+    "TS2769": 1
+  },
+  "lib/machines/apilus-3g-fixtures.ts": {
+    "TS2532": 1
+  },
+  "lib/machines/apilus-3g.ts": {
+    "TS2532": 3
+  },
+  "lib/machines/preselect.ts": {
+    "TS2532": 1
+  },
+  "lib/machines/restore-recorded-selection.ts": {
+    "TS18048": 3,
+    "TS2345": 1,
+    "TS2532": 2
+  },
+  "lib/note-drafts/draft-saver.ts": {
+    "TS2345": 1
+  },
+  "lib/observability/sentry-scrub.ts": {
+    "TS2345": 1,
+    "TS2532": 1
+  },
+  "lib/onboarding/booking-readiness.ts": {
+    "TS18048": 2
+  },
+  "lib/onboarding/getting-started.ts": {
+    "TS18048": 1
+  },
+  "lib/portal/rebook-dates.ts": {
+    "TS18048": 2,
+    "TS2769": 1
+  },
+  "lib/record-keeping/disinfectant-status.ts": {
+    "TS18048": 1,
+    "TS2769": 1
+  },
+  "lib/record-keeping/probe-lot-inventory.ts": {
+    "TS2322": 1
+  },
+  "lib/record-keeping/queries.ts": {
+    "TS2532": 4
+  },
+  "lib/reliability/route-error-reference.ts": {
+    "TS18048": 2
+  },
+  "lib/sessions/before-today.ts": {
+    "TS2322": 1
+  },
+  "lib/sessions/block-areas.ts": {
+    "TS2532": 2
+  },
+  "lib/sessions/clinical-summary.ts": {
+    "TS2345": 1
+  },
+  "lib/sessions/point-of-care-memory.ts": {
+    "TS18048": 4,
+    "TS2532": 2
+  },
+  "lib/sessions/reaction-unified.ts": {
+    "TS2322": 1
+  },
+  "lib/sessions/treatment-intelligence.ts": {
+    "TS2322": 1
+  },
+  "lib/sessions/treatment-setup-snapshot.ts": {
+    "TS2322": 1
+  },
+  "lib/sessions/treatment-time-summary.ts": {
+    "TS2532": 2
+  },
+  "lib/sessions/whole-session-copy-normalize.ts": {
+    "TS2532": 1
+  },
+  "lib/sessions/whole-session-copy.ts": {
+    "TS18048": 12
+  },
+  "lib/settings/nav.ts": {
+    "TS2532": 1
+  },
+  "lib/settings/overview.ts": {
+    "TS2345": 1
+  },
+  "lib/sms/provider/association.ts": {
+    "TS2322": 1
+  },
+  "lib/sms/templates.ts": {
+    "TS2345": 1
+  },
+  "lib/supabase/queries.ts": {
+    "TS2322": 1,
+    "TS2345": 1,
+    "TS2532": 1
+  },
+  "lib/treatment-time/queries.ts": {
+    "TS2532": 1
+  },
+  "lib/waitlist/followup-linkable.ts": {
+    "TS2345": 1
+  },
+  "lib/waitlist/prospect-sms-consent.ts": {
+    "TS18048": 2,
+    "TS2769": 1
+  },
+  "lib/waitlist/studio-local-date.ts": {
+    "TS2345": 1
+  }
+}
